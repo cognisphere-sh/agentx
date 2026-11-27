@@ -22,7 +22,7 @@ In the project's root, `agentx/` or `agentx/agents/`; the template's root `dev` 
 3. Asks for logins and keys ([below](#logins-and-keys)), then runs `deploy/check.sh`; a failing check stops it before anything starts.
 4. Runs the coordinator in its own process, on `127.0.0.1:3100`, and `next dev` in `web/`, which warns and is skipped when `web/` is not installed.
 
-The first Ctrl-C lets the agents finish their running work, as with `agentx serve`; ngrok and `next dev` stop at once, and with the process however it ends. Telegram sends a bot's messages to one address, so `agentx dev` takes each bot it starts away from the server: a laptop's `agentx/.env` holds bots of its own.
+The first Ctrl-C lets the agents finish their running work, as with `agentx serve`; ngrok and `next dev` stop at once, and with the process however it ends. Telegram sends a bot's messages to one address, so `agentx dev` takes each bot it starts away from the server: a laptop's `agentx/.env` holds bots of its own. A Composio project sends its trigger events to one address too, which the Composio service points at the tunnel, so a laptop's `agentx/.env` holds the key of a Composio project of its own.
 
 ## `agentx server`
 

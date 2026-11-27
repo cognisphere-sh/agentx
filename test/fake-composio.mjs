@@ -1,5 +1,5 @@
 // A stand-in for Composio on 127.0.0.1: its session routes, each session's execute route, and each session's MCP endpoint with two meta tools, so tests run real Pi sessions against it;
-// its trigger routes; and the auth config and connected account routes the coordinator calls, which take only the coordinator's key.
+// its trigger routes and the project's webhook subscription; and the auth config and connected account routes the coordinator calls, which take only the coordinator's key.
 // The MCP endpoint answers JSON-RPC over HTTP POST as Composio's does: one message as an event stream for a request, 202 with no body for a
 // notification, and 405 for GET.
 
@@ -22,12 +22,13 @@ const results = {
  * answers over MCP. `delayMs` delays session routes; `refuse` makes them answer 401.
  * `authConfigs` and `accounts` hold the auth configs and connected accounts the coordinator's key made, an account with the bot token it was given as
  * `token`. `triggers` holds the trigger instances, as Composio lists them, and `triggerCalls` each call to a trigger route, as `{ method, path, body }`;
- * a listing gives one item a page, so a caller must follow `next_cursor`. `reset()` forgets all of that.
+ * a listing gives one item a page, so a caller must follow `next_cursor`. `subscriptions` holds the project's webhook subscription, at most one, as
+ * Composio gives it, and `subscriptionCalls` the method of each call to its routes. `reset()` forgets all of that.
  */
 export async function startFakeComposio() {
 	const fake = {
 		reset() {
-			Object.assign(fake, { created: [], sessions: new Set(), mcpKeys: [], executed: [], searchAnswer: undefined, delayMs: 0, refuse: false, authConfigs: [], accounts: [], triggers: [], triggerCalls: [] });
+			Object.assign(fake, { created: [], sessions: new Set(), mcpKeys: [], executed: [], searchAnswer: undefined, delayMs: 0, refuse: false, authConfigs: [], accounts: [], triggers: [], triggerCalls: [], subscriptions: [], subscriptionCalls: [] });
 		},
 	};
 	fake.reset();
@@ -55,6 +56,10 @@ export async function startFakeComposio() {
 				return send(...accountRoute(fake, request.method, new URL(path, fake.url), body));
 			}
 			if (fake.refuse || request.headers["x-api-key"] !== key) return send(401, { error: { message: "Invalid API key" } });
+			if (path.startsWith("/api/v3.1/webhook_subscriptions")) {
+				fake.subscriptionCalls.push(request.method);
+				return send(...subscriptionRoute(fake, request.method, path, body ? JSON.parse(body) : {}));
+			}
 			if (/^\/api\/v3\.1\/trigger/.test(path)) {
 				const given = body ? JSON.parse(body) : undefined;
 				fake.triggerCalls.push({ method: request.method, path, body: given });
@@ -114,6 +119,19 @@ function accountRoute(fake, method, url, body) {
 		fake.accounts = fake.accounts.filter((account) => account.id !== id);
 		return [200, { success: true }];
 	}
+	return [404, { error: { message: "Not found" } }];
+}
+
+// Answers a call to the webhook subscription routes with the JSON body `given`, as [status, body]: a project has one, whose secret a change keeps.
+function subscriptionRoute(fake, method, path, given) {
+	if (method === "GET" && path === "/api/v3.1/webhook_subscriptions") return [200, { items: fake.subscriptions, next_cursor: null }];
+	if (method === "POST" && path === "/api/v3.1/webhook_subscriptions") {
+		if (fake.subscriptions.length > 0) return [409, { error: { message: "Subscription already exists" } }];
+		fake.subscriptions.push({ id: `whs_${randomBytes(4).toString("hex")}`, ...given, secret: randomBytes(16).toString("hex") });
+		return [201, fake.subscriptions[0]];
+	}
+	const found = fake.subscriptions.find((subscription) => path === `/api/v3.1/webhook_subscriptions/${subscription.id}`);
+	if (method === "PATCH" && found) return [200, Object.assign(found, given)];
 	return [404, { error: { message: "Not found" } }];
 }
 

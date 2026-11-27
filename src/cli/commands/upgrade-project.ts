@@ -1,7 +1,7 @@
 // `agentx upgrade-project`: moves the project to the latest agentx, then brings the project and every agent up to that version's templates.
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentFolders, configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { projectAgentX } from "../agent-root.js";
@@ -33,13 +33,15 @@ export async function upgradeProject(cwd: string): Promise<number> {
 	const named = nameSecrets(config);
 	const keys = addMissingKeys(config, JSON.parse(templateText("project/agentx/agentx.json")));
 	const moved = moveComposioSettings(agentX, config);
-	if (named.length + keys.length + moved.length > 0) saveProjectConfig(agentX, config);
 	const env = join(agentX, ".env");
+	const dropped = dropComposioWebhookSecret(agentX, config, env);
+	if (named.length + keys.length + moved.length + dropped.length > 0) saveProjectConfig(agentX, config);
 	const gitignore = join(dirname(agentX), ".gitignore");
 	const changes: Change[] = [
 		...named.map((path): Change => [configFile(agentX), `named the variable of ${path} with "$"`]),
 		...added(configFile(agentX), keys),
 		...moved,
+		...dropped,
 		...added(env, addMissingEnv(env, templateText("project/agentx/env"))),
 		...added(env, addConfigVariables(env, config)),
 		...added(gitignore, addMissingLines(gitignore, templateText("project/gitignore"))),
@@ -84,6 +86,25 @@ function moveComposioSettings(agentX: string, config: ProjectConfig): Change[] {
 		delete settings.agentx?.composio;
 		writeJson(file, settings);
 		changes.push([file, `moved agentx.composio to services.composio.agents.${name} in agentx.json`]);
+	}
+	return changes;
+}
+
+// Takes out what an earlier agentx read the secret of Composio's webhook from, services.composio.webhookSecret and its paragraph in agentx/.env
+// `env`: the Composio service takes the secret from Composio. Returns what it changed.
+function dropComposioWebhookSecret(agentX: string, config: ProjectConfig, env: string): Change[] {
+	const changes: Change[] = [];
+	const composio = config.services?.composio as Record<string, unknown> | undefined;
+	if (composio !== undefined && Object.hasOwn(composio, "webhookSecret")) {
+		delete composio.webhookSecret;
+		changes.push([configFile(agentX), "removed services.composio.webhookSecret: the Composio service takes the webhook's secret from Composio"]);
+	}
+	const text = existsSync(env) ? readFileSync(env, "utf8") : "";
+	// The variable's line, set or not, with the template's line about it and the blank line before them.
+	const kept = text.replace(/(^|\n)\n?(?:# Composio's webhook:.*\n)?#? ?COMPOSIO_WEBHOOK_SECRET=.*\n?/, "$1");
+	if (kept !== text) {
+		writeFileSync(env, kept);
+		changes.push([env, "removed COMPOSIO_WEBHOOK_SECRET"]);
 	}
 	return changes;
 }

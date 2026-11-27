@@ -90,7 +90,7 @@ What an agent learns goes into its `.pi/knowledge/`, which is checked in ([custo
 ```json
 "publicUrl": "$AGENTX_PUBLIC_URL",
 "apiToken": "$AGENTX_API_TOKEN",
-"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY", "webhookSecret": "$COMPOSIO_WEBHOOK_SECRET" } }
+"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY" } }
 ```
 
 Each machine sets the values in its own `agentx/.env`, gitignored, which no agent reads: your laptop's for `agentx dev`, a test server's and the production server's. A new project's has a commented-out line for each, with what it is for, and `init-agent` adds the lines of each new agent, such as its bot's token. A variable set in the environment `agentx serve` starts in wins over the file. These are yours alone: no agent sets one.
@@ -103,13 +103,12 @@ Each agent gets the environment `agentx serve` was started with, plus its own `a
 
 An agent can get an event each time one of its Composio triggers fires, such as a new email in its Gmail. Composio sends every trigger event of a Composio project to one webhook, and `agentx serve` delivers each to the agent whose Composio user id the trigger was made for ([Composio service](../architecture/coordinator-runtime/services/composio/README.md)).
 
-1. In Composio's dashboard, set the project's webhook to `https://<host>/services/composio/webhook`, version V3, with the event `composio.trigger.message`. Forward that path from the internet to `agentx serve`.
-2. Copy the webhook's signing secret into `agentx/.env`: `COMPOSIO_WEBHOOK_SECRET=...`, the variable `services.composio.webhookSecret` names, and start `agentx serve` again. Without it, `agentx serve` logs that Composio's events are not taken.
-3. Let the agent make its triggers: `"triggers": true` in its entry, `services.composio.agents.<agent>` in `agentx.json`, and start `agentx serve` again. Then ask it, for example "tell me when an email from my bank arrives": it finds the trigger and makes it on the account it connected. The project's Composio key needs Composio's Triggers permissions. A trigger belongs to the Composio project it was made in, so in each environment the agent makes its own.
+1. Set the project's `publicUrl`, and forward `/services/composio/webhook` from the internet to `agentx serve`, as `agentx server setup` does. At each start, `agentx serve` points the Composio project's webhook at `<publicUrl>/services/composio/webhook` and takes its signing secret from Composio: there is nothing to set in Composio's dashboard or copy into `agentx/.env`. The project's Composio key needs Composio's permissions on webhook subscriptions. When it cannot, `agentx serve` logs why and tries again every 5 minutes.
+2. Let the agent make its triggers: `"triggers": true` in its entry, `services.composio.agents.<agent>` in `agentx.json`, and start `agentx serve` again. Then ask it, for example "tell me when an email from my bank arrives": it finds the trigger and makes it on the account it connected. The project's Composio key needs Composio's Triggers permissions. A trigger belongs to the Composio project it was made in, so in each environment the agent makes its own.
 
 Each event reaches the agent's router with `source: composio`, the trigger's slug in `trigger`, and the event's data in the file `data.json`; route it as any event ([send events](send_events.md)). An event Composio sends again is added once.
 
-Use one Composio project per environment: a project has one webhook URL. On a laptop, forward events with Composio's CLI, logged in to the agents' Composio project: `COMPOSIO_WEBHOOK_SECRET=<its value> composio dev triggers listen --forward http://localhost:3100/services/composio/webhook`; or use `agentx dev`'s tunnel with a Composio project of your own.
+Use one Composio project per environment: a project has one webhook URL, and each `agentx serve` points it at itself when it starts, which `agentx serve` logs. On a laptop, `agentx dev` points it at its tunnel, so give the laptop's `agentx/.env` the key of a Composio project of its own, or it takes the server's events.
 
 ## Telegram
 

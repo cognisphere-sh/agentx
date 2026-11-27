@@ -153,8 +153,7 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	const server = await serve(t, project);
 	assert.match(server.output(), /Serving agents b, main of project on http:\/\/127\.0\.0\.1:\d+ /);
 	assert.match(server.output(), /agents\/stray is not listed in \S+agentx\.json; it is not run\./);
-	// Without its webhook's secret, Composio's service takes no events, and says so: its webhook answers 404. Without its key, the agents have no Composio tools.
-	assert.match(server.output(), /services\.composio\.webhookSecret in agentx\.json has no value: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agentx\/\.env\./);
+	// Without its key, the agents have no Composio tools, and Composio's webhook answers 404.
 	assert.match(server.output(), /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env\./);
 	assert.equal((await fetch(`${server.address}/services/composio/webhook`, { method: "POST" })).status, 404);
 	const tick = await until(() => events(project.agent).find((found) => found.metadata["agentX-Schedule"] === "tick"));
@@ -204,8 +203,9 @@ export default async function () { writeFileSync("storage/workspace/env.json", J
 	const telegram = { apiUrl: "http://127.0.0.1:1", agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
 	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram } }));
 	// As a deployment sets them, in the environment agentx serve starts in: every variable agentx.json names stays the coordinator's.
-	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", COMPOSIO_WEBHOOK_SECRET: "a-signing-secret", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
-	await serve(t, { ...project, env: { ...project.env, ...secrets, NOT_A_SECRET: "kept" } });
+	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
+	// A Composio no call reaches: the service sets the project's webhook at start.
+	await serve(t, { ...project, env: { ...project.env, ...secrets, NOT_A_SECRET: "kept", COMPOSIO_BASE_URL: "http://127.0.0.1:1" } });
 	await send(project, "--thread-id", "workflow.env", "{}");
 	const file = join(project.agent, "storage", "workspace", "env.json");
 	const env = JSON.parse(await until(() => existsSync(file) && readFileSync(file, "utf8")));
@@ -581,7 +581,7 @@ function composioHeaders(secret, id, body, seconds = Math.floor(Date.now() / 100
 	return { "webhook-id": id, "webhook-timestamp": String(seconds), "webhook-signature": `v1,${signature}` };
 }
 
-test("Composio's webhook delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and its time in the agent's time zone; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
+test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and its time in the agent's time zone; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	editSettings(b, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "Asia/Kolkata" } }));
@@ -591,8 +591,15 @@ test("Composio's webhook delivers a signed trigger event to the agent whose Comp
 		delete config.services.composio.agents.main;
 		return config;
 	});
+	// The Composio project's webhook points at another machine's agentx serve.
+	const composio = await startFakeComposio();
+	t.after(() => composio.close());
 	const secret = "0f".repeat(32);
-	const server = await serve(t, project, `COMPOSIO_WEBHOOK_SECRET=${secret}\n`);
+	const elsewhere = "https://elsewhere.example.com/services/composio/webhook";
+	composio.subscriptions.push({ id: "whs_1", webhook_url: elsewhere, version: "V3", enabled_events: ["composio.trigger.message"], secret });
+	const server = await serve(t, { ...project, env: { ...project.env, COMPOSIO_BASE_URL: composio.url } }, `COMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\nAGENTX_PUBLIC_URL=https://agents.example.com\n`);
+	assert.deepEqual(composio.subscriptions, [{ id: "whs_1", webhook_url: "https://agents.example.com/services/composio/webhook", version: "V3", enabled_events: ["composio.trigger.message"], secret }]);
+	assert.match(server.output(), /composio: the Composio project's webhook pointed at https:\/\/elsewhere\.example\.com\/services\/composio\/webhook; it points here now/);
 	const webhook = async (body, headers) => (await fetch(`${server.address}/services/composio/webhook`, { method: "POST", body, headers })).status;
 	const composioEvent = (id, user, type = "composio.trigger.message") =>
 		JSON.stringify({

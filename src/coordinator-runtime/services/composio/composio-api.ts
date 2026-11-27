@@ -1,4 +1,4 @@
-// Calls to Composio's REST API with the project's key, which only the coordinator holds: for the agents' sessions and their triggers.
+// Calls to Composio's REST API with the project's key, which only the coordinator holds: for the agents' sessions and triggers, and the project's webhook.
 
 /** Composio's API. COMPOSIO_BASE_URL points elsewhere, such as at a fake in tests. */
 export const composioBase = () => process.env.COMPOSIO_BASE_URL ?? "https://backend.composio.dev";
@@ -21,6 +21,16 @@ export async function composioCall<T>(key: string, method: string, path: string,
 		throw new Error(`Composio could not be reached: ${error instanceof Error ? error.message : String(error)}.`);
 	});
 	return { ok: response.ok, status: response.status, answer: (await response.json().catch(() => ({}))) as Answered<T>["answer"] };
+}
+
+// How long a call that `composioAnswer` makes may take.
+const timeoutMs = 30_000;
+
+/** Calls `path` of Composio's API as `composioCall` does, and resolves to Composio's answer. Throws why Composio refused. */
+export async function composioAnswer<T>(key: string, method: string, path: string, body?: unknown): Promise<Partial<T>> {
+	const answered = await composioCall<T>(key, method, path, body, AbortSignal.timeout(timeoutMs));
+	if (!answered.ok) throw new Error(refusal(answered));
+	return answered.answer;
 }
 
 /** Why Composio refused a call: its status, with its message when it gave one. */

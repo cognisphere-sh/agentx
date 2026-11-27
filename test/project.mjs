@@ -165,7 +165,7 @@ export async function servicesFor(t, roots, composio) {
 	// Its line about a missing secret is not what a test reads.
 	const error = console.error;
 	console.error = () => {};
-	services.composio.onStart({ config, agents, storage: join(roots[0], "..", "..", "storage"), stopping: () => false, deliver: () => "", every: () => {} });
+	await services.composio.onStart({ config, agents, storage: join(roots[0], "..", "..", "storage"), stopping: () => false, deliver: () => "", every: () => {} });
 	console.error = error;
 	const api = new ApiServer();
 	const tokens = agents.map((agent) => ({ agent, token: `token-of-${agent.name}` }));

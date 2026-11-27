@@ -1,9 +1,10 @@
 // The Composio service: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each
 // thread's session with the project's key, for the Composio user id and policy of the agent's entry in its config (`agents.<agent>`), runs a
 // workflow's tools in it, and passes the model's MCP requests on to it; and makes, lists and deletes the triggers of each agent whose entry turns
-// them on. Composio sends every trigger event of the Composio project to one URL, signed with the project's secret; the service checks the
-// signature and delivers each event to the agent whose Composio user id the trigger was made for. Each part works when its own secret is set:
-// `apiKey` and `webhookSecret` in its config, which name their variables, such as "$COMPOSIO_API_KEY".
+// them on. Composio sends every trigger event of the Composio project to one URL, its webhook subscription, signed with the subscription's secret;
+// the service points the subscription at its webhook route at each start, with the project's public address, takes the secret from Composio, checks
+// each event's signature with it, and delivers the event to the agent whose Composio user id the trigger was made for. All of it needs the project's
+// key, `apiKey` in its config, which names its variable, such as "$COMPOSIO_API_KEY".
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
@@ -13,10 +14,13 @@ import { fields } from "../../auth.js";
 import { Service, type ServiceContext } from "../../service.js";
 import { type ComposioAgent, composioAgents } from "./composio-agents.js";
 import { ComposioSessions } from "./composio-sessions.js";
+import { subscribe } from "./composio-subscription.js";
 import { createTrigger, deleteTrigger, listTriggers, triggerTypes } from "./composio-triggers.js";
 
 // How far a request's timestamp may be from now, as Composio's SDK allows, so a request recorded and sent again later is refused.
 const toleranceSeconds = 300;
+// How often the service tries again to set the project's webhook when it could not, as when Composio was out of reach at start.
+const subscribeRetryMs = 5 * 60_000;
 
 // The parts of Composio's V3 event the service reads.
 interface ComposioEvent {
@@ -67,7 +71,7 @@ export class ComposioService extends Service {
 			handle: (request) =>
 				this.triggered(request, async (key, userId, { slug, config }) => ({
 					...(await createTrigger(key, userId, slug, config)),
-					...(this.secret === undefined ? { warning: "The project's Composio webhook has no signing secret, services.composio.webhookSecret, so no event reaches you until its developer sets it." } : {}),
+					...(this.secret === undefined ? { warning: "No event reaches you yet: the service has not set the Composio project's webhook, which needs publicUrl in agentx.json. agentx serve's log says why." } : {}),
 				})),
 		},
 		{
@@ -88,7 +92,7 @@ export class ComposioService extends Service {
 			method: "POST",
 			path: "webhook",
 			access: "public",
-			summary: "Composio's trigger events, signed with services.composio.webhookSecret; each goes to the agent whose Composio user id it names.",
+			summary: "Composio's trigger events, signed with the secret of the Composio project's webhook, which the service points here at its start; each goes to the agent whose Composio user id it names.",
 			handle: (request) => this.receive(request),
 		},
 	];
@@ -98,13 +102,31 @@ export class ComposioService extends Service {
 	private sessions: ComposioSessions | undefined;
 	private agents!: Map<string, ComposioAgent>;
 
-	override onStart(context: ServiceContext): void {
+	override async onStart(context: ServiceContext): Promise<void> {
 		this.context = context;
-		const { apiKey, webhookSecret, agents = {} } = fields(context.config);
+		const { apiKey, agents = {} } = fields(context.config);
 		this.agents = composioAgents(agents, context.agents);
-		this.secret = typeof webhookSecret === "string" ? webhookSecret : undefined;
-		this.key = typeof apiKey === "string" ? apiKey : undefined;
-		if (this.key !== undefined) this.sessions = new ComposioSessions(this.key, context.storage, this.agents);
+		if (typeof apiKey !== "string") return;
+		const key = (this.key = apiKey);
+		this.sessions = new ComposioSessions(key, context.storage, this.agents);
+		const { publicUrl } = context;
+		if (publicUrl === undefined) {
+			console.error("composio: the project has no publicUrl in agentx.json, so Composio's trigger events do not reach its agents.");
+			return;
+		}
+		// A failure leaves the webhook off, not the sessions, and is tried again.
+		const listen = () => this.listen(key, `${publicUrl}/services/composio/webhook`);
+		await listen().catch((error: unknown) => console.error(`composio: ${(error as Error).message}`));
+		context.every(subscribeRetryMs, () => (this.secret === undefined ? listen() : undefined));
+	}
+
+	// Points the Composio project's webhook at `url`, and takes its secret: until then, the webhook answers 404.
+	private async listen(key: string, url: string): Promise<void> {
+		const { secret, moved } = await subscribe(key, url).catch((error: unknown) => {
+			throw new Error(`the Composio project's webhook is not set, so its trigger events do not reach the agents; tried again every ${subscribeRetryMs / 60_000} minutes: ${(error as Error).message}`);
+		});
+		if (moved !== undefined) console.error(`composio: the Composio project's webhook pointed at ${moved}; it points here now, so agents elsewhere that use this Composio project get none of its events.`);
+		this.secret = secret;
 	}
 
 	// Answers a call with what `work` resolves to, and what it throws, as `refused` words it, as a 400; 503 without `have`, which only the project's key gives.

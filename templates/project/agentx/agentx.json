@@ -5,7 +5,6 @@
 	"services": {
 		"composio": {
 			"apiKey": "$COMPOSIO_API_KEY",
-			"webhookSecret": "$COMPOSIO_WEBHOOK_SECRET",
 			"agents": {}
 		},
 		"telegram": {

@@ -2,10 +2,7 @@
 // webhook. The project's key reaches every user id of the Composio project, so each call names the calling agent's own user id, and an agent gives
 // only a trigger's type and config: never a user id, an account, or where the events go.
 
-import { composioCall, refusal } from "./composio-api.js";
-
-// How long a call to Composio may take.
-const timeoutMs = 30_000;
+import { composioAnswer as call } from "./composio-api.js";
 
 // What goes into a call's path: a dot could lead it to another of Composio's routes.
 const word = /^[\w-]+$/;
@@ -59,7 +56,7 @@ export async function listTriggers(key: string, userId: string, id?: unknown) {
 export async function deleteTrigger(key: string, userId: string, id: unknown) {
 	const [trigger] = await listTriggers(key, userId, id);
 	if (trigger === undefined) throw new Error(`You have no Composio trigger ${JSON.stringify(id)}: triggers/list gives your triggers.`);
-	await call(key, "DELETE", `/api/v3.1/trigger_instances/manage/${trigger.id}`);
+	await call<unknown>(key, "DELETE", `/api/v3.1/trigger_instances/manage/${trigger.id}`);
 	return { deleted: trigger.id };
 }
 
@@ -73,12 +70,6 @@ async function all<T>(key: string, path: string, query: Record<string, string>):
 		cursor = page.next_cursor;
 	} while (cursor);
 	return items;
-}
-
-async function call<T>(key: string, method: string, path: string, body?: unknown): Promise<Partial<T>> {
-	const answered = await composioCall<T>(key, method, path, body, AbortSignal.timeout(timeoutMs));
-	if (!answered.ok) throw new Error(refusal(answered));
-	return answered.answer;
 }
 
 // `value` when it can go into a call's path; otherwise throws `must`, what it must be.

@@ -11,6 +11,7 @@ import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { connectionFile } from "../dist/agent-runtime/coordinator-call.js";
 import { composioAgents } from "../dist/coordinator-runtime/services/composio/composio-agents.js";
+import { subscribe } from "../dist/coordinator-runtime/services/composio/composio-subscription.js";
 import { addAgent, createAgent, editConfig, editSettings, events, onlySession, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
 
 // agentx's default policy, and the toolkits a new agent's settings enable: copies, so a test pins exactly what goes to Composio.
@@ -392,7 +393,7 @@ test("an agent whose entry turns triggers on makes, lists and deletes Composio t
 	// Made for the agent's own user id, whatever the call says: only the slug and the config reach Composio. Without the webhook's secret, the answer says no event arrives yet.
 	const made = await call(project.agent, "create", { slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "INBOX" }, user_id: "b@project", egress_url: "https://elsewhere.example.com", connected_account_id: "ca_b" });
 	assert.equal(made.type, "poll");
-	assert.match(made.warning, /no signing secret, services\.composio\.webhookSecret/);
+	assert.match(made.warning, /^No event reaches you yet: the service has not set the Composio project's webhook, which needs publicUrl in agentx\.json\./);
 	assert.deepEqual(composio.triggerCalls.at(-1), { method: "POST", path: "/api/v3.1/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert", body: { user_id: "main@project", trigger_config: { labelIds: "INBOX" } } });
 	// The same again is the same trigger; another config, another.
 	assert.equal((await call(project.agent, "create", { slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "INBOX" } })).id, made.id);
@@ -422,6 +423,24 @@ test("an agent whose entry turns triggers on makes, lists and deletes Composio t
 	// An agent whose entry leaves triggers off is refused, and told who turns them on.
 	assert.match(await call(b, "list"), /Composio triggers are off for you: the project's developer turns them on with "triggers": true in services\.composio\.agents\.b in agentx\.json\./);
 	assert.equal(composio.triggerCalls.length, calls);
+});
+
+test("the Composio project's webhook is made when it has none, left as it is when it points at the service, and taken when it points elsewhere, with its secret", async () => {
+	composio.reset();
+	process.env.COMPOSIO_BASE_URL = composio.url;
+	const key = composio.env.COMPOSIO_API_KEY;
+	const here = "https://agents.example.com/services/composio/webhook";
+	const made = await subscribe(key, here);
+	const [subscription] = composio.subscriptions;
+	assert.deepEqual([subscription.webhook_url, subscription.enabled_events, subscription.version], [here, ["composio.trigger.message"], "V3"]);
+	assert.deepEqual(made, { secret: subscription.secret });
+	assert.deepEqual(await subscribe(key, here), made);
+	assert.deepEqual(composio.subscriptionCalls, ["GET", "POST", "GET"]);
+	const laptop = "https://laptop.example.com/services/composio/webhook";
+	assert.deepEqual(await subscribe(key, laptop), { ...made, moved: here });
+	assert.deepEqual([composio.subscriptions.length, subscription.webhook_url], [1, laptop]);
+	composio.refuse = true;
+	await assert.rejects(subscribe(key, here), /^Error: Composio answered 401: Invalid API key\.$/);
 });
 
 test("each agent's Composio entry needs a user id of its own, triggers as true or false and a session policy as an object, and names an agent agentx serve runs", () => {

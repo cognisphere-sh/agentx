@@ -14,9 +14,6 @@
 # server make one; or: openssl rand -hex 32
 # AGENTX_API_TOKEN=
 
-# Composio: the Composio project's API key (Composio's dashboard: Settings, API Keys). agentx serve makes each agent's sessions with it and adds it to
-# the agents' calls; no agent holds it. Without it, the agents have no Composio tools.
+# Composio: the Composio project's API key (Composio's dashboard: Settings, API Keys). agentx serve makes each agent's sessions with it, adds it to
+# the agents' calls, and points the project's webhook at itself; no agent holds it. Without it, the agents have no Composio tools.
 # COMPOSIO_API_KEY=
-
-# Composio's webhook: the signing secret of the Composio project's webhook subscription. Without it, Composio's events are not taken.
-# COMPOSIO_WEBHOOK_SECRET=

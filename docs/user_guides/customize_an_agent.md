@@ -75,7 +75,6 @@ Each agent's Composio is its entry under `services.composio.agents` in `agentx/a
 ```json
 "composio": {
 	"apiKey": "$COMPOSIO_API_KEY",
-	"webhookSecret": "$COMPOSIO_WEBHOOK_SECRET",
 	"agents": {
 		"main": {
 			"userId": "main@my-project",
