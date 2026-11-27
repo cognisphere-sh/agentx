@@ -10,7 +10,8 @@ import { trimSearch } from "../dist/agent-runtime/pi/pi-package/extensions/compo
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { connectionFile } from "../dist/agent-runtime/coordinator-call.js";
-import { addAgent, createAgent, editSettings, events, onlySession, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
+import { composioAgents } from "../dist/coordinator-runtime/services/composio/composio-agents.js";
+import { addAgent, createAgent, editConfig, editSettings, events, onlySession, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
 
 // agentx's default policy, and the toolkits a new agent's settings enable: copies, so a test pins exactly what goes to Composio.
 const defaults = {
@@ -41,8 +42,14 @@ async function setup(t, withKey = true) {
 	return project;
 }
 
-/** Sets the agent's Composio session policy, `agentx.composio.session`. */
-const setSession = (project, session) => editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, composio: { ...settings.agentx.composio, session } } }));
+/** Sets the agent's Composio session policy, `session` in its entry, and serves the services again for the test `t`, as agentx serve reads its config at its start. */
+async function setSession(t, project, session) {
+	editConfig(project, (config) => {
+		config.services.composio.agents.main.session = session;
+		return config;
+	});
+	project.address = await servicesFor(t, [project.agent], composio);
+}
 
 // The Composio session the coordinator keeps for the agent's thread.
 const kept = (project, thread = "main") => JSON.parse(readFileSync(join(project.agent, "..", "..", "storage", ".composio-sessions.json"), "utf8")).main?.[thread]?.sessionId;
@@ -54,7 +61,8 @@ const composioTools = (index) => model.tools[index].filter((tool) => tool.starts
 
 test("a new agent gets a Composio user id, and its first queued event already sees the Composio tools", async (t) => {
 	const project = await setup(t);
-	assert.equal(JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8")).agentx.composio.userId, "main@project");
+	assert.equal(readConfig(project).services.composio.agents.main.userId, "main@project");
+	assert.equal(JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8")).agentx.composio, undefined);
 	// Composio answers slower than the event queue extension's first look at the queue; the session still waits for it.
 	composio.delayMs = 2000;
 	const queue = new Queue(project.agent);
@@ -74,7 +82,7 @@ test("a new agent gets a Composio user id, and its first queued event already se
 	assert.equal(project.env.COMPOSIO_API_KEY, undefined);
 });
 
-test("a thread keeps its Composio session, and gets a new one when the settings change or Composio no longer has it", async (t) => {
+test("a thread keeps its Composio session, and gets a new one when its entry's policy changes or Composio no longer has it", async (t) => {
 	const project = await setup(t);
 	const run = async () => assert.equal((await work(project, "hello")).status, "done");
 	await run();
@@ -91,7 +99,7 @@ test("a thread keeps its Composio session, and gets a new one when the settings 
 
 	// The agent's own policy goes to Composio, over agentx's defaults.
 	// A key it gives replaces agentx's, also inside an object. With "*" among the enabled toolkits, no `toolkits` is sent, so Composio allows every toolkit.
-	setSession(project, { manage_connections: { enable: false }, tags: { enabled: ["readOnlyHint"] }, toolkits: { enable: ["gmail", "*"] } });
+	await setSession(t, project, { manage_connections: { enable: false }, tags: { enabled: ["readOnlyHint"] }, toolkits: { enable: ["gmail", "*"] } });
 	await run();
 	assert.equal(composio.created.length, 2);
 	assert.deepEqual(composio.created[1], {
@@ -289,7 +297,7 @@ async function runWorkflows(t, project, scripts) {
 
 test("a workflow runs Composio tools through the Composio service, in the session of its thread, made with the agent's user id and policy, and a tool that fails fails the run", async (t) => {
 	const project = await setup(t);
-	setSession(project, { toolkits: { enable: ["gmail"] } });
+	await setSession(t, project, { toolkits: { enable: ["gmail"] } });
 	const [mail, failing] = await runWorkflows(t, project, {
 		mail: `const tool = (tool, args) => ctx.service("composio", "execute", { tool, arguments: args });
 const first = await tool("GMAIL_SEND_EMAIL", { recipient_email: "a@example.com" });
@@ -361,6 +369,78 @@ test("a Composio session is its agent's alone: another agent's token gets 404 at
 	assert.deepEqual(JSON.parse((await call(b, "execute", { tool: "GMAIL_SEND_EMAIL", arguments: { to: "x" }, sessionId: mine, thread: "main" })).stdout), { data: { ran: "GMAIL_SEND_EMAIL", arguments: { to: "x" } } });
 	assert.deepEqual(composio.executed.map((executed) => executed.sessionId), [theirs]);
 	assert.match((await call(b, "execute", { arguments: {} })).stderr, /^Composio is not available: the call needs \{ "tool", "arguments"\? \}\.$/m);
+});
+
+test("an agent whose entry turns triggers on makes, lists and deletes Composio triggers for its own user id with only a type and a config; another agent's triggers and a path out of the routes stay out of its reach, and an agent without triggers is refused", async (t) => {
+	composio.reset();
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	editConfig(project, (config) => {
+		config.services.composio.agents.main.triggers = true;
+		return config;
+	});
+	await servicesFor(t, [project.agent, b], composio);
+	const call = async (agent, route, body) => {
+		const answered = await serviceCall({ ...project, agent }, "composio", `triggers/${route}`, body);
+		return answered.status === 0 ? JSON.parse(answered.stdout) : answered.stderr;
+	};
+
+	// A toolkit's types, each with its config's schema, without Composio's long instructions and payload.
+	const config = { type: "object", properties: { labelIds: { type: "string", default: "INBOX" } } };
+	assert.deepEqual(await call(project.agent, "types", { toolkit: "gmail" }), { types: [{ slug: "GMAIL_NEW_GMAIL_MESSAGE", name: "New Gmail Message", description: "Triggers when a new message arrives.", config }] });
+
+	// Made for the agent's own user id, whatever the call says: only the slug and the config reach Composio. Without the webhook's secret, the answer says no event arrives yet.
+	const made = await call(project.agent, "create", { slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "INBOX" }, user_id: "b@project", egress_url: "https://elsewhere.example.com", connected_account_id: "ca_b" });
+	assert.equal(made.type, "poll");
+	assert.match(made.warning, /no signing secret, services\.composio\.webhookSecret/);
+	assert.deepEqual(composio.triggerCalls.at(-1), { method: "POST", path: "/api/v3.1/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert", body: { user_id: "main@project", trigger_config: { labelIds: "INBOX" } } });
+	// The same again is the same trigger; another config, another.
+	assert.equal((await call(project.agent, "create", { slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "INBOX" } })).id, made.id);
+	const other = await call(project.agent, "create", { slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "STARRED" } });
+	assert.notEqual(other.id, made.id);
+	// Composio's refusal, as it gives it.
+	assert.match(await call(project.agent, "create", { slug: "GMAIL_NO_SUCH_TRIGGER" }), /Composio answered 404: Trigger type "GMAIL_NO_SUCH_TRIGGER" not found\./);
+
+	// Another agent's trigger is never listed or deleted; one Composio turned off is listed as off; the list follows Composio's pages.
+	composio.triggers.push({ id: "ti_theirs", user_id: "b@project", trigger_name: "GMAIL_NEW_GMAIL_MESSAGE", trigger_config: {}, connected_account_id: "ca_b", disabled_at: null });
+	composio.triggers.find((trigger) => trigger.id === other.id).disabled_at = "2026-11-27T10:00:00.000Z";
+	assert.deepEqual(await call(project.agent, "list"), {
+		triggers: [
+			{ id: made.id, slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "INBOX" }, account: "ca_1", on: true },
+			{ id: other.id, slug: "GMAIL_NEW_GMAIL_MESSAGE", config: { labelIds: "STARRED" }, account: "ca_1", on: false },
+		],
+	});
+	assert.match(await call(project.agent, "delete", { id: "ti_theirs" }), /You have no Composio trigger "ti_theirs"/);
+	assert.deepEqual(await call(project.agent, "delete", { id: made.id }), { deleted: made.id });
+	assert.deepEqual(composio.triggers.map((trigger) => trigger.id).sort(), [other.id, "ti_theirs"].sort());
+
+	// A value that would lead a call to another of Composio's routes never reaches Composio.
+	const calls = composio.triggerCalls.length;
+	assert.match(await call(project.agent, "create", { slug: "../../tool_router/session" }), /"slug" must be a trigger type's slug/);
+	assert.match(await call(project.agent, "delete", { id: "../session" }), /"id" must be a trigger's id/);
+	assert.match(await call(project.agent, "types", { toolkit: 1 }), /"toolkit" must be a toolkit's slug/);
+	// An agent whose entry leaves triggers off is refused, and told who turns them on.
+	assert.match(await call(b, "list"), /Composio triggers are off for you: the project's developer turns them on with "triggers": true in services\.composio\.agents\.b in agentx\.json\./);
+	assert.equal(composio.triggerCalls.length, calls);
+});
+
+test("each agent's Composio entry needs a user id of its own, triggers as true or false and a session policy as an object, and names an agent agentx serve runs", () => {
+	const running = ["main", "b"].map((name) => ({ name, root: `/agents/${name}`, storage: `/storage/${name}` }));
+	const entries = composioAgents({ main: { userId: "main@p" }, b: { userId: "b@p", triggers: true, session: { toolkits: {} } } }, running);
+	assert.deepEqual([...entries], [
+		["main", { agent: running[0], userId: "main@p", triggers: false, session: {} }],
+		["b", { agent: running[1], userId: "b@p", triggers: true, session: { toolkits: {} } }],
+	]);
+	for (const [agents, why] of [
+		[{ main: { userId: "x" }, b: { userId: "x" } }, /agents "main" and "b" have the same Composio user id; each agent needs its own\./],
+		[{ main: {} }, /services\.composio\.agents\.main needs "userId"/],
+		[{ main: { userId: "x", triggers: "yes" } }, /services\.composio\.agents\.main\.triggers must be true or false/],
+		[{ main: { userId: "x", session: [] } }, /services\.composio\.agents\.main\.session must be an object/],
+		[{ gone: { userId: "x" } }, /services\.composio\.agents\.gone names an agent that agentx serve does not run\./],
+		[[], /services\.composio needs "agents"/],
+	]) {
+		assert.throws(() => composioAgents(agents, running), why);
+	}
 });
 
 test("a developer's extension that registers an MCP server after awaiting in session_start still has its tools in the first queued event", async (t) => {

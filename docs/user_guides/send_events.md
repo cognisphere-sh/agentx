@@ -92,7 +92,7 @@ Run it by hand with `agentx event deliver --agent <name> --thread-id workflow.fi
 - A failed run is not run again. Its babysitter thread (`babysitterThread`, `main` by default) gets an event that says what failed and where the log is.
 - `ctx.service(service, route, body)` is the workflow's one way out: it calls a service of `agentx serve` that the agent may call, which adds its own keys, and resolves to its answer ([calling services](run_on_a_server.md#what-an-agent-calls)). It throws when the service refuses.
   - **Send an event:** `await ctx.service("relay", "send", { event: { content, threadId, key, metadata, isSilent }, to, files })`, as the agent's own sends go ([below](#when-the-agent-sends)), from the babysitter thread. `to` is another agent. `isSilent: true` is `--silent`: the event starts no run.
-  - **Run a Composio tool** as the agent, with its connected accounts and the toolkits its settings allow: `const { data } = await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email, subject, body } })`. It throws when the tool fails or needs a person, so connect the agent's accounts before a workflow needs them.
+  - **Run a Composio tool** as the agent, with its connected accounts and the toolkits its Composio entry allows: `const { data } = await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email, subject, body } })`. It throws when the tool fails or needs a person, so connect the agent's accounts before a workflow needs them.
   - **Anything else**, such as `await ctx.service("telegram", "bot/sendMessage", { chat_id, text })`.
 
 ## When the agent sends

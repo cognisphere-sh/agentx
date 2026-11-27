@@ -54,11 +54,6 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 		"timezone": null,
 		"systemPrompt": ["knowledge/system_prompt"],
 		"runner": { "maxThreads": 4, "stallSeconds": 600, "routerSeconds": 60 },
-		"composio": {
-			"session": {
-				"toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] }
-			}
-		},
 		"memory": {
 			"compaction": { "enabled": true, "foldNudgeEvery": 0.1 }
 		}
@@ -74,12 +69,11 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 | [`pi-web-access`](https://github.com/nicobailon/pi-web-access) | Web search and reading pages, PDFs and videos without a browser, with no key needed. Tools: `web_search`, `fetch_content`, `get_search_content`, `source_check` |
 | [`pi-doc-reader`](https://www.npmjs.com/package/pi-doc-reader) | `read` opens PDF, DOCX, XLSX and PPTX files |
 
-- `agentx` holds agentx's own settings for the agent ([D36](#d36)). The template lists each with its default value, so a developer sees what there is to change. The agent's `description` and `canSendTo` are in the project's [`agentx.json`](../../coordinator-runtime/README.md#d63).
+- `agentx` holds agentx's own settings for the agent ([D36](#d36)). The template lists each with its default value, so a developer sees what there is to change. The agent's `description` and `canSendTo` are in the project's [`agentx.json`](../../coordinator-runtime/README.md#d63), and so is all a coordinator service gives it, such as its [Composio](../../coordinator-runtime/services/composio/README.md#each-agents-entry) user id, triggers and toolkits.
 
 | Key | Meaning |
 |---|---|
 | `systemPrompt` | Folders whose `*.md` files follow the harness's sections in the system prompt, each a section `agentx-knowledge-<file name>`, resolved from `.pi/`. The template lists the knowledge's `system_prompt/`. |
-| `composio` | The agent's Composio user id and session policy ([Composio](../pi/pi-package/composio/README.md#settings)). The template enables eight toolkits; `init-agent` adds the user id. |
 | `runner` | The limits of the agent's process ([supervisor](../supervisor/README.md#settings)). |
 | `timezone` | The agent's time zone: its processes run in it, every time the harness shows the agent is in it, and so are its schedules ([D98](#d98)). `null` means the machine's; an IANA name such as `Asia/Kolkata` fixes it. |
 | `memory` | `compaction`: folds, fold nudges and summaries ([context](../pi/pi-package/context/README.md#settings)). |
@@ -185,8 +179,8 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 <a id="d36"></a>
 ### D36. agentx's own settings for an agent are under `agentx` in its `.pi/settings.json`
 
-- **Decision.** An `agentx` object in the agent's `.pi/settings.json` holds `timezone`, `systemPrompt`, `composio` and `runner`. agentx's extensions read it with `pi.getSettings()`; code outside Pi reads the file as JSON.
-- **Why.** One settings file per agent. Pi keeps keys it does not know and hands them to extensions.
+- **Decision.** An `agentx` object in the agent's `.pi/settings.json` holds what the agent's own process reads: `timezone`, `systemPrompt`, `runner` and `memory`. agentx's extensions read it with `pi.getSettings()`; code outside Pi reads the file as JSON. What a coordinator service gives the agent is in that service's config in `agentx.json`.
+- **Why.** One settings file per agent. Pi keeps keys it does not know and hands them to extensions. A service reads its config once, at its start, and checks it there.
 - **Consequence.** Outside Pi, `agentx` keys in the shared `agentx/.pi/settings.json` do not apply.
 
 <a id="d43"></a>

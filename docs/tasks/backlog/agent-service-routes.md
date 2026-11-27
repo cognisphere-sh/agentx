@@ -24,7 +24,7 @@ Left before done:
 Migration, for a project made before this change:
 
 1. Nothing an agent sends waits any more: the model's send, its `service` tool with `relay` and `send` ([agent-secrets](agent-secrets.md)), and a workflow's send need `agentx serve` or `agentx dev` running, and fail at once without it. A send the relay refuses throws in the workflow, where it came back as an event before. `storage/workspace/outbox/` is not read; delete it.
-2. Telegram: the agent answers with its `service` tool, `telegram` and `bot/<method>` (the `telegram` skill, version 4), and a workflow with `ctx.service("telegram", "bot/<method>", …)`. Take `telegram` out of `agentx.composio.session.toolkits.enable`, a prompt's or skill's mention of Composio's Telegram tools out of the agent's knowledge, and `COMPOSIO_COORDINATOR_API_KEY` out of `agentx/.env`. The bot's Composio account, alias `agentx-telegram-…`, may be deleted in Composio.
+2. Telegram: the agent answers with its `service` tool, `telegram` and `bot/<method>` (the `telegram` skill, version 4), and a workflow with `ctx.service("telegram", "bot/<method>", …)`. Take `telegram` out of the agent's Composio toolkits, `session.toolkits.enable` in its entry under `services.composio.agents` in agentx.json once `agentx upgrade-project` has moved it there ([composio-service](../done/17-composio-service.md)), a prompt's or skill's mention of Composio's Telegram tools out of the agent's knowledge, and `COMPOSIO_COORDINATOR_API_KEY` out of `agentx/.env`. The bot's Composio account, alias `agentx-telegram-…`, may be deleted in Composio.
 3. A secret an agent's workflows used for an outside API moves to `agentx/.env` as `API_SECRET_<NAME>`, with the API under `services.api` in agentx.json and `"secret": "$API_SECRET_<NAME>"` in its `auth`; the workflow calls `ctx.service("api", "<name>", { path, body })`.
 
 ## Why
@@ -46,6 +46,6 @@ Then ntf-agentx: the desk's Telegram calls and its product gateway calls move to
 ## Not in this task
 
 - **Webhooks through the service, and secrets a person submits**: [agent-secrets](agent-secrets.md).
-- **Composio triggers** are [their own task](composio-service.md), which will add agent routes to the Composio service.
+- **Composio triggers** are [their own task](../done/17-composio-service.md), which added agent routes to the Composio service.
 - **Composio's tools and the model's login** still use credentials the agent can read. A model proxy belongs with sandboxes.
 - **Per-environment config** (`agentx.dev.json`, an agent's variables in its prompt) is a separate proposal.

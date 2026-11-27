@@ -11,7 +11,6 @@ A task that is dropped is deleted, together with its row below.
 
 | Task | Type | Priority | Status |
 |---|---|---|---|
-| [Make each agent's Composio triggers](backlog/composio-service.md) | feature | none | idea |
 | [Let the web app control agents and talk to them through the coordinator's API](backlog/web-app-api.md) | feature | none | idea |
 | [Give each agent memory and sub-agents, built in five steps](backlog/memory.md) | feature | none | in-progress |
 | [Run a project on a laptop with agentx dev, and on a server with agentx server](backlog/deploy.md) | feature | none | in-progress |
@@ -38,6 +37,7 @@ A task that is dropped is deleted, together with its row below.
 | [Let each agent make webhooks that run its workflows, and teach routers, workflows, schedules and webhooks as skills](done/14-webhooks-and-skills.md) | feature | 2026-11-22 |
 | [Keep each agent's knowledge in its checked-in .pi/knowledge/, one source that the agent and its developer both write](done/15-knowledge-in-pi.md) | feature | 2026-11-23 |
 | [Keep all config in agentx.json, with each machine's values and every secret as "$NAME", and run agentx's services always](done/16-config-values.md) | feature | 2026-11-27 |
+| [Let agents make their Composio triggers through the Composio service, and give each agent's Composio an entry in agentx.json](done/17-composio-service.md) | feature | 2026-11-28 |
 
 ## A task file
 

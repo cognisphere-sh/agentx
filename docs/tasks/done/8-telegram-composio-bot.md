@@ -46,7 +46,7 @@ In the commit that adds this task to `done/`.
 
 ## Follow-ups
 
-- The Composio service's triggers use the same key, with Triggers too ([Composio triggers](../backlog/composio-service.md)).
+- The Composio service's triggers use the same key, with Triggers too ([Composio triggers](17-composio-service.md)).
 
 ## Original plan
 

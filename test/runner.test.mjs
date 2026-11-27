@@ -12,7 +12,7 @@ import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-launch.js";
-import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, editSettings, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
+import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, editSettings, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -539,8 +539,8 @@ test("remove-agent deletes an agent's folder, its state, its entry and its entri
 	assert.equal(answered.status, 0, answered.stderr);
 	assert.deepEqual([existsSync(b), existsSync(join(root, "agentx", "storage", "b"))], [false, false]);
 	assert.deepEqual(config().agents, { main: { description: "", canSendTo: [] } });
-	// Its Telegram bot goes with it: a bot of an agent agentx serve does not run would keep Telegram off for every agent.
-	assert.deepEqual(Object.keys(config().services.telegram.agents), ["main"]);
+	// Its Composio entry and Telegram bot go with it: an entry of an agent agentx serve does not run would keep the service off for every agent.
+	assert.deepEqual(["composio", "telegram"].map((service) => Object.keys(config().services[service].agents)), [["main"], ["main"]]);
 	assert.match((await remove("--yes")).stderr, /This project has no agent "b"/);
 
 	// --yes asks nothing; in agentx/.
@@ -596,10 +596,11 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	assert.deepEqual(["workflows", "schedules", "webhooks"].map((kind) => JSON.parse(readFileSync(join(knowledge, kind, `${kind}.json`), "utf8"))), [{}, {}, {}]);
 	// git ignores none of it, so the knowledge is checked in with the project.
 	assert.equal(spawnSync("git", ["check-ignore", "agentx/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
-	// Its settings load its knowledge's skills, extensions and prompt text, name no time zone, give it a Composio user id beside the template's toolkits, and
-	// list the runner's and memory's settings at their defaults.
+	// Its settings load its knowledge's skills, extensions and prompt text, name no time zone, and list the runner's and memory's settings at their
+	// defaults. Its Composio entry in agentx.json gives it a user id, no triggers and a new agent's toolkits.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));
 	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
+	assert.deepEqual(readConfig(project).services.composio.agents.main, { userId: "main@project", triggers: false, session: { toolkits } });
 	assert.deepEqual(
 		[settings.extensions, settings.skills, settings.agentx],
 		[
@@ -609,7 +610,6 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 				timezone: null,
 				systemPrompt: ["knowledge/system_prompt"],
 				runner: { maxThreads: 4, stallSeconds: 600, routerSeconds: 60 },
-				composio: { userId: "main@project", session: { toolkits } },
 				memory: { compaction: { enabled: true, foldNudgeEvery: 0.1 } },
 			},
 		],

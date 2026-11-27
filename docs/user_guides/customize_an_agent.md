@@ -70,23 +70,30 @@ COMPOSIO_API_KEY=...
 
 It is the variable `services.composio.apiKey` names in `agentx/agentx.json`. The key is the project's, and no agent holds it: `agentx serve` makes each agent's sessions with it and adds it to the agents' calls. `agentx dev` and `agentx server` ask for it. On a server, you can set the key in the environment of the process that runs agentx instead; a variable there wins over the file.
 
-A new agent's `.pi/settings.json` has its Composio user id, `<agent>@<project>`. Keep it as it is: the agent's connected accounts are kept under it. To connect an account, ask the agent on a channel it answers, such as its Telegram bot, for example "connect my Gmail"; it gives you a link to sign in.
-
-A new agent's settings enable seven services: Gmail, Google Calendar, Drive, Sheets and Docs, Supabase and HubSpot. Telegram is not among them: an agent reaches its bot through the [Telegram service](run_on_a_server.md#telegram). Without `toolkits`, an agent may use every service Composio has. By default an agent may ask for connections. Change all of this under `session`, in Composio's [session options](https://docs.composio.dev/docs/configuring-sessions); what you give replaces agentx's default key by key:
+Each agent's Composio is its entry under `services.composio.agents` in `agentx/agentx.json`, which `init-agent` writes:
 
 ```json
-"agentx": {
-	"composio": {
-		"userId": "main@my-project",
-		"session": {
-			"toolkits": { "enable": ["gmail", "github"] },
-			"manage_connections": { "enable": false }
+"composio": {
+	"apiKey": "$COMPOSIO_API_KEY",
+	"webhookSecret": "$COMPOSIO_WEBHOOK_SECRET",
+	"agents": {
+		"main": {
+			"userId": "main@my-project",
+			"triggers": false,
+			"session": {
+				"toolkits": { "enable": ["gmail", "github"] },
+				"manage_connections": { "enable": false }
+			}
 		}
 	}
 }
 ```
 
-`toolkits.enable` lists the services (Composio's slugs, such as `github` or `slack`), or `["*"]` for all of them; `manage_connections.enable: false` stops the agent from asking for connections. A change applies from each thread's next start. Details: [Composio](../architecture/agent-runtime/pi/pi-package/composio/README.md).
+- `userId` is its Composio user id, `<agent>@<project>`. Keep it as it is: the agent's connected accounts are kept under it. To connect an account, ask the agent on a channel it answers, such as its Telegram bot, for example "connect my Gmail"; it gives you a link to sign in.
+- `triggers: true` lets the agent make Composio triggers, which send it an event when something happens in a service, such as a new email, when a person asks it to watch for one ([Composio's events](run_on_a_server.md#composios-events)). Each event Composio delivers is billed.
+- `session` is the policy of its sessions, in Composio's [session options](https://docs.composio.dev/docs/configuring-sessions); what you give replaces agentx's default key by key. A new agent enables seven services: Gmail, Google Calendar, Drive, Sheets and Docs, Supabase and HubSpot. Telegram is not among them: an agent reaches its bot through the [Telegram service](run_on_a_server.md#telegram). `toolkits.enable` lists the services (Composio's slugs, such as `github` or `slack`), or `["*"]` for all of them; without `toolkits`, an agent may use every service Composio has. By default an agent may ask for connections; `manage_connections.enable: false` stops it.
+
+A change applies once `agentx serve` starts again, from each thread's next start. Details: [Composio service](../architecture/coordinator-runtime/services/composio/README.md#each-agents-entry).
 
 ## Packages
 

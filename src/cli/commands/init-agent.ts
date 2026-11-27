@@ -1,14 +1,17 @@
-// `agentx init-agent <name>`: creates an agent in the project's agentx/agents/ directory and lists it in agentx/agentx.json, with its Telegram bot,
-// whose token agentx/.env has a place for.
+// `agentx init-agent <name>`: creates an agent in the project's agentx/agents/ directory and lists it in agentx/agentx.json, with its Composio user id
+// and its Telegram bot, whose token agentx/.env has a place for.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { nameRule } from "../../agent-runtime/events/queue.js";
 import { configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { ensureStorage } from "../../agent-runtime/storage.js";
-import { copyTemplate, writeJson } from "../copy-template.js";
+import { copyTemplate } from "../copy-template.js";
 import { projectAgentX } from "../agent-root.js";
 import { addConfigVariables } from "../template-sync.js";
+
+// The toolkits a new agent may use in Composio, which its developer edits in its entry; "*" enables every toolkit.
+const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"];
 
 /** The value of the agent `agent`'s bot token in agentx.json: TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent, as "$NAME". */
 export const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCase().replaceAll("-", "_")}`;
@@ -20,21 +23,19 @@ export function initAgent(name: string, cwd: string): void {
 	const agentX = projectAgentX(cwd);
 	const root = join(agentX, "agents", name);
 	copyTemplate("agent", root);
-	// The agent's identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
-	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one.
-	const project = basename(dirname(agentX)).replace(/[^a-zA-Z0-9-]/g, "-");
-	const settingsPath = join(root, ".pi", "settings.json");
-	const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-	settings.agentx.composio = { userId: `${name}@${project}`, ...settings.agentx.composio };
-	writeJson(settingsPath, settings);
 	// Its state, in agentx/storage/<name>/, which storage/ links to; neither is checked in.
 	ensureStorage(root);
 	// Listed with an empty description, which the developer fills in: the agents that may send to it see it. An entry already there is kept.
 	const config: ProjectConfig = existsSync(configFile(agentX)) ? projectConfig(agentX) : { agents: {} };
 	config.agents[name] ??= { description: "" };
+	const services = (config.services ??= {}) as Record<string, { agents?: Record<string, unknown> }>;
+	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
+	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one. No triggers, until its
+	// developer turns them on.
+	const project = basename(dirname(agentX)).replace(/[^a-zA-Z0-9-]/g, "-");
+	((services.composio ??= {}).agents ??= {})[name] ??= { userId: `${name}@${project}`, triggers: false, session: { toolkits: { enable: toolkits } } };
 	// Its Telegram bot, by a token of its own that agentx/.env holds: it has none until the token is set and a chat is listed.
-	const telegram = ((config.services ??= {}).telegram ??= {}) as { agents?: Record<string, unknown> };
-	(telegram.agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [] };
+	((services.telegram ??= {}).agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [] };
 	saveProjectConfig(agentX, config);
 	addConfigVariables(join(agentX, ".env"), config);
 	console.log(`Created ${root}

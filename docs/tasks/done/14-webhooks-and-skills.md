@@ -51,7 +51,7 @@ updated: 2026-11-22
 ## Follow-ups
 
 - An answer a caller waits for (handshakes, TwiML, Retell's inbound webhook), if a service the agents need requires one ([D103](../../architecture/coordinator-runtime/services/webhooks/README.md#d103)).
-- [Make each agent's Composio triggers](../backlog/composio-service.md), for services with no URL to set, such as Gmail.
+- [Make each agent's Composio triggers](17-composio-service.md), for services with no URL to set, such as Gmail.
 - Check a webhook end to end with Retell: `RETELLAI_UPDATE_AGENT` with the URL, and `call_ended` reaching the workflow.
 
 ## Original plan

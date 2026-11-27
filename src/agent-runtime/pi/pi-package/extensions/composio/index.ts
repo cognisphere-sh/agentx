@@ -1,6 +1,6 @@
 // The Composio extension, loaded by Pi into every agent session: gives the model Composio's tools, which act in external services through the agent's own accounts.
-// Each thread gets a Composio session of its own, which the coordinator's Composio service makes and keeps, for the agent's Composio user id
-// (`agentx.composio.userId`) with the policy in its settings (`agentx.composio.session`). The agent holds no Composio key: the session's MCP server,
+// Each thread gets a Composio session of its own, which the coordinator's Composio service makes and keeps, for the agent's Composio user id with
+// the policy of its entry in agentx.json (`services.composio.agents.<agent>`). The agent holds no Composio key: the session's MCP server,
 // registered with Pi, is a route of the coordinator, called with the agent's token, and the coordinator passes each request on with the project's key.
 // When anything is missing or fails, such as agentx serve not running, the session starts without Composio tools and the system prompt says why.
 // A search's answer reaches the model trimmed (trim.ts).

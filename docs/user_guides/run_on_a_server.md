@@ -105,7 +105,7 @@ An agent can get an event each time one of its Composio triggers fires, such as 
 
 1. In Composio's dashboard, set the project's webhook to `https://<host>/services/composio/webhook`, version V3, with the event `composio.trigger.message`. Forward that path from the internet to `agentx serve`.
 2. Copy the webhook's signing secret into `agentx/.env`: `COMPOSIO_WEBHOOK_SECRET=...`, the variable `services.composio.webhookSecret` names, and start `agentx serve` again. Without it, `agentx serve` logs that Composio's events are not taken.
-3. Make triggers for the agent's user id, `agentx.composio.userId` in its `.pi/settings.json`, with Composio's CLI (`composio dev triggers create`) or API, on an account the agent has connected.
+3. Let the agent make its triggers: `"triggers": true` in its entry, `services.composio.agents.<agent>` in `agentx.json`, and start `agentx serve` again. Then ask it, for example "tell me when an email from my bank arrives": it finds the trigger and makes it on the account it connected. The project's Composio key needs Composio's Triggers permissions. A trigger belongs to the Composio project it was made in, so in each environment the agent makes its own.
 
 Each event reaches the agent's router with `source: composio`, the trigger's slug in `trigger`, and the event's data in the file `data.json`; route it as any event ([send events](send_events.md)). An event Composio sends again is added once.
 

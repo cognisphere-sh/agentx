@@ -17,7 +17,7 @@ import { Service } from "../dist/coordinator-runtime/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, editSettings, events, inboxEvents, projectRoot, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
+import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, editSettings, events, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -585,7 +585,12 @@ test("Composio's webhook delivers a signed trigger event to the agent whose Comp
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	editSettings(b, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "Asia/Kolkata" } }));
-	const userId = JSON.parse(readFileSync(join(b, ".pi", "settings.json"), "utf8")).agentx.composio.userId;
+	const userId = readConfig(project).services.composio.agents.b.userId;
+	// The other agent has no Composio entry, so no user id: an event that names none is still no one's.
+	editConfig(project, (config) => {
+		delete config.services.composio.agents.main;
+		return config;
+	});
 	const secret = "0f".repeat(32);
 	const server = await serve(t, project, `COMPOSIO_WEBHOOK_SECRET=${secret}\n`);
 	const webhook = async (body, headers) => (await fetch(`${server.address}/services/composio/webhook`, { method: "POST", body, headers })).status;
@@ -617,10 +622,11 @@ test("Composio's webhook delivers a signed trigger event to the agent whose Comp
 	assert.equal(await webhook(body.replace("hello", "hullo"), signed), 401);
 	assert.equal(await webhook(body, composioHeaders(secret, "msg_1", body, Math.floor(Date.now() / 1000) - 301)), 401);
 	// For no agent of the project, or of another type: 200, so Composio does not send it again, and no event.
-	for (const [id, ignored] of [["msg_2", composioEvent("msg_2", "someone@else")], ["msg_3", composioEvent("msg_3", null)], ["msg_4", composioEvent("msg_4", userId, "composio.trigger.disabled")]]) {
+	for (const [id, ignored] of [["msg_2", composioEvent("msg_2", "someone@else")], ["msg_3", composioEvent("msg_3", null)], ["msg_4", composioEvent("msg_4", userId, "composio.trigger.disabled")], ["msg_5", composioEvent("msg_5", undefined)]]) {
 		assert.equal(await webhook(ignored, composioHeaders(secret, id, ignored)), 200);
 	}
 	assert.match(server.output(), /composio: event msg_2 is ignored: no agent has Composio user id "someone@else"\./);
+	assert.match(server.output(), /composio: event msg_5 is ignored: no agent has Composio user id undefined\./);
 	assert.deepEqual(readdirSync(join(b, "storage", "workspace", "inbox")).filter((name) => !name.startsWith(".")), [got.id]);
 	assert.equal(events(project.agent).filter((found) => found.metadata.source === "composio").length, 0);
 	assert.equal(events(b).filter((found) => found.metadata.source === "composio").length, 1);

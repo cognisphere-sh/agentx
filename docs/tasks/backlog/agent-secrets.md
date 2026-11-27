@@ -63,4 +63,4 @@ An agent meets services nobody set up for it: an API with a key, a webhook that 
 
 - **An answer the agent computes** for a webhook, which holds the request open until a workflow answers.
 - **A helper for a project's own service to call an API.** The package exports types only.
-- **Composio's triggers**: the [Composio task](composio-service.md).
+- **Composio's triggers**: the [Composio task](../done/17-composio-service.md).

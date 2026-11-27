@@ -75,10 +75,15 @@ function setUp(args, cwd, env) {
 	if (result.status !== 0) throw new Error(`agentx ${args.join(" ")} failed: ${result.stderr}`);
 }
 
+// The project's agentx/agentx.json.
+const configFile = (project) => join(projectRoot(project), "agentx", "agentx.json");
+
+/** The project's agentx/agentx.json. */
+export const readConfig = (project) => JSON.parse(readFileSync(configFile(project), "utf8"));
+
 /** Changes the project's agentx/agentx.json: `change` gets it and returns the new one. */
 export function editConfig(project, change) {
-	const file = join(projectRoot(project), "agentx", "agentx.json");
-	writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, "utf8")))));
+	writeFileSync(configFile(project), JSON.stringify(change(readConfig(project))));
 }
 
 /** Changes the checked-in settings of the agent in `dir`: `change` gets them and returns the new ones. */
@@ -146,19 +151,21 @@ export async function send(project, ...args) {
 export const relayFor = (t, ...roots) => servicesFor(t, roots);
 
 /**
- * Serves the relay's routes and the Composio service's for the agents in `roots`, as agentx serve does, until the test `t` ends. With `composio`,
- * a fake Composio, the service has its key and reaches it; without, the service has no key. Returns the address. For a test that runs an agent
- * without agentx serve.
+ * Serves the relay's routes and the Composio service's for the agents in `roots`, as agentx serve does at its start, until the test `t` ends, with
+ * those agents' entries in the project's services.composio. With `composio`, a fake Composio, the service has its key and reaches it; without, the
+ * service has no key. Returns the address. For a test that runs an agent without agentx serve.
  */
 export async function servicesFor(t, roots, composio) {
 	const agents = roots.map((root) => ({ name: basename(root), root, storage: join(root, "..", "..", "storage", basename(root)) }));
 	const services = { relay: new RelayService(), composio: new ComposioService() };
 	// The service reads Composio's address from the coordinator's environment, which here is this process's.
 	if (composio) process.env.COMPOSIO_BASE_URL = composio.url;
+	const entries = readConfig({ agent: roots[0] }).services.composio.agents;
+	const config = { agents: Object.fromEntries(agents.map(({ name }) => [name, entries[name]])), ...(composio ? { apiKey: composio.env.COMPOSIO_API_KEY } : {}) };
 	// Its line about a missing secret is not what a test reads.
 	const error = console.error;
 	console.error = () => {};
-	services.composio.onStart({ config: composio ? { apiKey: composio.env.COMPOSIO_API_KEY } : {}, agents, storage: join(roots[0], "..", "..", "storage"), stopping: () => false, deliver: () => "", every: () => {} });
+	services.composio.onStart({ config, agents, storage: join(roots[0], "..", "..", "storage"), stopping: () => false, deliver: () => "", every: () => {} });
 	console.error = error;
 	const api = new ApiServer();
 	const tokens = agents.map((agent) => ({ agent, token: `token-of-${agent.name}` }));

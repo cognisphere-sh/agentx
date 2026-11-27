@@ -12,7 +12,7 @@ updated: 2026-11-15
 
 # Bring Composio's trigger events to agents through a core coordinator service
 
-Built on 2026-11-15, as part 1 of [Composio](../backlog/composio-service.md), on the [coordinator's services](4-coordinator-services.md). The design: [Composio service](../../architecture/coordinator-runtime/services/composio/README.md).
+Built on 2026-11-15, as part 1 of [Composio](17-composio-service.md), on the [coordinator's services](4-coordinator-services.md). The design: [Composio service](../../architecture/coordinator-runtime/services/composio/README.md).
 
 ## What was built
 

@@ -1,5 +1,5 @@
 // Tests of agentx upgrade-project and agentx upgrade-agent: they add what the templates have and the project or agent lacks, move the agent's Pi packages
-// to the template's versions, change nothing else, and do nothing the second time. The registry is never reached: no network in tests.
+// to the template's versions and an earlier agent's Composio settings to agentx.json, change nothing else, and do nothing the second time. The registry is never reached: no network in tests.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -29,7 +29,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 	editSettings(project.agent, ({ agentx: { memory, ...agentx }, ...settings }) => ({
 		...settings,
 		packages: ["npm:pi-web-access@0.1.0", "npm:@someone/pi-tools@1.0.0"],
-		agentx: { ...agentx, systemPrompt: [], runner: { maxThreads: 8 } },
+		// Its Composio user id and policy, where an older agentx kept them.
+		agentx: { ...agentx, systemPrompt: [], runner: { maxThreads: 8 }, composio: { userId: "main@old-name", session: { toolkits: { enable: ["gmail"] } } } },
 	}));
 	rmSync(join(project.agent, ".env"));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token");
@@ -46,11 +47,14 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.match(first.stdout, /^\.gitignore: added agentx\/agents\/\*\/\.env$/m);
 	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
 	assert.match(first.stdout, /^agentx\/agentx\.json: named the variable of services\.telegram\.agents\.main\.botToken with "\$"$/m);
+	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: moved agentx\.composio to services\.composio\.agents\.main in agentx\.json$/m);
 
 	const config = JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8"));
 	assert.deepEqual(config.services.telegram.agents.main, { chats: [1], botToken: "$TELEGRAM_BOT_TOKEN_MAIN" });
 	assert.equal(config.services.api.shop.auth.secret, "$API_SECRET_SHOP");
-	assert.deepEqual(config.services.composio, JSON.parse(template("project/agentx/agentx.json")).services.composio);
+	// The user id as it was, so the agent keeps its connected accounts.
+	const composio = { ...JSON.parse(template("project/agentx/agentx.json")).services.composio, agents: { main: { userId: "main@old-name", session: { toolkits: { enable: ["gmail"] } }, triggers: false } } };
+	assert.deepEqual(config.services.composio, composio);
 	assert.equal(config.apiToken, "$AGENTX_API_TOKEN");
 	assert.equal(config.publicUrl, "https://agents.example.com");
 
@@ -58,6 +62,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.deepEqual(settings.agentx.memory, defaults.memory);
 	assert.deepEqual(settings.agentx.runner, { ...defaults.runner, maxThreads: 8 });
 	assert.deepEqual(settings.agentx.systemPrompt, []);
+	assert.equal(settings.agentx.composio, undefined);
 	assert.equal(settings.defaultModel, "fake-model");
 	// Only the versions of the packages it uses: a package the template adds and the agent left out stays out.
 	assert.deepEqual(settings.packages, [packages.find((source) => source.startsWith("npm:pi-web-access@")), "npm:@someone/pi-tools@1.0.0"]);

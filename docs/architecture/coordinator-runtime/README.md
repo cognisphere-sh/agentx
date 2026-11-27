@@ -24,7 +24,7 @@ src/coordinator-runtime/
     services.ts      agentx's services, always on, in the order they start
     relay/           the send route, an event an agent sends into the inbox it names
     scheduler/       class Scheduler, one agent's schedules
-    composio/        the agents' Composio sessions and calls, with the project's key; Composio's webhook, each trigger event into its agent's inbox
+    composio/        the agents' Composio sessions, calls and triggers, with the project's key; Composio's webhook, each trigger event into its agent's inbox
     telegram/        each listed agent's Telegram bot, its chats' messages and button taps into the agent's inbox, and the Bot API for the agent
     webhooks/        each agent's webhooks, which it keeps through the service, with this machine's tokens and their signing secrets; each request to its workflow
     api/             outside APIs that need a secret, agentx.json's and each agent's own, whose secrets it keeps, called for the agent
@@ -34,7 +34,7 @@ src/coordinator-runtime/
 flowchart LR
   subgraph SERVE["agentx serve (one process)"]
     C["Coordinator"] --> M["AgentManager per agent"] & H["API server: /health, /agents, /routes, /services/&lt;name&gt;/"]
-    C --> D["relay service: POST /services/relay/send"] & S["scheduler service, each second"] & CW["composio service: /services/composio/session, execute, mcp, webhook"]
+    C --> D["relay service: POST /services/relay/send"] & S["scheduler service, each second"] & CW["composio service: /services/composio/session, execute, mcp, triggers/…, webhook"]
   end
   M -- "starts, signals, IPC lifeline" --> A["agent a's process"]
   A -- "writes" --> HB["storage/a/heartbeat"] -- "read by" --> M
@@ -87,7 +87,7 @@ The context gives a service its `config`, with the value of each `"$NAME"` in it
 |---|---|
 | [relay](services/relay/README.md) | Delivers each event an agent sends with its `send` route into the receiver's inbox, or answers why not. |
 | [scheduler](services/scheduler/README.md) | Each second, fires every agent's schedules that are due; not while the coordinator stops. |
-| [composio](services/composio/README.md) | The agents' way to Composio: each thread's session, a workflow's tools and the model's MCP requests, with the project's `apiKey`, which no agent holds. Composio's webhook: each signed trigger event into the inbox of the agent with its Composio user id, checked with its `webhookSecret`. Each part works when its value is set. |
+| [composio](services/composio/README.md) | The agents' way to Composio: each thread's session, a workflow's tools, the model's MCP requests, and the triggers of each agent its entry allows, with the project's `apiKey`, which no agent holds, for the user id and policy of each agent's entry. Composio's webhook: each signed trigger event into the inbox of the agent with its Composio user id, checked with its `webhookSecret`. Each part works when its value is set. |
 | [telegram](services/telegram/README.md) | Sets the webhook of each listed agent's bot at start, for each agent whose bot token is set; each message from a chat the agent lists, with its files, and each tap on a button the agent put under its message, into its inbox. Calls Telegram's Bot API for the agent, as its bot. |
 | [webhooks](services/webhooks/README.md) | Each agent's webhooks, which the agent keeps through the service's routes, each with a URL of this machine's: a request whose URL holds a webhook's token goes to the workflow it names, with its body and headers as files. A webhook may check its requests with its signing secret, which a person submits for it, and say what to answer. Tells the agent of each URL that is new on this machine. Off without `publicUrl`. |
 | [api](services/api/README.md) | Calls the outside APIs `agentx.json` names, for the agents each one lists, and each agent's own, whose secret a person submits through a link the agent asks for, within each API's scope, and adds its authentication. |
@@ -106,7 +106,11 @@ The context gives a service its `config`, with the value of each `"$NAME"` in it
 	"apiToken": "$AGENTX_API_TOKEN",
 	"agents": { "main": { "description": "" } },
 	"services": {
-		"composio": { "apiKey": "$COMPOSIO_API_KEY", "webhookSecret": "$COMPOSIO_WEBHOOK_SECRET" },
+		"composio": {
+			"apiKey": "$COMPOSIO_API_KEY",
+			"webhookSecret": "$COMPOSIO_WEBHOOK_SECRET",
+			"agents": { "main": { "userId": "main@my-project", "triggers": false, "session": { "toolkits": { "enable": ["gmail", "…"] } } } }
+		},
 		"telegram": { "agents": { "main": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": [] } } },
 		"api": {}
 	}

@@ -1,5 +1,5 @@
 // A stand-in for Composio on 127.0.0.1: its session routes, each session's execute route, and each session's MCP endpoint with two meta tools, so tests run real Pi sessions against it;
-// and the auth config and connected account routes the coordinator calls, which take only the coordinator's key.
+// its trigger routes; and the auth config and connected account routes the coordinator calls, which take only the coordinator's key.
 // The MCP endpoint answers JSON-RPC over HTTP POST as Composio's does: one message as an event stream for a request, 202 with no body for a
 // notification, and 405 for GET.
 
@@ -21,12 +21,13 @@ const results = {
  * as `{ sessionId, tool, arguments }`: it answers the tool's slug and arguments as its data, and `FAILING_TOOL` fails. `searchAnswer`, when set, is the text COMPOSIO_SEARCH_TOOLS
  * answers over MCP. `delayMs` delays session routes; `refuse` makes them answer 401.
  * `authConfigs` and `accounts` hold the auth configs and connected accounts the coordinator's key made, an account with the bot token it was given as
- * `token`. `reset()` forgets all of that.
+ * `token`. `triggers` holds the trigger instances, as Composio lists them, and `triggerCalls` each call to a trigger route, as `{ method, path, body }`;
+ * a listing gives one item a page, so a caller must follow `next_cursor`. `reset()` forgets all of that.
  */
 export async function startFakeComposio() {
 	const fake = {
 		reset() {
-			Object.assign(fake, { created: [], sessions: new Set(), mcpKeys: [], executed: [], searchAnswer: undefined, delayMs: 0, refuse: false, authConfigs: [], accounts: [] });
+			Object.assign(fake, { created: [], sessions: new Set(), mcpKeys: [], executed: [], searchAnswer: undefined, delayMs: 0, refuse: false, authConfigs: [], accounts: [], triggers: [], triggerCalls: [] });
 		},
 	};
 	fake.reset();
@@ -54,6 +55,11 @@ export async function startFakeComposio() {
 				return send(...accountRoute(fake, request.method, new URL(path, fake.url), body));
 			}
 			if (fake.refuse || request.headers["x-api-key"] !== key) return send(401, { error: { message: "Invalid API key" } });
+			if (/^\/api\/v3\.1\/trigger/.test(path)) {
+				const given = body ? JSON.parse(body) : undefined;
+				fake.triggerCalls.push({ method: request.method, path, body: given });
+				return send(...triggerRoute(fake, request.method, new URL(path, fake.url), given ?? {}));
+			}
 			if (request.method === "POST" && path === "/api/v3.1/tool_router/session") {
 				const id = `trs_${randomBytes(6).toString("hex")}`;
 				fake.created.push(JSON.parse(body));
@@ -107,6 +113,49 @@ function accountRoute(fake, method, url, body) {
 	if (method === "DELETE" && fake.accounts.some((account) => account.id === id)) {
 		fake.accounts = fake.accounts.filter((account) => account.id !== id);
 		return [200, { success: true }];
+	}
+	return [404, { error: { message: "Not found" } }];
+}
+
+// The one trigger type the fake has, as Composio describes it, with the long fields the service leaves out.
+const triggerType = {
+	slug: "GMAIL_NEW_GMAIL_MESSAGE",
+	name: "New Gmail Message",
+	description: "Triggers when a new message arrives.",
+	instructions: "How to set up Gmail's push notifications.",
+	config: { type: "object", properties: { labelIds: { type: "string", default: "INBOX" } } },
+	payload: { type: "object" },
+};
+
+// Answers a call to the trigger routes with the JSON body `given`, as [status, body]. A trigger is one per user id, slug and config, as Composio's upsert finds it.
+function triggerRoute(fake, method, url, given) {
+	const page = (items) => {
+		const at = Number(url.searchParams.get("cursor") ?? 0);
+		return [200, { items: items.slice(at, at + 1), next_cursor: at + 1 < items.length ? String(at + 1) : null }];
+	};
+	if (method === "GET" && url.pathname === "/api/v3.1/triggers_types") return page(url.searchParams.get("toolkit_slugs") === "gmail" ? [triggerType] : []);
+	const slug = /^\/api\/v3\.1\/trigger_instances\/([\w-]+)\/upsert$/.exec(url.pathname)?.[1];
+	if (method === "POST" && slug !== undefined) {
+		if (slug !== triggerType.slug) return [404, { error: { message: `Trigger type "${slug}" not found` } }];
+		const config = JSON.stringify(given.trigger_config);
+		const found = fake.triggers.find((trigger) => trigger.user_id === given.user_id && trigger.trigger_name === slug && JSON.stringify(trigger.trigger_config) === config);
+		if (found) {
+			found.disabled_at = null;
+			return [200, { trigger_id: found.id, type: "poll", fallback_reason: null }];
+		}
+		const trigger = { id: `ti_${randomBytes(4).toString("hex")}`, user_id: given.user_id, trigger_name: slug, trigger_config: given.trigger_config, connected_account_id: "ca_1", disabled_at: null };
+		fake.triggers.push(trigger);
+		return [201, { trigger_id: trigger.id, type: "poll", fallback_reason: null }];
+	}
+	if (method === "GET" && url.pathname === "/api/v3.1/trigger_instances/active") {
+		const [users, ids] = ["user_ids", "trigger_ids"].map((name) => url.searchParams.get(name)?.split(","));
+		const shown = url.searchParams.get("show_disabled") === "true";
+		return page(fake.triggers.filter((trigger) => (!users || users.includes(trigger.user_id)) && (!ids || ids.includes(trigger.id)) && (shown || trigger.disabled_at === null)));
+	}
+	const id = /^\/api\/v3\.1\/trigger_instances\/manage\/([\w-]+)$/.exec(url.pathname)?.[1];
+	if (method === "DELETE" && fake.triggers.some((trigger) => trigger.id === id)) {
+		fake.triggers = fake.triggers.filter((trigger) => trigger.id !== id);
+		return [200, { trigger_id: id }];
 	}
 	return [404, { error: { message: "Not found" } }];
 }

@@ -7,11 +7,6 @@
 		"timezone": null,
 		"systemPrompt": ["knowledge/system_prompt"],
 		"runner": { "maxThreads": 4, "stallSeconds": 600, "routerSeconds": 60 },
-		"composio": {
-			"session": {
-				"toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] }
-			}
-		},
 		"memory": {
 			"compaction": { "enabled": true, "foldNudgeEvery": 0.1 }
 		}

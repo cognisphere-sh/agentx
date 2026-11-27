@@ -1,9 +1,11 @@
 // `agentx upgrade-project`: moves the project to the latest agentx, then brings the project and every agent up to that version's templates.
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentFolders, configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { projectAgentX } from "../agent-root.js";
+import { writeJson } from "../copy-template.js";
 import { agentxDependency, agentxPackage, installedCli, runCli } from "../pinned-cli.js";
 import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText } from "../template-sync.js";
 import { telegramToken } from "./init-agent.js";
@@ -30,12 +32,14 @@ export async function upgradeProject(cwd: string): Promise<number> {
 	const config = projectConfig(agentX);
 	const named = nameSecrets(config);
 	const keys = addMissingKeys(config, JSON.parse(templateText("project/agentx/agentx.json")));
-	if (named.length + keys.length > 0) saveProjectConfig(agentX, config);
+	const moved = moveComposioSettings(agentX, config);
+	if (named.length + keys.length + moved.length > 0) saveProjectConfig(agentX, config);
 	const env = join(agentX, ".env");
 	const gitignore = join(dirname(agentX), ".gitignore");
 	const changes: Change[] = [
 		...named.map((path): Change => [configFile(agentX), `named the variable of ${path} with "$"`]),
 		...added(configFile(agentX), keys),
+		...moved,
 		...added(env, addMissingEnv(env, templateText("project/agentx/env"))),
 		...added(env, addConfigVariables(env, config)),
 		...added(gitignore, addMissingLines(gitignore, templateText("project/gitignore"))),
@@ -62,6 +66,26 @@ function nameSecrets(config: ProjectConfig): string[] {
 		changed.push(`services.api.${name}.auth.secret`);
 	}
 	return changed;
+}
+
+// Moves each listed agent's Composio settings of an earlier agentx, `agentx.composio` in its .pi/settings.json, to its entry in agentx.json, where the
+// Composio service reads them; a value the entry has stays. The user id must move as it is: another one would lose the agent's connected accounts.
+// Settings without one gave the agent no Composio, and an entry needs one, so they stay. Runs after the template's keys are added, its
+// services.composio.agents among them.
+function moveComposioSettings(agentX: string, config: ProjectConfig): Change[] {
+	const changes: Change[] = [];
+	const { agents } = (config.services as { composio: { agents: Record<string, object> } }).composio;
+	for (const name of agentFolders(agentX).filter((folder) => Object.hasOwn(config.agents, folder))) {
+		const file = join(agentX, "agents", name, ".pi", "settings.json");
+		const settings = JSON.parse(readFileSync(file, "utf8")) as { agentx?: { composio?: { userId?: unknown; session?: unknown } } };
+		const old = settings.agentx?.composio;
+		if (typeof old?.userId !== "string") continue;
+		agents[name] = { userId: old.userId, triggers: false, session: old.session, ...agents[name] };
+		delete settings.agentx?.composio;
+		writeJson(file, settings);
+		changes.push([file, `moved agentx.composio to services.composio.agents.${name} in agentx.json`]);
+	}
+	return changes;
 }
 
 // Runs pnpm with `args` in `dir`, and returns what it printed; with `inherit`, it prints to this terminal. Throws why it failed.

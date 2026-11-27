@@ -35,14 +35,14 @@ New here: [quick start](user_guides/quick_start.md).
 | [coordinator-runtime](architecture/coordinator-runtime/README.md) | `agentx serve`: runs every agent and the services, reports health, serves the services' requests |
 | [coordinator-runtime/services/relay](architecture/coordinator-runtime/services/relay/README.md) | Service: delivers each event an agent sends with its `send` route into the receiver's inbox |
 | [coordinator-runtime/services/scheduler](architecture/coordinator-runtime/services/scheduler/README.md) | Service: fires each agent's schedules |
-| [coordinator-runtime/services/composio](architecture/coordinator-runtime/services/composio/README.md) | Service: the agents' Composio sessions and calls, with the project's key, and Composio's webhook, each trigger event to its agent |
+| [coordinator-runtime/services/composio](architecture/coordinator-runtime/services/composio/README.md) | Service: the agents' Composio sessions, calls and triggers, with the project's key, for each agent's entry, and Composio's webhook, each trigger event to its agent |
 | [coordinator-runtime/services/telegram](architecture/coordinator-runtime/services/telegram/README.md) | Service: each agent's Telegram bot, its chats' messages and button taps to the agent, and the Bot API for the agent |
 | [coordinator-runtime/services/webhooks](architecture/coordinator-runtime/services/webhooks/README.md) | Service: each agent's webhooks, which it keeps through the service's routes, each request to its workflow, checked and answered as the webhook says |
 | [coordinator-runtime/services/api](architecture/coordinator-runtime/services/api/README.md) | Service: outside APIs that need a secret, `agentx.json`'s and each agent's own, called for the agent |
 
 ## Decisions
 
-Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D131**.
+Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D132**.
 
 | # | Decision | Module |
 |---|---|---|
@@ -70,7 +70,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D33](architecture/agent-runtime/pi/README.md#d33) | The Pi runner frees a thread of its dead Pi process by process id | agent-runtime/pi |
 | [D35](architecture/agent-runtime/agent/README.md#d35) | The agent's knowledge is `.pi/knowledge/`, one checked-in source that the agent and its developer both write | agent-runtime/agent |
 | [D36](architecture/agent-runtime/agent/README.md#d36) | agentx's own settings for an agent are under `agentx` in its `.pi/settings.json` | agent-runtime/agent |
-| [D38](architecture/agent-runtime/pi/pi-package/composio/README.md#d38) | Each agent has its own Composio user id, written into its settings by `init-agent` | agent-runtime/pi/pi-package/composio |
+| [D38](architecture/coordinator-runtime/services/composio/README.md#d38) | Each agent has its own Composio user id, written into its entry in agentx.json by `init-agent` | coordinator-runtime/services/composio |
 | [D39](architecture/agent-runtime/pi/pi-package/composio/README.md#d39) | One Composio session per thread, which the coordinator keeps | agent-runtime/pi/pi-package/composio |
 | [D40](architecture/agent-runtime/pi/pi-package/composio/README.md#d40) | The extension registers the session's MCP route, with direct tools, and agentx uses no Composio SDK | agent-runtime/pi/pi-package/composio |
 | [D41](architecture/agent-runtime/pi/pi-package/composio/README.md#d41) | Without Composio, the session starts and the model is told why | agent-runtime/pi/pi-package/composio |
@@ -107,7 +107,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D73](architecture/agent-runtime/pi/pi-package/README.md#d73) | Each prompt file is a section of the system prompt of its own | agent-runtime/pi/pi-package |
 | [D74](architecture/agent-runtime/functions/README.md#d74) | Routers, workflows and the project's services are TypeScript, which Node runs by stripping the types | agent-runtime/functions |
 | [D75](architecture/coordinator-runtime/README.md#d75) | A project's developer writes services of its own in `agentx/services/`, on the same contract, in the coordinator's process | coordinator-runtime |
-| [D76](architecture/agent-runtime/pi/pi-package/composio/README.md#d76) | The agent's settings name its toolkits; agentx's code names none | agent-runtime/pi/pi-package/composio |
+| [D76](architecture/coordinator-runtime/services/composio/README.md#d76) | Each agent's entry names its toolkits; the service names none | coordinator-runtime/services/composio |
 | [D78](architecture/agent-runtime/browser/README.md#d78) | An agent's browser is the agent-browser agentx pins, run with `agentx-browser` | agent-runtime/browser |
 | [D79](architecture/agent-runtime/browser/README.md#d79) | A profile is a Chrome profile in the agent's storage, and one browser | agent-runtime/browser |
 | [D83](architecture/agent-runtime/agent/README.md#d83) | A new agent lists Pi packages, at exact versions, in its own settings | agent-runtime/agent |
@@ -156,6 +156,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D128](architecture/coordinator-runtime/services/api/README.md#d128) | A call sends a JSON body, or a form with files from the agent's folders, made once so that an HMAC signs the bytes sent | coordinator-runtime/services/api |
 | [D129](architecture/coordinator-runtime/services/webhooks/README.md#d129) | A webhook's token is each machine's own, and the agent hears of each URL that is new there | coordinator-runtime/services/webhooks |
 | [D130](architecture/coordinator-runtime/services/webhooks/README.md#d130) | The agent sets a webhook's URL with the service's Composio tool, or with an API of its own | coordinator-runtime/services/webhooks |
+| [D131](architecture/coordinator-runtime/services/composio/README.md#d131) | An agent makes its own triggers through the service, when its entry allows it | coordinator-runtime/services/composio |
 
 ## User guides
 
