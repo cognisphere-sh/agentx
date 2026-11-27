@@ -152,6 +152,7 @@ export default function (pi: ExtensionAPI) {
 				"- When a range's episodes worked on different, independent tasks or subjects, write its summary in parts, one per task: put the episodes of each task together, also ones that are not next to each other, and start each part with their ids, as their end messages give them: `<id>, <id>: <the part>`. A range of one task needs no parts.",
 				"- Write the summary, and each of its parts, to stand alone: whoever reads it has not seen what it replaces.",
 				"- Keep the goals and how they changed, decisions with their reasons, and the exact paths, names, values, commands and errors of the work, and the ids of what it touched, such as files, events and issues: what was done and what was found.",
+				"- Keep each skill the range read, by name and version, with a summary of it and what later work will need of it, such as how to answer a person on Telegram: a fold takes the skill's text out of your context.",
 				"- Drop tool output that has been used, failed attempts that taught nothing, and repetition.",
 				"- Write the state of the work as history, not as orders, and end the summary, or each of its parts, with what is still open.",
 				"",

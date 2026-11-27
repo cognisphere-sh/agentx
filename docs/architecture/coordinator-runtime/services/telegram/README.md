@@ -68,7 +68,7 @@ The agent asks a question with fixed answers on inline buttons, which it sends w
 3. **Delivers** it as a message: key `telegram:<update_id>`, content the button's text, metadata as a message's with `button`, the button's `callback_data`, and `message-id` the message the button is on. 503 when it cannot be written.
 4. **Takes the buttons off** the message, so each question is answered once, and adds `✅ <from>: <button>` under its text, keeping its formatting, so the chat shows the choice. A message without text, such as a photo, or one too long to add to, only loses its buttons; when that fails too, a log line says the question can be answered again.
 
-The harness prompt tells the agent that an event with `agentX-Service: telegram` is from Telegram, and to read the harness's `telegram` skill, which says it is a person's message or tap, to answer in its `chat` with the route `bot/sendMessage`, in its `topic` with `message_thread_id`, how to upload a file, and to put the answers to a question with fixed answers on inline buttons.
+The harness prompt tells the agent that an event with `agentX-Service: telegram` is from Telegram, and to answer as the harness's `telegram` skill says: that it is a person's message or tap, to answer in its `chat` with the route `bot/sendMessage`, in its `topic` with `message_thread_id`, how to upload a file, and to put the answers to a question with fixed answers on inline buttons.
 
 ## Known limits
 

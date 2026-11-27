@@ -49,6 +49,7 @@ function intro(broken: string[]): string {
 		"",
 		"Each `agentx-skill-<name>` section is one of your skills: how to do one kind of task, with its version, when to use it, and its file.",
 		"When a task matches a skill's description, read its file with `read` before you start, and resolve relative paths in it against the skill's folder.",
+		"Read it once: when your context holds that version of it, from your read or from a fold's summary, use that, and read it again only for what the summary left out.",
 		"When a skill's version changes, read it again; its `CHANGELOG.md`, next to it, says what changed.",
 	];
 	if (broken.length > 0) lines.push("", "These skills are left out:", "", ...broken.map((line) => `- ${line}`));

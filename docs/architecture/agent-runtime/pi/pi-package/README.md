@@ -50,7 +50,7 @@ A file that cannot be read, such as a folder named `x.md`, keeps its section, wh
 
 ## The skills extension
 
-`extensions/skills/index.ts` puts each skill in a section of its own, `agentx-skill-<name>`: its name, its version (`metadata.version` in its frontmatter, or `none`), its description, and its file ([D85](#d85)). Before them, `agentx-skills` says how to use a skill and that a new version means reading it again, with its `CHANGELOG.md`, and lists the skills it leaves out, with why.
+`extensions/skills/index.ts` puts each skill in a section of its own, `agentx-skill-<name>`: its name, its version (`metadata.version` in its frontmatter, or `none`), its description, and its file ([D85](#d85)). Before them, `agentx-skills` says how to use a skill: read once, not again while the context holds that version, from the read or a fold's [summary](context/README.md#folds), and again for a new version, with its `CHANGELOG.md`; and it lists the skills it leaves out, with why.
 
 In `before_agent_start` of every run it:
 
