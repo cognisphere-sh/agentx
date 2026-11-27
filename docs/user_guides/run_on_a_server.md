@@ -5,9 +5,9 @@ A project runs as two processes, side by side:
 | Process | Command, from the project root | Port |
 |---|---|---|
 | The web app | `next start` in `web/` | 3000 |
-| The agents | `node agent-x/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve` | 3100 |
+| The agents | `node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve` | 3100 |
 
-`agentx serve` runs every agent that `agent-x/agentx.json` lists, restarts an agent that stops, delivers what the agents send, and fires their schedules. To add or remove an agent, start it again.
+`agentx serve` runs every agent that `agentx/agentx.json` lists, restarts an agent that stops, delivers what the agents send, and fires their schedules. To add or remove an agent, start it again.
 
 On an Ubuntu server, such as a Contabo VPS, `agentx server` sets the server up and runs both ([how it works](../architecture/cli/deploy/README.md)). On a laptop, `agentx dev` runs them with a tunnel ([quick start](quick_start.md)).
 
@@ -25,7 +25,7 @@ git clone <the project's repository> && cd <project>
 pnpm install
 ```
 
-Set `publicUrl` in `agent-x/agentx.json` to `https://<domain>`, commit it, and point the domain's DNS A record (and AAAA, if any) at the server. Then, in a terminal (`ssh -t <server>`):
+Set `publicUrl` in `agentx/agentx.json` to `https://<domain>`, commit it, and point the domain's DNS A record (and AAAA, if any) at the server. Then, in a terminal (`ssh -t <server>`):
 
 ```sh
 agentx server setup     # once, and again when the domain changes
@@ -51,7 +51,7 @@ Run the two commands above as two services of the host, and start the pinned age
 
 ## Health and control
 
-Set `AGENTX_API_TOKEN` in `agent-x/.env`, and give it to the web app's server. Every route but `/health` needs it, as `Authorization: Bearer <token>`.
+Set `AGENTX_API_TOKEN` in `agentx/.env`, and give it to the web app's server. Every route but `/health` needs it, as `Authorization: Bearer <token>`.
 
 | Route | Answers |
 |---|---|
@@ -79,24 +79,24 @@ Every interruption costs the events in flight an attempt; an event fails after t
 
 ## Agents' state
 
-Every agent's state, its sessions, queue, mailboxes and working files, is in `agent-x/storage/`, a folder per agent. Keep that folder across deploys, for example as a persistent volume, and back it up; everything else comes from git. `agentx serve` makes each agent's `storage` link when it is missing.
+Every agent's state, its sessions, queue, mailboxes and working files, is in `agentx/storage/`, a folder per agent. Keep that folder across deploys, for example as a persistent volume, and back it up; everything else comes from git. `agentx serve` makes each agent's `storage` link when it is missing.
 
 What an agent learns goes into its `.pi/knowledge/`, which is checked in ([customize an agent](customize_an_agent.md#what-the-agent-learns)). On a server, commit and push what the agent wrote there before a deploy replaces the checkout, or it is lost.
 
 ## Keys
 
-Each agent gets the environment `agentx serve` was started with, plus its own `agent-x/agents/<name>/.env`; a variable in the environment wins. An agent's `.env` holds variables of its own, such as a bucket's name, and no secret: a service's key is in `agent-x/.env`, and `agentx serve` leaves its services' secrets and the API token out of the agents' environment.
+Each agent gets the environment `agentx serve` was started with, plus its own `agentx/agents/<name>/.env`; a variable in the environment wins. An agent's `.env` holds variables of its own, such as a bucket's name, and no secret: a service's key is in `agentx/.env`, and `agentx serve` leaves its services' secrets and the API token out of the agents' environment.
 
-`agentx dev` and `agentx server` ask for each secret the services need, and write it into `agent-x/.env`; they make `AGENTX_API_TOKEN` themselves.
+`agentx dev` and `agentx server` ask for each secret the services need, and write it into `agentx/.env`; they make `AGENTX_API_TOKEN` themselves.
 
-The coordinator and its services, such as a webhook, take their secrets from that environment or `agent-x/.env`, which no agent reads. Until agents run in sandboxes, a secret set in the environment reaches the agents' processes too, so prefer `agent-x/.env` for them. Set `publicUrl` in `agent-x/agentx.json` to the address the API server is reached at from outside, for services that register webhooks.
+The coordinator and its services, such as a webhook, take their secrets from that environment or `agentx/.env`, which no agent reads. Until agents run in sandboxes, a secret set in the environment reaches the agents' processes too, so prefer `agentx/.env` for them. Set `publicUrl` in `agentx/agentx.json` to the address the API server is reached at from outside, for services that register webhooks.
 
 ## Composio's events
 
 An agent can get an event each time one of its Composio triggers fires, such as a new email in its Gmail. Composio sends every trigger event of a Composio project to one webhook, and `agentx serve` delivers each to the agent whose Composio user id the trigger was made for ([Composio service](../architecture/coordinator-runtime/services/composio/README.md)).
 
 1. In Composio's dashboard, set the project's webhook to `https://<host>/services/composio/webhook`, version V3, with the event `composio.trigger.message`. Forward that path from the internet to `agentx serve`.
-2. Copy the webhook's signing secret into `agent-x/.env`: `COMPOSIO_WEBHOOK_SECRET=...`, and start `agentx serve` again. Without it, `agentx serve` logs `Service "composio" is off`.
+2. Copy the webhook's signing secret into `agentx/.env`: `COMPOSIO_WEBHOOK_SECRET=...`, and start `agentx serve` again. Without it, `agentx serve` logs `Service "composio" is off`.
 3. Make triggers for the agent's user id, `agentx.composio.userId` in its `.pi/settings.json`, with Composio's CLI (`composio dev triggers create`) or API, on an account the agent has connected.
 
 Each event reaches the agent's router with `source: composio`, the trigger's slug in `trigger`, and the event's data in the file `data.json`; route it as any event ([send events](send_events.md)). An event Composio sends again is added once.
@@ -107,8 +107,8 @@ Use one Composio project per environment: a project has one webhook URL. On a la
 
 An agent can have a Telegram bot: people in the chats you list write to it, and it answers there ([Telegram service](../architecture/coordinator-runtime/services/telegram/README.md)).
 
-1. Make a bot with [@BotFather](https://t.me/BotFather) for each agent, and put its token in `agent-x/.env` as `TELEGRAM_BOT_TOKEN_<AGENT>`, such as `TELEGRAM_BOT_TOKEN_MAIN` for `main`. Each agent needs a bot of its own, and no agent gets a token.
-2. In `agent-x/agentx.json`, set `publicUrl` and list the agent with its chats:
+1. Make a bot with [@BotFather](https://t.me/BotFather) for each agent, and put its token in `agentx/.env` as `TELEGRAM_BOT_TOKEN_<AGENT>`, such as `TELEGRAM_BOT_TOKEN_MAIN` for `main`. Each agent needs a bot of its own, and no agent gets a token.
+2. In `agentx/agentx.json`, set `publicUrl` and list the agent with its chats:
 
    ```json
    "publicUrl": "https://agents.example.com",
@@ -126,7 +126,7 @@ The agent answers through the same service, which calls Telegram's Bot API as it
 
 An agent can give an outside service a URL to call when something happens, such as Retell when a call ends, and each request runs one of the agent's workflows. The agent makes and keeps these webhooks itself, by calling the webhooks service, and sets each URL at the service with its Composio tool ([webhooks service](../architecture/coordinator-runtime/services/webhooks/README.md)). Until you turn the service on, the agent's call fails, and its skill tells it to ask you for these two steps.
 
-1. In `agent-x/agentx.json`, set `publicUrl` and turn the service on:
+1. In `agentx/agentx.json`, set `publicUrl` and turn the service on:
 
    ```json
    "publicUrl": "https://agents.example.com",
@@ -151,7 +151,7 @@ All of these need `agentx serve`, or `agentx dev`, running.
 
 ## Outside APIs
 
-An agent's workflow often calls an API of your own world that needs a secret, such as a shop's gateway. Name the API under `services.api` in `agent-x/agentx.json`, and the agent calls it without holding the secret ([api service](../architecture/coordinator-runtime/services/api/README.md)):
+An agent's workflow often calls an API of your own world that needs a secret, such as a shop's gateway. Name the API under `services.api` in `agentx/agentx.json`, and the agent calls it without holding the secret ([api service](../architecture/coordinator-runtime/services/api/README.md)):
 
 ```json
 "services": {
@@ -165,7 +165,7 @@ An agent's workflow often calls an API of your own world that needs a secret, su
 }
 ```
 
-1. Put the secret in `agent-x/.env` under the name `auth.secret` gives, which starts with `API_SECRET_`: `API_SECRET_SHOP=...`.
+1. Put the secret in `agentx/.env` under the name `auth.secret` gives, which starts with `API_SECRET_`: `API_SECRET_SHOP=...`.
 2. `auth.type` is `bearer` (`Authorization: Bearer <secret>`), `header` (the secret as the value of `auth.header`) or `hmac-sha256` (an HMAC-SHA256 of the request's body, as hex in `auth.header`, after `auth.prefix`).
 3. List each agent that may call the API, with the paths it may call below `baseUrl`. Start `agentx serve` again; it logs `Service "api" is off` and why when an entry is wrong or a secret is missing.
 
@@ -182,8 +182,8 @@ An agent can meet a service nobody set up for it: an API with a key, or a webhoo
 
 1. Forward `/services/secrets/` from the internet to `agentx serve`, and start it again.
 2. The agent gives the person a link. Its page shows which agent asks, what for, and the only place the secret will be used: the addresses below one base URL, or one webhook. Check that the address is the service's own before you submit.
-3. The link is good once, for a day. The secret is kept in `agent-x/storage/.secrets.json`, which only `agentx serve` reads; back it up with the rest of `agent-x/storage/`.
+3. The link is good once, for a day. The secret is kept in `agentx/storage/.secrets.json`, which only `agentx serve` reads; back it up with the rest of `agentx/storage/`.
 
 A secret submitted for an API makes that API one the agent calls, the `api` service's route `<name>` with `{"path": "…"}`, with any path below the base URL you saw. It needs `"api"` under `services`, `{}` at least.
 
-An agent can ask the same way for a secret the project itself lacks, such as its Telegram bot's token or the secret of an API in `agentx.json`. The page then names the service that uses it, and that service starts again with it once you submit. A secret in `agent-x/.env` or the environment wins over a submitted one, and only you change one that is set.
+An agent can ask the same way for a secret the project itself lacks, such as its Telegram bot's token or the secret of an API in `agentx.json`. The page then names the service that uses it, and that service starts again with it once you submit. A secret in `agentx/.env` or the environment wins over a submitted one, and only you change one that is set.

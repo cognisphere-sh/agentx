@@ -1,10 +1,10 @@
 # Upgrade agentx
 
-A project pins one agentx version, in `agent-x/package.json`, and every agent of the project runs it. A new version may add settings and keys. The upgrade adds them to your files, with their default values, and changes nothing you set.
+A project pins one agentx version, in `agentx/package.json`, and every agent of the project runs it. A new version may add settings and keys. The upgrade adds them to your files, with their default values, and changes nothing you set.
 
 ## The project
 
-In the project's root, `agent-x/` or `agent-x/agents/`:
+In the project's root, `agentx/` or `agentx/agents/`:
 
 ```sh
 agentx upgrade-project
@@ -14,8 +14,8 @@ It moves `@cognisphere-sh/agentx` to the latest version and installs it, with pn
 
 | File | What it adds |
 |---|---|
-| `agent-x/agentx.json` | New keys |
-| `agent-x/.env` | New secrets of the coordinator and its services, commented out |
+| `agentx/agentx.json` | New keys |
+| `agentx/.env` | New secrets of the coordinator and its services, commented out |
 | `.gitignore` | New lines |
 | Each agent's files | What `agentx upgrade-agent` adds, below |
 
@@ -23,11 +23,11 @@ Check the changes with `git diff` and commit them. A second run changes nothing.
 
 With agentx linked from a checkout, nothing is installed: the files are brought up to the checkout's templates.
 
-A project that pins a version without `upgrade-project` upgrades once by hand, in `agent-x/`: `pnpm add --save-exact @cognisphere-sh/agentx@latest`, then `agentx upgrade-project`.
+A project that pins a version without `upgrade-project` upgrades once by hand, in `agentx/`: `pnpm add --save-exact @cognisphere-sh/agentx@latest`, then `agentx upgrade-project`.
 
 ## One agent
 
-In the project's root, `agent-x/` or `agent-x/agents/`:
+In the project's root, `agentx/` or `agentx/agents/`:
 
 ```sh
 agentx upgrade-agent main

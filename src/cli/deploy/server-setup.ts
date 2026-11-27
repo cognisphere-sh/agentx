@@ -17,7 +17,7 @@ import { output, run, sudo, writeAsRoot } from "./system.js";
 /** Caddy's config file, which agentx server setup owns on the server. */
 export const caddyConfig = "/etc/caddy/Caddyfile";
 
-/** Sets up this server for the project whose `agent-x/` directory is `agentX`. */
+/** Sets up this server for the project whose `agentx/` directory is `agentX`. */
 export async function setUpServer(agentX: string): Promise<void> {
 	const root = dirname(agentX);
 	if (output("pnpm", ["--version"]) === undefined) {
@@ -59,7 +59,7 @@ async function ownDomain(agentX: string): Promise<string> {
 	const url = publicUrl(projectConfig(agentX));
 	const domain = serverDomain(url);
 	if (domain === undefined) {
-		throw new Error(`publicUrl in agent-x/agentx.json is ${JSON.stringify(url)}: set it to https://<your domain>, with the domain's DNS pointing at this server.`);
+		throw new Error(`publicUrl in agentx/agentx.json is ${JSON.stringify(url)}: set it to https://<your domain>, with the domain's DNS pointing at this server.`);
 	}
 	const here = Object.values(networkInterfaces())
 		.flatMap((addresses) => addresses ?? [])

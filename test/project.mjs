@@ -29,12 +29,12 @@ export function createAgent(port) {
 	const env = { PATH: process.env.PATH, HOME: home, PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" };
 	setUp(["init-project", "project"], root, env);
 	// The project's agentx is this checkout, linked as `pnpm link` does: without an installed agentx, commands in a project stop.
-	mkdirSync(join(root, "project", "agent-x", "node_modules", "@cognisphere-sh"), { recursive: true });
-	symlinkSync(fileURLToPath(new URL("..", import.meta.url)), join(root, "project", "agent-x", "node_modules", "@cognisphere-sh", "agentx"));
+	mkdirSync(join(root, "project", "agentx", "node_modules", "@cognisphere-sh"), { recursive: true });
+	symlinkSync(fileURLToPath(new URL("..", import.meta.url)), join(root, "project", "agentx", "node_modules", "@cognisphere-sh", "agentx"));
 	// Pi's agent directory of the project: a provider that needs no login.
-	mkdirSync(join(root, "project", "agent-x", ".pi"));
+	mkdirSync(join(root, "project", "agentx", ".pi"));
 	writeFileSync(
-		join(root, "project", "agent-x", ".pi", "models.json"),
+		join(root, "project", "agentx", ".pi", "models.json"),
 		JSON.stringify({
 			providers: {
 				fake: {
@@ -46,7 +46,7 @@ export function createAgent(port) {
 			},
 		}),
 	);
-	const project = { agent: join(root, "project", "agent-x", "agents", "main"), env };
+	const project = { agent: join(root, "project", "agentx", "agents", "main"), env };
 	addAgent(project, "main");
 	return project;
 }
@@ -75,9 +75,9 @@ function setUp(args, cwd, env) {
 	if (result.status !== 0) throw new Error(`agentx ${args.join(" ")} failed: ${result.stderr}`);
 }
 
-/** Changes the project's agent-x/agentx.json: `change` gets it and returns the new one. */
+/** Changes the project's agentx/agentx.json: `change` gets it and returns the new one. */
 export function editConfig(project, change) {
-	const file = join(projectRoot(project), "agent-x", "agentx.json");
+	const file = join(projectRoot(project), "agentx", "agentx.json");
 	writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, "utf8")))));
 }
 
@@ -124,7 +124,7 @@ export async function serviceList(project) {
 }
 
 /**
- * Runs a person's command for the project's agent, `agentx event deliver <args>` or `agentx remove-thread <args>`, in the project's agent-x/, with
+ * Runs a person's command for the project's agent, `agentx event deliver <args>` or `agentx remove-thread <args>`, in the project's agentx/, with
  * `--agent <its name>` before the other arguments, so a later `--agent` names another.
  */
 export function person(project, [command, ...args]) {

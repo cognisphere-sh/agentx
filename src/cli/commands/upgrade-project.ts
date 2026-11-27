@@ -9,7 +9,7 @@ import { added, addMissingEnv, addMissingKeys, addMissingLines, type Change, pri
 import { upgradeAgentFiles } from "./upgrade-agent.js";
 
 /**
- * Upgrades the project whose root, `agent-x/` or `agent-x/agents/` is `cwd`. When agent-x pins a version other than the registry's latest, it installs
+ * Upgrades the project whose root, `agentx/` or `agentx/agents/` is `cwd`. When agentx/ pins a version other than the registry's latest, it installs
  * the latest and runs it to bring the files up to its own templates; otherwise it brings them up to this agentx's. Resolves to the exit status.
  */
 export async function upgradeProject(cwd: string): Promise<number> {
@@ -27,13 +27,13 @@ export async function upgradeProject(cwd: string): Promise<number> {
 	console.log(fromRegistry ? `agentx ${pinned} is the latest.` : `agentx is pinned as ${pinned}, not a version from the registry: the files are brought up to the agentx installed.`);
 
 	const config = projectConfig(agentX);
-	const keys = addMissingKeys(config, JSON.parse(templateText("project/agent-x/agentx.json")));
+	const keys = addMissingKeys(config, JSON.parse(templateText("project/agentx/agentx.json")));
 	if (keys.length > 0) saveProjectConfig(agentX, config);
 	const env = join(agentX, ".env");
 	const gitignore = join(dirname(agentX), ".gitignore");
 	const changes: Change[] = [
 		...added(configFile(agentX), keys),
-		...added(env, addMissingEnv(env, templateText("project/agent-x/env"))),
+		...added(env, addMissingEnv(env, templateText("project/agentx/env"))),
 		...added(gitignore, addMissingLines(gitignore, templateText("project/gitignore"))),
 		...agentFolders(agentX).flatMap((name) => upgradeAgentFiles(join(agentX, "agents", name))),
 	];

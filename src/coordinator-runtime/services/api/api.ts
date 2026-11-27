@@ -1,5 +1,5 @@
 // The api service, an optional one: outside APIs that need a secret, which agents call without holding it. `services.api` in agentx.json names each API,
-// with its base URL, how it authenticates, and the paths each agent may call, with a secret from agent-x/.env. An agent adds one of its own by asking a
+// with its base URL, how it authenticates, and the paths each agent may call, with a secret from agentx/.env. An agent adds one of its own by asking a
 // person for its secret (the secrets service): the base URL and authentication the person saw are the API. An agent's processes call the service's
 // route with a path and a body; the service adds the authentication, makes the request and answers with the API's status and body.
 
@@ -85,9 +85,9 @@ export class ApiService extends Service {
 		const listed = this.apis.get(params.api);
 		const allowed = listed?.paths[agent.name];
 		const refused = (why: string): ApiResponse => ({ status: 400, body: { error: `API "${params.api}" was not called: ${why}` } });
-		// An API of agentx.json first, with its secret from agent-x/.env; else the agent's own, with the secret a person submitted for it. Neither takes the other's secret.
+		// An API of agentx.json first, with its secret from agentx/.env; else the agent's own, with the secret a person submitted for it. Neither takes the other's secret.
 		if (listed !== undefined && allowed !== undefined && listed.secret === undefined) {
-			return refused(`its secret, ${listed.variable}, is not set. A person sets it in agent-x/.env, or submits it when you ask: call the secrets service's request route with {"name": "${listed.variable}", "description": "<what it is, and where to find it>"}.`);
+			return refused(`its secret, ${listed.variable}, is not set. A person sets it in agentx/.env, or submits it when you ask: call the secrets service's request route with {"name": "${listed.variable}", "description": "<what it is, and where to find it>"}.`);
 		}
 		const api = allowed === undefined ? apiSecret(this.storage, agent.name, params.api) : (listed as Api);
 		// The same answer for an API there is not and one the agent may not call, so an agent learns of no other's.

@@ -1,6 +1,6 @@
 # Customize an agent
 
-Everything below is in `agent-x/agents/<name>/.pi/` and is checked in. Its prompt, skills, extensions, router, workflows, schedules and webhooks are in `.pi/knowledge/`, which the agent edits too ([what the agent learns](#what-the-agent-learns)). The rest, its settings and MCP servers, is yours, and the agent treats it as read-only. agentx's own extensions and harness prompt come from the agentx package, not from here. Changes apply from the next session; system prompt changes from the next message the agent starts on.
+Everything below is in `agentx/agents/<name>/.pi/` and is checked in. Its prompt, skills, extensions, router, workflows, schedules and webhooks are in `.pi/knowledge/`, which the agent edits too ([what the agent learns](#what-the-agent-learns)). The rest, its settings and MCP servers, is yours, and the agent treats it as read-only. agentx's own extensions and harness prompt come from the agentx package, not from here. Changes apply from the next session; system prompt changes from the next message the agent starts on.
 
 ## System prompt
 
@@ -64,7 +64,7 @@ A server named `composio` would replace the agent's Composio tools; give yours a
 Every agent can use [Composio](https://docs.composio.dev)'s tools to work in external services, such as Gmail, Google Calendar and Drive, through accounts of its own. Create a Composio project and an API key with **Session management** (read, write) and **Session tool execution** (write), and give it to the project. Without it, the agents have no Composio tools and say so when a task needs them.
 
 ```sh
-# agent-x/.env, the coordinator's, which git ignores
+# agentx/.env, the coordinator's, which git ignores
 COMPOSIO_API_KEY=...
 ```
 
@@ -96,7 +96,7 @@ Pi packages bundle extensions, skills, prompt templates and themes, from npm, gi
 "packages": ["npm:@example/pi-tools@1.0.0"]
 ```
 
-A new agent lists two: `pi-web-access`, which searches and reads the web, and `pi-doc-reader`, which lets `read` open PDF and office files ([what each gives](../architecture/agent-runtime/agent/README.md#pisettingsjson)). Change a version, or remove a line to leave a package out. [`agentx upgrade-agent`](upgrade_agentx.md) moves these two to the versions a new agentx pins, and adds neither back once removed. Keys for more search providers go in `agent-x/.pi/web-search.json`.
+A new agent lists two: `pi-web-access`, which searches and reads the web, and `pi-doc-reader`, which lets `read` open PDF and office files ([what each gives](../architecture/agent-runtime/agent/README.md#pisettingsjson)). Change a version, or remove a line to leave a package out. [`agentx upgrade-agent`](upgrade_agentx.md) moves these two to the versions a new agentx pins, and adds neither back once removed. Keys for more search providers go in `agentx/.pi/web-search.json`.
 
 Pi installs missing packages on the next start, into `.pi/npm/` and `.pi/git/` (gitignored).
 
@@ -148,7 +148,7 @@ A schedule can run a [workflow](send_events.md#workflows) instead of the model: 
 
 ## Removing an agent
 
-`agentx remove-agent <name>`, in the project root, `agent-x/` or `agent-x/agents/`, lists what it deletes: the agent's folder, with its knowledge, its state in `agent-x/storage/<name>/` (its sessions and working files), and its entry in `agent-x/agentx.json`. It deletes them when you answer `y`; anything else, or Ctrl-C, keeps them. `--yes` deletes without asking. The other agents' `canSendTo` lose its name. Stop `agentx serve` first: it refuses while the agent runs.
+`agentx remove-agent <name>`, in the project root, `agentx/` or `agentx/agents/`, lists what it deletes: the agent's folder, with its knowledge, its state in `agentx/storage/<name>/` (its sessions and working files), and its entry in `agentx/agentx.json`. It deletes them when you answer `y`; anything else, or Ctrl-C, keeps them. `--yes` deletes without asking. The other agents' `canSendTo` lose its name. Stop `agentx serve` first: it refuses while the agent runs.
 
 ## Removing a thread
 
@@ -156,7 +156,7 @@ A schedule can run a [workflow](send_events.md#workflows) instead of the model: 
 
 ## Who the agent may send to
 
-The project's agents are listed in `agent-x/agentx.json`; `agentx init-agent` adds each with an empty `description`. `agentx serve` runs only the agents listed there. Under it, an agent may send events to every other agent of the project. To allow only some, list them in its `canSendTo`:
+The project's agents are listed in `agentx/agentx.json`; `agentx init-agent` adds each with an empty `description`. `agentx serve` runs only the agents listed there. Under it, an agent may send events to every other agent of the project. To allow only some, list them in its `canSendTo`:
 
 ```json
 {

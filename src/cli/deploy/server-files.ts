@@ -34,7 +34,7 @@ export const servesDomain = (config: string, domain: string) => config.includes(
 
 /** Caddy's config for the project in `root` at `domain`: HTTPS with Let's Encrypt, `/services/*` to agentx serve, everything else to the web app. */
 export function caddyfile(root: string, domain: string): string {
-	return `${writtenBy(root, "publicUrl in agent-x/agentx.json")}
+	return `${writtenBy(root, "publicUrl in agentx/agentx.json")}
 {
 	# Certificates from Let's Encrypt only; Caddy renews them itself.
 	acme_ca https://acme-v02.api.letsencrypt.org/directory
@@ -59,7 +59,7 @@ export function agentsUnit(root: string, node: string): string {
 		root,
 		"the agents (agentx serve)",
 		root,
-		`"${node}" "${installedCli(join(root, "agent-x"))}" serve`,
+		`"${node}" "${installedCli(join(root, "agentx"))}" serve`,
 		node,
 		`# A stop is a SIGTERM to agentx serve alone, which lets running work finish; what still runs after 10 minutes is killed.
 KillMode=mixed

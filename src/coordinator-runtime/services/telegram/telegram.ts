@@ -135,7 +135,7 @@ export class TelegramService extends Service {
 			if (!Array.isArray(chats) || !chats.every((chat) => typeof chat === "number" || typeof chat === "string")) throw new Error(`services.telegram: agent "${agent}" needs "chats", the ids of the chats it takes messages from.`);
 			const variable = agentVariable(tokenPrefix, agent);
 			const token = context.secrets[variable];
-			if (!token) throw new Error(`${variable}, the bot token of agent "${agent}", is not set in the environment or agent-x/.env.`);
+			if (!token) throw new Error(`${variable}, the bot token of agent "${agent}", is not set in the environment or agentx/.env.`);
 			// A bot has one webhook, so the second agent's would take the first's messages.
 			const sharing = [...this.bots.values()].find((other) => other.token === token);
 			if (sharing !== undefined) throw new Error(`agents "${sharing.agent}" and "${agent}" have the same bot token; each agent needs a bot of its own.`);

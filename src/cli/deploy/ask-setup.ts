@@ -11,7 +11,7 @@ import { isSecret } from "../../coordinator-runtime/service.js";
 import { answer, confirmed } from "../confirmed.js";
 import { templateText, variables } from "../template-sync.js";
 
-// A secret agent-x/.env lacks, and what it is for.
+// A secret agentx/.env lacks, and what it is for.
 interface Key {
 	variable: string;
 	why: string;
@@ -56,7 +56,7 @@ export async function askSetup(agentX: string, coordinator: Coordinator): Promis
 // The secrets the services that would start need, that the environment does not set and the env file `file` does not answer. A key answered
 // empty, as when a person skipped it, is not asked again.
 async function missingKeys(file: string, coordinator: Coordinator): Promise<Key[]> {
-	const template = templateText("project/agent-x/env");
+	const template = templateText("project/agentx/env");
 	const keys: Key[] = (await coordinator.secretsNeeded()).map(({ service, secret, variable }) => ({ variable, why: explanation(template, secret) ?? `The service "${service}" needs it.` }));
 	const unique = keys.filter((key, at) => keys.findIndex((other) => other.variable === key.variable) === at);
 	return unique.filter(({ variable }) => !process.env[variable] && !Object.hasOwn(readEnvFile(file), variable));

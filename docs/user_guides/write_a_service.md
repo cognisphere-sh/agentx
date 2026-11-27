@@ -1,11 +1,11 @@
 # Write a service
 
-A service is a part of `agentx serve` besides the agents, such as a webhook that puts events into an agent's inbox, or a poller. agentx ships some, such as Composio's webhook and Telegram ([the coordinator](../architecture/coordinator-runtime/README.md#services)). Write your own in `agent-x/services/<name>/index.ts`. It is checked in, and runs in the coordinator's process, beside agentx's.
+A service is a part of `agentx serve` besides the agents, such as a webhook that puts events into an agent's inbox, or a poller. agentx ships some, such as Composio's webhook and Telegram ([the coordinator](../architecture/coordinator-runtime/README.md#services)). Write your own in `agentx/services/<name>/index.ts`. It is checked in, and runs in the coordinator's process, beside agentx's.
 
 ## A webhook
 
 ```ts
-// agent-x/services/github/index.ts
+// agentx/services/github/index.ts
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ApiRequest, ApiResponse, Route, ServiceContext, ServiceDefinition } from "@cognisphere-sh/agentx";
 
@@ -37,13 +37,13 @@ export default class GitHub implements ServiceDefinition {
 }
 ```
 
-Turn it on in `agent-x/agentx.json`, with its config, `{}` when it has none:
+Turn it on in `agentx/agentx.json`, with its config, `{}` when it has none:
 
 ```json
 "services": { "github": { "agent": "main" } }
 ```
 
-Put its secret in `agent-x/.env`, which no agent reads, and start `agentx serve` again. GitHub then sends to `<publicUrl>/services/github/webhook`.
+Put its secret in `agentx/.env`, which no agent reads, and start `agentx serve` again. GitHub then sends to `<publicUrl>/services/github/webhook`.
 
 ## The contract
 
@@ -51,7 +51,7 @@ The default export is a class; each member may be left out.
 
 | Member | What it is |
 |---|---|
-| `secrets` | The environment variables it needs, from the coordinator's environment, `agent-x/.env`, or a person's submission through the [secrets service](run_on_a_server.md#secrets-an-agent-asks-for); `NAME_*` takes every variable that starts with `NAME_`, one per agent, and `NAME?` is optional. It gets only these, in `context.secrets`. `agentx dev` and `agentx server` ask a person for each one that is not optional and not set. |
+| `secrets` | The environment variables it needs, from the coordinator's environment, `agentx/.env`, or a person's submission through the [secrets service](run_on_a_server.md#secrets-an-agent-asks-for); `NAME_*` takes every variable that starts with `NAME_`, one per agent, and `NAME?` is optional. It gets only these, in `context.secrets`. `agentx dev` and `agentx server` ask a person for each one that is not optional and not set. |
 | `routes` | Its API, served under `/services/<name>/`: each route's `method` (`GET` or `POST`), `path` (`:param` for a parameter), `access` and `summary`, and `handle(request)`, which gets `params`, `query` (the URL's, as `URLSearchParams`), `headers` and `body`, and returns `{ status, body }`, sent as JSON; with `type`, a content type such as `text/html; charset=utf-8`, the body is text sent as it is, such as a page. `private`, the default, needs `AGENTX_API_TOKEN`; a `public` one must check its caller itself, as above; an `agent` one is for the project's agents ([below](#a-route-for-the-agents)). |
 | `onStart(context)` | Sets it up, before the API server and the agents start. A throw leaves it off, and says why in the log. |
 | `onStop()` | Its last work, after the agents have stopped. |
@@ -93,7 +93,7 @@ The agent's model calls it with its `service` tool, service `shop`, route `order
 ## What to know
 
 - **Names** are letters, digits and dashes, and cannot be one of agentx's services, such as `relay` or `composio`.
-- **npm packages** go in `agent-x/package.json`, with `pnpm add` in `agent-x/`.
+- **npm packages** go in `agentx/package.json`, with `pnpm add` in `agentx/`.
 - **Off, alone.** A service that fails to import, has no class as its default export, has the wrong shape, or throws in `onStart` is off until `agentx serve` starts again. The agents and the other services run all the same.
 - **Tell the agent** what your events are: in its system prompt or its router, such as by their `source`. The harness prompt knows only agentx's services.
 - **Trust.** A service runs in the coordinator's process. It can read the whole environment and every file, and an error it throws outside its hooks, routes and `every` ends `agentx serve` and every agent with it.

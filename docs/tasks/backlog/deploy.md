@@ -51,7 +51,7 @@ In the project root, `agentx dev`:
 
 The first Ctrl-C lets the agents finish their running work, as with `serve`, and stops ngrok and `next dev`. The template's root `dev` script runs `agentx dev`.
 
-Telegram sends a bot's messages to one place: `agentx dev` points each bot at the laptop. The laptop's `agent-x/.env` holds a bot of its own, never the server's.
+Telegram sends a bot's messages to one place: `agentx dev` points each bot at the laptop. The laptop's `agentx/.env` holds a bot of its own, never the server's.
 
 ## `agentx server`, on a VPS
 
@@ -65,7 +65,7 @@ sudo apt-get install -y nodejs
 sudo npm install -g pnpm@11
 ```
 
-then `git clone` the project, `pnpm install`, set `publicUrl` in `agent-x/agentx.json` to `https://<domain>`, and point the domain's DNS A record (and AAAA, if any) at the VPS.
+then `git clone` the project, `pnpm install`, set `publicUrl` in `agentx/agentx.json` to `https://<domain>`, and point the domain's DNS A record (and AAAA, if any) at the VPS.
 
 ### `agentx server setup`
 
@@ -95,7 +95,7 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
 One check, in the coordinator runtime so that `serve` can use it, finds what is missing:
 
-- each agent's model login: Pi's `auth check` for its provider (`defaultProvider` in its `.pi/settings.json`, else Pi's in `agent-x/.pi/`);
+- each agent's model login: Pi's `auth check` for its provider (`defaultProvider` in its `.pi/settings.json`, else Pi's in `agentx/.pi/`);
 - each agent's variables that the agent template's `.env` names;
 - each secret that a service `agentx.json` turns on declares in `secrets`, agentx's and the project's own: a name with `*` once per agent the service lists, such as `TELEGRAM_BOT_TOKEN_ROSIE`.
 

@@ -1,4 +1,4 @@
-// The project's own services, which its developer writes in agent-x/services/<name>/index.ts, on the contract of agentx's (service.ts). The
+// The project's own services, which its developer writes in agentx/services/<name>/index.ts, on the contract of agentx's (service.ts). The
 // coordinator imports each one agentx.json lists into its own process; Node strips the file's types. A service is checked by its shape, not its class.
 
 import { existsSync, readdirSync } from "node:fs";
@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import type { Route } from "./api-server.js";
 import type { ServiceDefinition } from "./service.js";
 
-/** The project's services: the folders of `agent-x/services/` that hold an `index.ts`, by name. */
+/** The project's services: the folders of `agentx/services/` that hold an `index.ts`, by name. */
 export function projectServices(agentX: string): string[] {
 	const dir = join(agentX, "services");
 	return existsSync(dir) ? readdirSync(dir).filter((name) => existsSync(join(dir, name, "index.ts"))).sort() : [];

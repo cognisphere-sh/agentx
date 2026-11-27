@@ -1,6 +1,6 @@
 // Coordinator: the one always-running process of a project, which `agentx serve` starts. It runs every agent with an AgentManager, and the services:
 // the core ones, the relay that delivers between agents and the scheduler, the optional ones agentx.json turns on (services/), and the project's own
-// in agent-x/services/, which agentx.json turns on too (project-services.ts). It owns the API server:
+// in agentx/services/, which agentx.json turns on too (project-services.ts). It owns the API server:
 // its own routes, which control the agents, and each service's routes under /services/<name>/. With a person's `agentx event deliver`, it is the only
 // way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every agent a token of its own.
 
@@ -22,7 +22,7 @@ import { ServiceRunner } from "./service-runner.js";
 import { SecretsService } from "./services/secrets/secrets.js";
 import { coreServices, optionalServices, type ServiceClass } from "./services/services.js";
 
-/** Runs the agents and the services of the project's `agent-x/` directory, and serves on `host`:`port`. */
+/** Runs the agents and the services of the project's `agentx/` directory, and serves on `host`:`port`. */
 export class Coordinator {
 	readonly agents: AgentManager[];
 	// The services that start, chosen once, at start or when asked what they need.
@@ -78,7 +78,7 @@ export class Coordinator {
 		this.routes = this.routesNow();
 		// The API token is the developer's alone: never one a person submitted through an agent's link.
 		const token = withEnvFile(join(this.agentX, ".env")).AGENTX_API_TOKEN || undefined;
-		if (token === undefined) console.error("AGENTX_API_TOKEN is not set, in the environment or agent-x/.env: private routes answer 503.");
+		if (token === undefined) console.error("AGENTX_API_TOKEN is not set, in the environment or agentx/.env: private routes answer 503.");
 		// A token per agent, new at each start, so an agent's route knows its caller and one agent cannot call as another.
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
 		const address = await this.api.listen(host, port, this.routes, token, tokens);
@@ -100,7 +100,7 @@ export class Coordinator {
 		return this.agents.map(({ agent, root }) => ({ name: agent, root, storage: centralStorage(root) }));
 	}
 
-	// The project's secrets: those people submitted, and those of the environment and agent-x/.env, which win.
+	// The project's secrets: those people submitted, and those of the environment and agentx/.env, which win.
 	private secretsNow(): NodeJS.Dict<string> {
 		const set = Object.entries(withEnvFile(join(this.agentX, ".env"))).filter(([, value]) => value);
 		return { ...projectSecrets(join(this.agentX, "storage")), ...Object.fromEntries(set) };
@@ -134,7 +134,7 @@ export class Coordinator {
 		const unlisted = Object.entries(this.optional)
 			.filter(([name]) => !this.services.some((runner) => runner.name === name))
 			.flatMap(([name, Class]) =>
-				off(name, new Class().routes, () => `Service "${name}" is not turned on in this project: a person adds "${name}": {} under "services" in agent-x/agentx.json, and starts agentx serve again.`),
+				off(name, new Class().routes, () => `Service "${name}" is not turned on in this project: a person adds "${name}": {} under "services" in agentx/agentx.json, and starts agentx serve again.`),
 			);
 		return [...this.ownRoutes(), ...chosen, ...unlisted];
 	}
@@ -208,9 +208,9 @@ export class Coordinator {
 		const runners = [...Object.entries(coreServices), ...Object.entries(this.optional).filter(([name]) => listed(name))].map(([name, Class]) => new ServiceRunner(name, () => new Class(), new Class()));
 		const own = projectServices(this.agentX);
 		for (const name of own) {
-			if (builtIn(name)) console.error(`agent-x/services/${name} has the name of one of agentx's services; it is not run.`);
-			else if (!nameRule.test(name)) console.error(`agent-x/services/${name}: a service's name has only letters, digits and dashes; it is not run.`);
-			else if (!listed(name)) console.error(`agent-x/services/${name} is not listed under "services" in ${configFile(this.agentX)}; it is not run.`);
+			if (builtIn(name)) console.error(`agentx/services/${name} has the name of one of agentx's services; it is not run.`);
+			else if (!nameRule.test(name)) console.error(`agentx/services/${name}: a service's name has only letters, digits and dashes; it is not run.`);
+			else if (!listed(name)) console.error(`agentx/services/${name} is not listed under "services" in ${configFile(this.agentX)}; it is not run.`);
 			else {
 				try {
 					runners.push(new ServiceRunner(name, () => loadProjectService(this.agentX, name), await loadProjectService(this.agentX, name)));
@@ -220,7 +220,7 @@ export class Coordinator {
 			}
 		}
 		for (const name of Object.keys(this.serviceConfig)) {
-			if (!builtIn(name) && !own.includes(name)) console.error(`${configFile(this.agentX)} names service "${name}", which neither agentx nor agent-x/services/ has; it is skipped.`);
+			if (!builtIn(name) && !own.includes(name)) console.error(`${configFile(this.agentX)} names service "${name}", which neither agentx nor agentx/services/ has; it is skipped.`);
 		}
 		return runners;
 	}

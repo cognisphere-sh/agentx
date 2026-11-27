@@ -1,5 +1,5 @@
 // Where an agent's runtime state is: its sessions, queue, working files and the like, never what it keeps for later, which is in its checked-in .pi/knowledge/.
-// It lives in the project's central folder, agent-x/storage/<agent>/, and the agent reaches it as storage/ in its own directory: a link, and in a sandbox a mount.
+// It lives in the project's central folder, agentx/storage/<agent>/, and the agent reaches it as storage/ in its own directory: a link, and in a sandbox a mount.
 // So everything inside the agent says storage/, and the coordinator uses the central folder.
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
@@ -9,7 +9,7 @@ import { agentXOf } from "./project-config.js";
 /** The agent's state as the agent sees it: `storage/` in its directory. */
 export const storageOf = (agentRoot: string) => join(agentRoot, "storage");
 
-/** The agent's folder in the project's central storage, `agent-x/storage/<agent>/`, which the coordinator uses. */
+/** The agent's folder in the project's central storage, `agentx/storage/<agent>/`, which the coordinator uses. */
 export const centralStorage = (agentRoot: string) => join(agentXOf(agentRoot), "storage", basename(agentRoot));
 
 /**

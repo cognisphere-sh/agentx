@@ -1,6 +1,6 @@
 # Send events to an agent
 
-You give an agent **events** and it works through them. Run these commands in the project root, `agent-x/` or `agent-x/agents/`. If `agentx` is not installed globally, put `pnpm exec` in front.
+You give an agent **events** and it works through them. Run these commands in the project root, `agentx/` or `agentx/agents/`. If `agentx` is not installed globally, put `pnpm exec` in front.
 
 ## Run the agents
 

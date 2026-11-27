@@ -96,7 +96,7 @@ test("an event on the thread pass stays on the queue as passed and nothing runs 
 
 test("the router's answer puts the event on its thread, the router can import the project's packages, and an event that names a thread skips the router", async (t) => {
 	const { project, event, send, start, reach, file } = await setup(t);
-	// A package installed in the project's agent-x/, which the router imports.
+	// A package installed in the project's agentx/, which the router imports.
 	const helper = join(project.agent, "..", "..", "node_modules", "route-helper");
 	mkdirSync(helper);
 	writeFileSync(join(helper, "package.json"), JSON.stringify({ name: "route-helper", type: "module", main: "index.js" }));

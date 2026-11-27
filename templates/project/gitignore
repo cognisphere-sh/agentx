@@ -4,10 +4,10 @@ web/.next-a/
 web/.next-b/
 web/.agentx-web.env
 web/next-env.d.ts
-agent-x/.pi/
-agent-x/.env
-agent-x/storage/
-agent-x/agents/*/.env
-agent-x/agents/*/storage
-agent-x/agents/*/.pi/npm/
-agent-x/agents/*/.pi/git/
+agentx/.pi/
+agentx/.env
+agentx/storage/
+agentx/agents/*/.env
+agentx/agents/*/storage
+agentx/agents/*/.pi/npm/
+agentx/agents/*/.pi/git/

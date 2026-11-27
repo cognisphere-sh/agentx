@@ -222,7 +222,7 @@ test("a session that does not get its thread ends itself", async (t) => {
 	// Another process took the thread between the runner's look at the queue and the start of the session.
 	onQueueFile(project.agent, `INSERT INTO threads (thread_id, owner, heartbeat_at) VALUES ('main', 'another process', ${Date.now() + 3_600_000})`);
 	// A Pi process as the runner starts one.
-	const child = spawn(process.execPath, [piCli, ...sessionFlags(project.agent, "main")], { cwd: project.agent, env: { ...project.env, PI_CODING_AGENT_DIR: join(projectRoot(project), "agent-x", ".pi") } });
+	const child = spawn(process.execPath, [piCli, ...sessionFlags(project.agent, "main")], { cwd: project.agent, env: { ...project.env, PI_CODING_AGENT_DIR: join(projectRoot(project), "agentx", ".pi") } });
 	t.after(() => child.kill("SIGKILL"));
 	let said = "";
 	child.stdout.on("data", (chunk) => (said += chunk));
@@ -451,7 +451,7 @@ test("event deliver and remove-thread refuse a directory that is not a project's
 		for (const elsewhere of [project.agent, join(project.agent, "storage"), join(project.agent, "..", "..", "..", "..")]) {
 			const result = await agentx({ agent: elsewhere, env: project.env }, command);
 			assert.equal(result.status, 1, `${command[0]} in ${elsewhere}`);
-			assert.match(result.stderr, /is not a project's root, its agent-x\/ or its agent-x\/agents\/ directory/);
+			assert.match(result.stderr, /is not a project's root, its agentx\/ or its agentx\/agents\/ directory/);
 		}
 	}
 	const agentX = { agent: join(project.agent, "..", ".."), env: project.env };
@@ -503,7 +503,7 @@ test("init-agent takes only names of letters, digits and dashes, and init-projec
 	assert.equal(existsSync(join(root, "escape")), false);
 	assert.equal((await agentx({ agent: root, env: project.env }, ["init-agent", "second-agent-2"])).status, 0);
 	// Each agent is listed in the project's agentx.json, with a description to fill in.
-	assert.deepEqual(JSON.parse(readFileSync(join(root, "agent-x", "agentx.json"), "utf8")).agents, { main: { description: "" }, "second-agent-2": { description: "" } });
+	assert.deepEqual(JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8")).agents, { main: { description: "" }, "second-agent-2": { description: "" } });
 	// No git on the PATH.
 	const noGit = await agentx({ agent: dirname(root), env: { ...project.env, PATH: "" } }, ["init-project", "without-git"]);
 	assert.equal(noGit.status, 1);
@@ -516,7 +516,7 @@ test("remove-agent deletes an agent's folder, its state and its entry, and takes
 	const b = addAgent(project, "b");
 	editConfig(project, (config) => ({ agents: { ...config.agents, main: { description: "", canSendTo: ["b"] } } }));
 	const remove = (...args) => agentx({ agent: root, env: project.env }, ["remove-agent", "b", ...args]);
-	const config = () => JSON.parse(readFileSync(join(root, "agent-x", "agentx.json"), "utf8"));
+	const config = () => JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));
 
 	// Input that ends unanswered is a no.
 	const asked = await remove();
@@ -525,36 +525,36 @@ test("remove-agent deletes an agent's folder, its state and its entry, and takes
 	assert.ok(existsSync(b));
 
 	// A heartbeat from the last seconds: it runs.
-	writeFileSync(join(root, "agent-x", "storage", "b", "heartbeat"), String(Date.now()));
+	writeFileSync(join(root, "agentx", "storage", "b", "heartbeat"), String(Date.now()));
 	assert.match((await remove("--yes")).stderr, /Agent "b" is running/);
-	writeFileSync(join(root, "agent-x", "storage", "b", "heartbeat"), String(Date.now() - 60_000));
+	writeFileSync(join(root, "agentx", "storage", "b", "heartbeat"), String(Date.now() - 60_000));
 
-	// Answered yes, in agent-x/agents/.
-	const answered = spawnSync(process.execPath, [cli, "remove-agent", "b"], { cwd: join(root, "agent-x", "agents"), env: project.env, input: "y\n", encoding: "utf8" });
+	// Answered yes, in agentx/agents/.
+	const answered = spawnSync(process.execPath, [cli, "remove-agent", "b"], { cwd: join(root, "agentx", "agents"), env: project.env, input: "y\n", encoding: "utf8" });
 	assert.equal(answered.status, 0, answered.stderr);
-	assert.deepEqual([existsSync(b), existsSync(join(root, "agent-x", "storage", "b"))], [false, false]);
+	assert.deepEqual([existsSync(b), existsSync(join(root, "agentx", "storage", "b"))], [false, false]);
 	assert.deepEqual(config().agents, { main: { description: "", canSendTo: [] } });
 	assert.match((await remove("--yes")).stderr, /This project has no agent "b"/);
 
-	// --yes asks nothing; in agent-x/.
+	// --yes asks nothing; in agentx/.
 	addAgent(project, "b");
-	assert.match((await agentx({ agent: join(root, "agent-x"), env: project.env }, ["remove-agent", "b", "--yes"])).stdout, /^Removed agent "b"/);
+	assert.match((await agentx({ agent: join(root, "agentx"), env: project.env }, ["remove-agent", "b", "--yes"])).stdout, /^Removed agent "b"/);
 	assert.equal(existsSync(b), false);
 	// The other agent and its state are untouched.
 	assert.ok(existsSync(join(project.agent, "storage", "workspace")));
 });
 
-test("an agent's state is in agent-x/storage/<agent>, which its storage/ links to; a missing link is made again, and a storage folder of its own is used as it is", async () => {
+test("an agent's state is in agentx/storage/<agent>, which its storage/ links to; a missing link is made again, and a storage folder of its own is used as it is", async () => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
 	const link = join(project.agent, "storage");
-	const central = join(root, "agent-x", "storage", "main");
+	const central = join(root, "agentx", "storage", "main");
 	assert.equal(readlinkSync(link), join("..", "..", "storage", "main"));
 	// Only state: what the agent keeps for later is in its .pi/knowledge/.
 	assert.deepEqual(readdirSync(central), ["workspace"]);
 	// git sees the link as a file, so the pattern for it has no trailing slash.
-	const ignored = spawnSync("git", ["check-ignore", "agent-x/storage/main/heartbeat", "agent-x/agents/main/storage"], { cwd: root, encoding: "utf8" });
-	assert.deepEqual(ignored.stdout.trim().split("\n"), ["agent-x/storage/main/heartbeat", "agent-x/agents/main/storage"]);
+	const ignored = spawnSync("git", ["check-ignore", "agentx/storage/main/heartbeat", "agentx/agents/main/storage"], { cwd: root, encoding: "utf8" });
+	assert.deepEqual(ignored.stdout.trim().split("\n"), ["agentx/storage/main/heartbeat", "agentx/agents/main/storage"]);
 
 	// Only the link gone: it is made again, and the folder's files stay.
 	writeFileSync(join(central, "workspace", "kept"), "kept");
@@ -576,9 +576,9 @@ test("an agent's state is in agent-x/storage/<agent>, which its storage/ links t
 	mkdirSync(link);
 	assert.equal((await work(project, "hi")).status, "done");
 	assert.equal(readdirSync(join(link, "sessions", "main")).length, 1);
-	assert.equal(new Coordinator(join(root, "agent-x")).agents.length, 0);
+	assert.equal(new Coordinator(join(root, "agentx")).agents.length, 0);
 	// Nor does a person's delivery reach it: it fails at once.
-	assert.match((await person(project, ["event", "deliver", "hello"])).stderr, /storage is not a link to \S+agent-x\/storage\/main, so the host cannot reach the agent's state/);
+	assert.match((await person(project, ["event", "deliver", "hello"])).stderr, /storage is not a link to \S+agentx\/storage\/main, so the host cannot reach the agent's state/);
 });
 
 test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for each kind, and Pi loads the prompt text, skills and extensions there", async (t) => {
@@ -588,7 +588,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	// Empty lists of workflows, schedules and webhooks, each in its folder.
 	assert.deepEqual(["workflows", "schedules", "webhooks"].map((kind) => JSON.parse(readFileSync(join(knowledge, kind, `${kind}.json`), "utf8"))), [{}, {}, {}]);
 	// git ignores none of it, so the knowledge is checked in with the project.
-	assert.equal(spawnSync("git", ["check-ignore", "agent-x/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
+	assert.equal(spawnSync("git", ["check-ignore", "agentx/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
 	// Its settings load its knowledge's skills, extensions and prompt text, name no time zone, give it a Composio user id beside the template's toolkits, and
 	// list the runner's and memory's settings at their defaults.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));

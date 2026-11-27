@@ -56,7 +56,7 @@ function agentSections(dir: string, prefix: string): [string, string][] {
 	return existsSync(dir) ? sections(dir, prefix) : [];
 }
 
-// The agents of the project the agent may send events to, each with what it does, from agent-x/agentx.json; nothing when there is none.
+// The agents of the project the agent may send events to, each with what it does, from agentx/agentx.json; nothing when there is none.
 function fellowAgents(agent: string): string {
 	let agents: { name: string; description: string }[];
 	try {

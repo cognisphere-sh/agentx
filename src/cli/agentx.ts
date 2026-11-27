@@ -16,13 +16,13 @@ import { upgradeProject } from "./commands/upgrade-project.js";
 import { pinnedCli, runCli } from "./pinned-cli.js";
 
 const usage = `usage:
-  agentx init-project [name]   create a project with web/ (Next.js) and agent-x/, in ./<name> or the current directory
+  agentx init-project [name]   create a project with web/ (Next.js) and agentx/, in ./<name> or the current directory
 
-in a project's root, agent-x/ or agent-x/agents/:
-  agentx init-agent <name>     create agent-x/agents/<name>
+in a project's root, agentx/ or agentx/agents/:
+  agentx init-agent <name>     create agentx/agents/<name>
   agentx remove-agent <name> [--yes]
-                               delete an agent: its folder, its state in agent-x/storage/ and its entry in agentx.json; asks first, unless --yes
-  agentx upgrade-project       move agent-x to the latest agentx, then add the settings and keys of its templates that the project and its agents lack
+                               delete an agent: its folder, its state in agentx/storage/ and its entry in agentx.json; asks first, unless --yes
+  agentx upgrade-project       move agentx to the latest agentx, then add the settings and keys of its templates that the project and its agents lack
   agentx upgrade-agent <name>  add the settings and keys the agent lacks, and move its Pi packages to the versions the template pins
   agentx serve [--host <host>] [--port <port>]
                                run every agent of the project until stopped, and deliver events between them

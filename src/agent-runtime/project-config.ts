@@ -1,4 +1,4 @@
-// The project's agentx config, `agent-x/agentx.json`: its agents, each with what it does and the agents it may send events to.
+// The project's agentx config, `agentx/agentx.json`: its agents, each with what it does and the agents it may send events to.
 // An agent is an agent of the project when it is listed there and has its folder in agents/. Read again each time, so an edit applies at once.
 // Loaded twice, like events/queue.ts: compiled, and from source, by the system prompt extension in pi/pi-package, which Pi loads as source. So it imports only queue.ts, which ships as source too.
 
@@ -23,10 +23,10 @@ export interface ProjectConfig {
 	publicUrl?: string;
 }
 
-/** The config file of the project whose `agent-x/` directory is `agentX`. */
+/** The config file of the project whose `agentx/` directory is `agentX`. */
 export const configFile = (agentX: string) => join(agentX, "agentx.json");
 
-/** The config of the project whose `agent-x/` directory is `agentX`. Throws when it cannot be read. */
+/** The config of the project whose `agentx/` directory is `agentX`. Throws when it cannot be read. */
 export function projectConfig(agentX: string): ProjectConfig {
 	const file = configFile(agentX);
 	const config = JSON.parse(readFileSync(file, "utf8")) as Partial<ProjectConfig> | null;
@@ -53,7 +53,7 @@ export const saveProjectConfig = (agentX: string, config: ProjectConfig) => writ
 /** Whether `dir` is an agent's folder: it holds the agent's checked-in settings. */
 export const isAgentFolder = (dir: string) => existsSync(join(dir, ".pi", "settings.json"));
 
-/** The names of the agent folders in agents/ of the project whose `agent-x/` directory is `agentX`, listed in agentx.json or not, sorted. */
+/** The names of the agent folders in agents/ of the project whose `agentx/` directory is `agentX`, listed in agentx.json or not, sorted. */
 export function agentFolders(agentX: string): string[] {
 	const dir = join(agentX, "agents");
 	return existsSync(dir) ? readdirSync(dir).filter((name) => isAgentFolder(join(dir, name))).sort() : [];
@@ -65,7 +65,7 @@ export function agentIn(agentX: string, name: string): string | undefined {
 	return nameRule.test(name) && Object.hasOwn(projectConfig(agentX).agents, name) && isAgentFolder(dir) ? dir : undefined;
 }
 
-/** The `agent-x/` directory of the agent in `agentRoot`, which is agent-x/agents/<name>. */
+/** The `agentx/` directory of the agent in `agentRoot`, which is agentx/agents/<name>. */
 export const agentXOf = (agentRoot: string) => dirname(dirname(agentRoot));
 
 /**

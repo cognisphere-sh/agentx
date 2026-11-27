@@ -134,7 +134,7 @@ test("without COMPOSIO_API_KEY in the coordinator an agent has no Composio tools
 		const before = model.requests.length;
 		assert.equal((await work(project, prompt)).status, "done");
 		assert.deepEqual(composioTools(before), []);
-		assert.equal(unavailable(before), "Composio tools are unavailable in this session: COMPOSIO_API_KEY is not set in agent-x/.env, where the project's developer sets it.");
+		assert.equal(unavailable(before), "Composio tools are unavailable in this session: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it.");
 	}
 	// The conversation holds the events, and nothing about Composio.
 	assert.deepEqual(onlySession(project).contents, ["hello", "again", "once more"]);
@@ -163,7 +163,7 @@ test("when Composio cannot be reached, the session starts without Composio tools
 	assert.equal(unavailable(before), "Composio tools are unavailable in this session: Composio could not be reached: fetch failed.");
 });
 
-test("the agent's own .env gives its processes its variables, the project's agent-x/.env does not, and a variable already in the environment wins; a Composio key there makes no session", async (t) => {
+test("the agent's own .env gives its processes its variables, the project's agentx/.env does not, and a variable already in the environment wins; a Composio key there makes no session", async (t) => {
 	const project = await setup(t, false);
 	// The coordinator's file: no agent's process reads it.
 	writeFileSync(join(project.agent, "..", "..", ".env"), `COORDINATOR_ONLY=yes\nCOMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\n`);
@@ -179,7 +179,7 @@ test("the agent's own .env gives its processes its variables, the project's agen
 	// A key of the agent's own is not used: only the coordinator's service reaches Composio, and it has none here.
 	const before = model.requests.length;
 	assert.equal((await work(project, "hello")).status, "done");
-	assert.equal(unavailable(before), "Composio tools are unavailable in this session: COMPOSIO_API_KEY is not set in agent-x/.env, where the project's developer sets it.");
+	assert.equal(unavailable(before), "Composio tools are unavailable in this session: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it.");
 	assert.equal(composio.created.length, 0);
 });
 
@@ -320,7 +320,7 @@ const results = [first, ...(await Promise.all([tool("COMPOSIO_SEARCH_TOOLS"), to
 test("without COMPOSIO_API_KEY in the coordinator, a workflow's Composio tool fails the run and says why", async (t) => {
 	const project = await setup(t, false);
 	const [run] = await runWorkflows(t, project, { mail: `await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: {} });` });
-	assert.deepEqual([run.status, run.error], ["failed", "Composio is not available: COMPOSIO_API_KEY is not set in agent-x/.env, where the project's developer sets it."]);
+	assert.deepEqual([run.status, run.error], ["failed", "Composio is not available: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it."]);
 	assert.equal(composio.created.length, 0);
 });
 

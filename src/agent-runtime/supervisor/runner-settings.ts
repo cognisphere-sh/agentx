@@ -1,5 +1,5 @@
 // The limits of an agent's process, from `agentx.runner` in the agent's own .pi/settings.json. They depend on the agent's tools,
-// so its developer sets them. The agent's process does not load Pi, so it reads the file as JSON, without Pi's shared agent-x/.pi/settings.json.
+// so its developer sets them. The agent's process does not load Pi, so it reads the file as JSON, without Pi's shared agentx/.pi/settings.json.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

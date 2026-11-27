@@ -12,7 +12,7 @@ src/agent-runtime/browser/
 
 `agentx-browser [--profile <name>] <command> [args]` runs `agent-browser --session <name> --profile storage/workspace/browser/profiles/<name> <command> [args]`, with `default` when no profile is given. Every agent-browser command passes through as it is, such as `open`, `snapshot`, `click`, `skills get core` and `install`.
 
-It is a second executable of the `@cognisphere-sh/agentx` package, so pnpm links it into `agent-x/node_modules/.bin`, which is on the PATH of the agent's processes ([agent env](../agent/README.md)). It is the agent's, not a person's: it finds the agent from `AGENTX_AGENT` and `PI_CODING_AGENT_DIR`, which its processes have, refuses to run without them, and makes the agent's storage when it is missing, as `agentx serve` does.
+It is a second executable of the `@cognisphere-sh/agentx` package, so pnpm links it into `agentx/node_modules/.bin`, which is on the PATH of the agent's processes ([agent env](../agent/README.md)). It is the agent's, not a person's: it finds the agent from `AGENTX_AGENT` and `PI_CODING_AGENT_DIR`, which its processes have, refuses to run without them, and makes the agent's storage when it is missing, as `agentx serve` does.
 
 It runs agent-browser with the agent's `.env`, as the agent's processes have it, so a setting there reaches agent-browser too, such as `AGENT_BROWSER_EXECUTABLE_PATH` or a proxy. It adds:
 

@@ -6,7 +6,7 @@ You need Node 24.12 or later, pnpm and git.
 pnpm add -g @cognisphere-sh/agentx      # once: the agentx command
 agentx init-project my-project          # or, in an empty folder: agentx init-project
 cd my-project
-pnpm install                            # installs agent-x/ and web/
+pnpm install                            # installs agentx/ and web/
 agentx init-agent main
 pnpm dev                                # agentx dev: the agents, and the app on http://localhost:3000
 ```
@@ -22,17 +22,17 @@ agentx event deliver --agent main "Say hello in storage/workspace/hello.md"    #
 
 Nobody watches an agent's session: it works on events, and answers on the channel an event came on, such as its [Telegram bot](run_on_a_server.md#telegram). See [send events](send_events.md).
 
-The model login `agentx dev` asks for is saved in `agent-x/.pi/auth.json` (gitignored), and all agents of the project share it. `agentx login <provider>`, in the project, logs in to another provider, or again. The first session also installs the agent's [Pi packages](customize_an_agent.md#packages) from npm, which takes up to half a minute.
+The model login `agentx dev` asks for is saved in `agentx/.pi/auth.json` (gitignored), and all agents of the project share it. `agentx login <provider>`, in the project, logs in to another provider, or again. The first session also installs the agent's [Pi packages](customize_an_agent.md#packages) from npm, which takes up to half a minute.
 
-For Gmail, Calendar, Drive and other services, put the Composio project's key in `agent-x/.env` (gitignored), `COMPOSIO_API_KEY=...`, or give it when `agentx dev` asks: `agentx serve` adds it to the agent's calls, so the agent has these tools while it runs. See [External services](customize_an_agent.md#external-services-composio).
+For Gmail, Calendar, Drive and other services, put the Composio project's key in `agentx/.env` (gitignored), `COMPOSIO_API_KEY=...`, or give it when `agentx dev` asks: `agentx serve` adds it to the agent's calls, so the agent has these tools while it runs. See [External services](customize_an_agent.md#external-services-composio).
 
 What you get:
 
 - `web/`: a Next.js app with `GET /api/health`.
-- `agent-x/agents/main/`: an agent.
+- `agentx/agents/main/`: an agent.
 
-`web/` and `agent-x/` are separate packages, so you can deploy them apart. `pnpm install` in the root installs both; inside one, only that one. npm works too, but use one package manager per project.
+`web/` and `agentx/` are separate packages, so you can deploy them apart. `pnpm install` in the root installs both; inside one, only that one. npm works too, but use one package manager per project.
 
-`agentx` works in the project root, in `agent-x/` and in `agent-x/agents/`, and always runs the version the project pins. Before `pnpm install`, it stops and asks you to run it. Without a global `agentx`, create the project with `npx @cognisphere-sh/agentx init-project my-project`, then use `pnpm exec agentx <command>` in `agent-x/`, `agent-x/agents/` or an agent, and `pnpm agentx <command>` in the root. Never `npx agentx`: that is someone else's package.
+`agentx` works in the project root, in `agentx/` and in `agentx/agents/`, and always runs the version the project pins. Before `pnpm install`, it stops and asks you to run it. Without a global `agentx`, create the project with `npx @cognisphere-sh/agentx init-project my-project`, then use `pnpm exec agentx <command>` in `agentx/`, `agentx/agents/` or an agent, and `pnpm agentx <command>` in the root. Never `npx agentx`: that is someone else's package.
 
 Next: [run an agent and send it events](send_events.md), [customize an agent](customize_an_agent.md).

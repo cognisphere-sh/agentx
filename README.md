@@ -16,7 +16,7 @@ You need Node 24.12 or later, pnpm and git.
 pnpm add -g @cognisphere-sh/agentx      # once: the agentx command
 agentx init-project my-project          # or, without installing: npx @cognisphere-sh/agentx init-project my-project
 cd my-project
-pnpm install                            # installs agent-x/ and web/
+pnpm install                            # installs agentx/ and web/
 agentx init-agent main
 pnpm dev                                # the agents, and the app on http://localhost:3000
 ```
@@ -28,7 +28,7 @@ cd my-project
 agentx event deliver --agent main "Say hello in storage/workspace/hello.md"
 ```
 
-Nobody watches an agent's session, so it answers on the channel an event came on, such as its [Telegram bot](docs/user_guides/run_on_a_server.md#telegram). For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agent-x/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
+Nobody watches an agent's session, so it answers on the channel an event came on, such as its [Telegram bot](docs/user_guides/run_on_a_server.md#telegram). For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agentx/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
 
 Inside a project, `agentx` always runs the version the project pins. Without a global install, use `pnpm agentx <command>` in the project root.
 
@@ -38,8 +38,8 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 
 | Where | Command | What it does |
 |---|---|---|
-| Anywhere | `agentx init-project [name]` | Creates a project with `web/` (Next.js) and `agent-x/` |
-| In a project | `agentx init-agent <name>` | Creates `agent-x/agents/<name>` |
+| Anywhere | `agentx init-project [name]` | Creates a project with `web/` (Next.js) and `agentx/` |
+| In a project | `agentx init-agent <name>` | Creates `agentx/agents/<name>` |
 | | `agentx remove-agent <name>` | Deletes an agent and its state |
 | | `agentx serve` | Runs every agent until stopped |
 | | `agentx dev` | Runs the agents and the web app on this machine, with an ngrok tunnel |
@@ -55,7 +55,7 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 ```
 my-project/
   web/                     the Next.js app
-  agent-x/                 the agents' package, which pins agentx
+  agentx/                 the agents' package, which pins agentx
     agentx.json            the agents, and the config of each service
     agents/main/           one agent
       .pi/settings.json    its Pi packages, and agentx's settings for it

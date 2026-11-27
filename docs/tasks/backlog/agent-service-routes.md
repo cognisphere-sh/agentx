@@ -24,8 +24,8 @@ Left before done:
 Migration, for a project made before this change:
 
 1. Nothing an agent sends waits any more: the model's send, its `service` tool with `relay` and `send` ([agent-secrets](agent-secrets.md)), and a workflow's send need `agentx serve` or `agentx dev` running, and fail at once without it. A send the relay refuses throws in the workflow, where it came back as an event before. `storage/workspace/outbox/` is not read; delete it.
-2. Telegram: the agent answers with its `service` tool, `telegram` and `bot/<method>` (the `telegram` skill, version 4), and a workflow with `ctx.service("telegram", "bot/<method>", …)`. Take `telegram` out of `agentx.composio.session.toolkits.enable`, a prompt's or skill's mention of Composio's Telegram tools out of the agent's knowledge, and `COMPOSIO_COORDINATOR_API_KEY` out of `agent-x/.env`. The bot's Composio account, alias `agentx-telegram-…`, may be deleted in Composio.
-3. A secret an agent's workflows used for an outside API moves to `agent-x/.env` as `API_SECRET_<NAME>`, with the API under `services.api` in agentx.json; the workflow calls `ctx.service("api", "<name>", { path, body })`.
+2. Telegram: the agent answers with its `service` tool, `telegram` and `bot/<method>` (the `telegram` skill, version 4), and a workflow with `ctx.service("telegram", "bot/<method>", …)`. Take `telegram` out of `agentx.composio.session.toolkits.enable`, a prompt's or skill's mention of Composio's Telegram tools out of the agent's knowledge, and `COMPOSIO_COORDINATOR_API_KEY` out of `agentx/.env`. The bot's Composio account, alias `agentx-telegram-…`, may be deleted in Composio.
+3. A secret an agent's workflows used for an outside API moves to `agentx/.env` as `API_SECRET_<NAME>`, with the API under `services.api` in agentx.json; the workflow calls `ctx.service("api", "<name>", { path, body })`.
 
 ## Why
 
@@ -39,7 +39,7 @@ The aim: an agent's runtime is exposed to as few credentials as possible, ready 
 2. **One client.** `callService(agentRoot, service, route, body)` in the agent runtime reads that file and POSTs. The model uses it as its `service` tool, with the routes listed in its prompt; a workflow as `ctx.service(service, route, body)`.
 3. **Sending is a call.** The relay gets `POST /services/relay/send`: it checks the event as it checked an outbox's, delivers it into the receiver's inbox and answers with its id, or with why it refuses. A workflow's `ctx.service` calls it, and the model with its `service` tool. The outbox and the relay's polling go. The inbox stays files: there events must outlive a restart.
 4. **Telegram sends through the service.** `POST /services/telegram/bot/<method>` calls the Bot API as the calling agent's bot: any method but those that would move or read the bot's updates, to the chats the agent lists, with files given as paths in the agent's directory. The Telegram skill teaches it. The service no longer connects the bot in Composio, and `COMPOSIO_COORDINATOR_API_KEY` goes.
-5. **Outside APIs.** An optional `api` service: `services.api` in agentx.json names APIs, each with its base URL, how it authenticates (a bearer token, a header, or an HMAC of the body) with a secret from `agent-x/.env`, and the paths each agent may call. `POST /services/api/<api>` makes the call and answers with the API's status and body.
+5. **Outside APIs.** An optional `api` service: `services.api` in agentx.json names APIs, each with its base URL, how it authenticates (a bearer token, a header, or an HMAC of the body) with a secret from `agentx/.env`, and the paths each agent may call. `POST /services/api/<api>` makes the call and answers with the API's status and body.
 
 Then ntf-agentx: the desk's Telegram calls and its product gateway calls move to `ctx.service`, and Pixel's `.env` keeps no secret ([agent-secrets](agent-secrets.md) moves `COMPOSIO_API_KEY` to the coordinator).
 

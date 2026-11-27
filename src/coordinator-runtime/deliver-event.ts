@@ -19,7 +19,7 @@ export interface DeliverOptions {
 	sentAt?: number;
 }
 
-/** Delivers `event` to the agent `name` of the project whose `agent-x/` directory is `agentX`, and returns its id. Throws when agentx.json lists no such agent, or the event is refused. */
+/** Delivers `event` to the agent `name` of the project whose `agentx/` directory is `agentX`, and returns its id. Throws when agentx.json lists no such agent, or the event is refused. */
 export function deliverTo(agentX: string, name: string, event: NewEvent, options: DeliverOptions = {}): string {
 	const agentRoot = agentIn(agentX, name);
 	if (agentRoot === undefined) throw new Error(`This project has no agent "${name}".`);

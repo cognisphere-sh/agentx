@@ -67,9 +67,9 @@ The Pi runner runs the Pi CLI, `dist/bundle/cli.js`, with agentx's own Node, the
 |---|---|---|
 | Pi CLI | agentx's own dependency | [D1](../agent/README.md#d1) |
 | `cwd` | the agent directory | Pi reads `.pi/` from `cwd` ([D2](../agent/README.md#d2)) |
-| `PI_CODING_AGENT_DIR` | `agent-x/.pi` | one per project, without `~/.pi/agent` ([D17](../agent/README.md#d17)) |
+| `PI_CODING_AGENT_DIR` | `agentx/.pi` | one per project, without `~/.pi/agent` ([D17](../agent/README.md#d17)) |
 | environment | agentx's own, plus the agent's `.env` | the agent's variables ([D43](../agent/README.md#d43)) |
-| `PATH` | `agent-x/node_modules/.bin` first | `agentx` in Pi's bash is the pinned one |
+| `PATH` | `agentx/node_modules/.bin` first | `agentx` in Pi's bash is the pinned one |
 | `AGENTX_AGENT` | the agent's name | `agentx-browser` runs as the agent, and the `agentx` command, which is for people, refuses in Pi's bash ([Events](../events/README.md#sending-and-delivering)) |
 | `TZ` | the agent's `agentx.timezone`, when it names one | the agent's processes tell the time in its time zone ([D98](../agent/README.md#d98)) |
 | `-nc`, `--approve` | | skip `AGENTS.md` and `CLAUDE.md`; trust `.pi/` ([D6](../agent/README.md#d6)) |
@@ -80,10 +80,10 @@ The Pi runner runs the Pi CLI, `dist/bundle/cli.js`, with agentx's own Node, the
 
 ## The model login
 
-`model-login.ts` names the provider the agent's Pi starts with, `defaultProvider` in its `.pi/settings.json`, else in `agent-x/.pi/settings.json`, and runs two of Pi's subcommands in the agent directory with the agent's environment and none of the flags above:
+`model-login.ts` names the provider the agent's Pi starts with, `defaultProvider` in its `.pi/settings.json`, else in `agentx/.pi/settings.json`, and runs two of Pi's subcommands in the agent directory with the agent's environment and none of the flags above:
 
 - **`auth check --provider <provider>`** says whether the model can be reached. `agentx serve` logs each agent with no login; `agentx dev` and `agentx server` ask for it ([deploy](../../cli/deploy/README.md#logins-and-keys)).
-- **`auth login <provider>`** logs in, in the person's terminal, with `--no-browser` over SSH. `agentx login [<provider>]` runs it, and so do `agentx dev` and `agentx server` after a yes. The login is the project's, in `agent-x/.pi/auth.json`, so every agent has it ([D17](../agent/README.md#d17)).
+- **`auth login <provider>`** logs in, in the person's terminal, with `--no-browser` over SSH. `agentx login [<provider>]` runs it, and so do `agentx dev` and `agentx server` after a yes. The login is the project's, in `agentx/.pi/auth.json`, so every agent has it ([D17](../agent/README.md#d17)).
 
 ## Known limits
 

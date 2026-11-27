@@ -1,8 +1,8 @@
 # Coordinator runtime
 
-The coordinator is the one always-running process of a project. `agentx serve`, in the project root, `agent-x/` or `agent-x/agents/`, starts it. It runs every agent as a process of its own, and its services: the [relay](services/relay/README.md), which delivers the events agents send, the [scheduler](services/scheduler/README.md), which fires their schedules, [Composio](services/composio/README.md), which is their way to Composio's tools and brings them their triggers' events, the optional services a project turns on, such as [Telegram](services/telegram/README.md), [api](services/api/README.md) and [secrets](services/secrets/README.md), and the project's own services, which its developer writes in `agent-x/services/`. It owns the API server: its own routes report and control the agents, and each service's routes are served under `/services/<name>/`. With a person's `agentx event deliver`, it is the only way into an agent from outside, and its agent routes are an agent's way to the services ([D114](#d114)).
+The coordinator is the one always-running process of a project. `agentx serve`, in the project root, `agentx/` or `agentx/agents/`, starts it. It runs every agent as a process of its own, and its services: the [relay](services/relay/README.md), which delivers the events agents send, the [scheduler](services/scheduler/README.md), which fires their schedules, [Composio](services/composio/README.md), which is their way to Composio's tools and brings them their triggers' events, the optional services a project turns on, such as [Telegram](services/telegram/README.md), [api](services/api/README.md) and [secrets](services/secrets/README.md), and the project's own services, which its developer writes in `agentx/services/`. It owns the API server: its own routes report and control the agents, and each service's routes are served under `/services/<name>/`. With a person's `agentx event deliver`, it is the only way into an agent from outside, and its agent routes are an agent's way to the services ([D114](#d114)).
 
-It reaches an agent only by starting and stopping its process, by reading `agentx.json` and the agent's checked-in files, and through plain files: its inbox, heartbeat, schedule state and its connection to the coordinator, in the agent's central folder, `agent-x/storage/<agent>/`, not through its `storage` link, which a sandbox's host will not have ([D65](../agent-runtime/agent/README.md#d65)).
+It reaches an agent only by starting and stopping its process, by reading `agentx.json` and the agent's checked-in files, and through plain files: its inbox, heartbeat, schedule state and its connection to the coordinator, in the agent's central folder, `agentx/storage/<agent>/`, not through its `storage` link, which a sandbox's host will not have ([D65](../agent-runtime/agent/README.md#d65)).
 
 ```
 src/coordinator-runtime/
@@ -12,9 +12,9 @@ src/coordinator-runtime/
   deliver-event.ts   deliverEvent, deliverTo: put an event into an inbox, the only code that does
   agent-file.ts      agentFile: a file an agent names in a call, checked to be inside its directory or storage
   auth.ts            AuthScheme: a bearer token, a header or an HMAC-SHA256, added to a call or checked on a request
-  secret-store.ts    the secrets people submit, in agent-x/storage/.secrets.json: the project's own, and each agent's with its one use
+  secret-store.ts    the secrets people submit, in agentx/storage/.secrets.json: the project's own, and each agent's with its one use
   service.ts         ServiceDefinition, the contract of every service; its context; class Service, the base of agentx's own
-  project-services.ts  the project's own services in agent-x/services/: finds them, imports one, checks its shape
+  project-services.ts  the project's own services in agentx/services/: finds them, imports one, checks its shape
   service-runner.ts  class ServiceRunner: starts a service, runs its polling, stops it, and starts it again
   services/
     services.ts      the core services, in the order they start, and the optional ones, by name
@@ -45,7 +45,7 @@ flowchart LR
   TGM["Telegram"] -- "message or button tap, with the bot's secret token" --> TW["telegram service (optional): POST /services/telegram/&lt;agent&gt;"] -- "event, files" --> IA
 ```
 
-The coordinator finds the agents when it starts: those `agent-x/agentx.json` lists that have a folder in `agent-x/agents/` ([D63](#d63)). It logs a listed agent without a folder and a folder that is not listed, and runs neither. It makes an agent's storage when it is missing, and skips an agent whose `storage` is a folder of its own. Adding or removing an agent means starting `agentx serve` again.
+The coordinator finds the agents when it starts: those `agentx/agentx.json` lists that have a folder in `agentx/agents/` ([D63](#d63)). It logs a listed agent without a folder and a folder that is not listed, and runs neither. It makes an agent's storage when it is missing, and skips an agent whose `storage` is a folder of its own. Adding or removing an agent means starting `agentx serve` again.
 
 ## An agent's process
 
@@ -69,7 +69,7 @@ An agent's state is `starting`, `running`, `restarting`, `failed`, `stopping` or
 
 ## Services
 
-Everything the coordinator does besides running the agents is a service ([D66](#d66)): a class with the shape of `ServiceDefinition` (`service.ts`). agentx's own extend `Service`, each in a folder of its own under `services/`, with a doc of its own under `services/` here; a project's own are in its `agent-x/services/` ([below](#the-projects-own-services)). Each hook may be left out, and `routes`, its API contract, may be empty:
+Everything the coordinator does besides running the agents is a service ([D66](#d66)): a class with the shape of `ServiceDefinition` (`service.ts`). agentx's own extend `Service`, each in a folder of its own under `services/`, with a doc of its own under `services/` here; a project's own are in its `agentx/services/` ([below](#the-projects-own-services)). Each hook may be left out, and `routes`, its API contract, may be empty:
 
 | Hook | When | What it does |
 |---|---|---|
@@ -78,7 +78,7 @@ Everything the coordinator does besides running the agents is a service ([D66](#
 
 A service declares its API in `routes`: each route's method, path below `/services/<name>/`, access and summary, and its handler ([the API server](#the-api-server)). They are served only while the service is on.
 
-The context gives a service its `config`, its own `secrets`, the `agents` the coordinator runs (each one's name, directory and central storage folder), `storage`, the project's central storage folder `agent-x/storage/`, where a service keeps what is the project's in a file whose name starts with a dot, the project's `publicUrl`, without a slash at its end, `stopping()`, true once a stop has begun, `deliver(agent, event, files)`, which puts an event into an agent's inbox with `deliverEvent` and `agentX-Service: <name>`, keyed by the service's own id for it, with its files, each a path or a name with its content, such as a download or a request's body, which goes straight into the event's folder, and `every(ms, work)`, which runs `work` every `ms` until the service stops ([D67](#d67)).
+The context gives a service its `config`, its own `secrets`, the `agents` the coordinator runs (each one's name, directory and central storage folder), `storage`, the project's central storage folder `agentx/storage/`, where a service keeps what is the project's in a file whose name starts with a dot, the project's `publicUrl`, without a slash at its end, `stopping()`, true once a stop has begun, `deliver(agent, event, files)`, which puts an event into an agent's inbox with `deliverEvent` and `agentX-Service: <name>`, keyed by the service's own id for it, with its files, each a path or a name with its content, such as a download or a request's body, which goes straight into the event's folder, and `every(ms, work)`, which runs `work` every `ms` until the service stops ([D67](#d67)).
 
 | Service | Kind | What it does |
 |---|---|---|
@@ -90,18 +90,18 @@ The context gives a service its `config`, its own `secrets`, the `agents` the co
 | [api](services/api/README.md) | optional | Calls the outside APIs `agentx.json` names, for the agents each one lists, and each agent's own, whose secret a person submitted, and adds each API's authentication. |
 | [secrets](services/secrets/README.md) | optional | Takes the secrets an agent asks a person for, its own and those the project's services lack: a link, good once, to a page that shows the secret's use and keeps the value with it. Off without `publicUrl`. |
 
-- **Core, optional and the project's own.** The core services are always on, and start in the order above. Optional services ship with agentx too, and start after them, each when `agentx.json` lists it under `services` ([D68](#d68)). The project's own start last, each when `agentx.json` lists it, so they stop first. A name that neither agentx nor `agent-x/services/` has is logged and skipped.
+- **Core, optional and the project's own.** The core services are always on, and start in the order above. Optional services ship with agentx too, and start after them, each when `agentx.json` lists it under `services` ([D68](#d68)). The project's own start last, each when `agentx.json` lists it, so they stop first. A name that neither agentx nor `agentx/services/` has is logged and skipped.
 - **Config.** A service's config is `services.<name>` in `agentx.json`, `{}` when there is none; the service checks it. `publicUrl` in `agentx.json`, such as `https://agents.example.com`, is where the API server is reached from outside, for a service that registers a webhook. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, an empty one meaning none, as `agentx dev` sets it for its tunnel ([D109](#d109)).
-- **Secrets.** A service names the environment variables it needs in `secrets`; a name that ends with `*`, such as `TELEGRAM_BOT_TOKEN_*`, takes every variable that starts with it, one per agent, named by `agentVariable` (`TELEGRAM_BOT_TOKEN_MY_AGENT` for `my-agent`). A name that ends with `?`, such as Composio's `COMPOSIO_BASE_URL?`, is optional: given when it is set, never asked for ([D110](#d110)). The values come from three places, the first that has one: the coordinator's environment, `agent-x/.env`, which only the coordinator reads, and the project's secrets in the [secret store](services/secrets/README.md#the-store), which a person submitted ([D121](services/secrets/README.md#d121)); each agent reads its own `.env`. `secretsNeeded()` lists the secrets that are not optional of the services that would start, without those a person submitted, for `agentx dev` and `agentx server` to ask for. A secret set in the coordinator's environment does not reach the agents' processes: the [AgentManager](#an-agents-process) leaves it out.
+- **Secrets.** A service names the environment variables it needs in `secrets`; a name that ends with `*`, such as `TELEGRAM_BOT_TOKEN_*`, takes every variable that starts with it, one per agent, named by `agentVariable` (`TELEGRAM_BOT_TOKEN_MY_AGENT` for `my-agent`). A name that ends with `?`, such as Composio's `COMPOSIO_BASE_URL?`, is optional: given when it is set, never asked for ([D110](#d110)). The values come from three places, the first that has one: the coordinator's environment, `agentx/.env`, which only the coordinator reads, and the project's secrets in the [secret store](services/secrets/README.md#the-store), which a person submitted ([D121](services/secrets/README.md#d121)); each agent reads its own `.env`. `secretsNeeded()` lists the secrets that are not optional of the services that would start, without those a person submitted, for `agentx dev` and `agentx server` to ask for. A secret set in the coordinator's environment does not reach the agents' processes: the [AgentManager](#an-agents-process) leaves it out.
 - **A service that fails to start** is off and says why; the agents and the other services start all the same. An agent's call to one of its agent routes answers 503 with that reason, and, when the service lacks a secret that agent may ask a person for and the secrets service is on, with the call that asks for it; the list of an agent's routes shows such a route as off. An agent route of an optional service that `agentx.json` does not turn on answers 503 with how a person turns it on. It stays off until `agentx serve` starts again, or until a person submits a secret it declares: then the coordinator stops every service that declares the secret, starts it again with it, and serves the routes of the services that are on.
 - **Polling.** `every` never starts a run while the last one goes on, and logs a failure, so no service can end the coordinator.
 
 ### The project's own services
 
-A project's developer writes a service in `agent-x/services/<name>/index.ts` ([D75](#d75)), and lists it in `agentx.json` under `services` to turn it on; [write a service](../../user_guides/write_a_service.md) shows how. At start, the coordinator (`project-services.ts`):
+A project's developer writes a service in `agentx/services/<name>/index.ts` ([D75](#d75)), and lists it in `agentx.json` under `services` to turn it on; [write a service](../../user_guides/write_a_service.md) shows how. At start, the coordinator (`project-services.ts`):
 
-1. Finds each folder of `agent-x/services/` with an `index.ts`. One with the name of agentx's own services, or a name that is not letters, digits and dashes, is refused, and one that `agentx.json` does not list is not run; each says so in the log.
-2. Imports the listed ones into its own process. Node strips their types ([D74](../agent-runtime/functions/README.md#d74)); `agent-x/package.json` gives their npm packages.
+1. Finds each folder of `agentx/services/` with an `index.ts`. One with the name of agentx's own services, or a name that is not letters, digits and dashes, is refused, and one that `agentx.json` does not list is not run; each says so in the log.
+2. Imports the listed ones into its own process. Node strips their types ([D74](../agent-runtime/functions/README.md#d74)); `agentx/package.json` gives their npm packages.
 3. Makes each one with its default export, a class, and checks its shape: `secrets` a list of names, each route with a method, path, summary and `handle`, and the hooks functions. A file that fails to import, a default export that is not a class, a constructor that throws, or a wrong shape leaves that service off, with a log line, as an `onStart` that throws does.
 
 From there it runs as agentx's own do. The types come with the `@cognisphere-sh/agentx` package: `ServiceDefinition`, `ServiceContext`, `Route`, `ApiRequest`, `AgentRequest` and `ApiResponse`. A change takes effect when `agentx serve` starts again.
@@ -120,7 +120,7 @@ A segment that starts with `:` is a parameter. The handler gets the path's param
 
 **Who may call** ([D70](#d70)):
 
-- **`private`**, the default: the project's own systems, such as the web app's server, with `Authorization: Bearer <AGENTX_API_TOKEN>`. Without it, or with another, 401. The token comes from the coordinator's environment or `agent-x/.env`; when it is not set, private routes answer 503, and `agentx serve` says so.
+- **`private`**, the default: the project's own systems, such as the web app's server, with `Authorization: Bearer <AGENTX_API_TOKEN>`. Without it, or with another, 401. The token comes from the coordinator's environment or `agentx/.env`; when it is not set, private routes answer 503, and `agentx serve` says so.
 - **`public`**: anyone. A route that must know its caller, such as a webhook, checks it itself, by the signature or the token of the external service that calls it, before it does anything.
 - **`agent`**: an agent the coordinator runs, with `Authorization: Bearer <its own token>` ([D114](#d114)). Its handler gets an `AgentRequest`, an `ApiRequest` with the agent as `request.agent`: its name, directory and storage. It gets `request.thread` too, the agent's thread the call comes from: the call's `agentx-thread` header when it is a thread's id, as a Pi session of the agent and its workflows send it, else `main`. And `request.workflow`, the workflow that calls, from `agentx-workflow`, when it is a workflow's name. Both are the agent's word, as the body is. Without an agent's token, 401; the API token does not pass.
 
@@ -152,10 +152,10 @@ How to run it on a server: [Run a project on a server](../../user_guides/run_on_
 ## Known limits
 
 - Until sandboxes, an agent runs as the same OS user as the others, so it can write any agent's files and send as another agent. The rules hold for agentx's own code, not against an agent that sets out to break them.
-- Until sandboxes, an agent can read another agent's `coordinator.json`, and `agent-x/.env`, as it reads any file of its OS user.
+- Until sandboxes, an agent can read another agent's `coordinator.json`, and `agentx/.env`, as it reads any file of its OS user.
 - An agent that crashes after runs of more than 10 minutes is restarted for ever; `/agents` shows its restarts.
 - One project on one machine: each agent's queue is a file on a local disk.
-- The project's own services run in the coordinator's process. `secrets` limits what the context gives one, not what it can read: the whole environment and every file. An error it throws outside its hooks, routes and `every`, such as in a timer of its own, ends `agentx serve` and every agent with it. Until sandboxes, an agent can write `agent-x/services/`, and its code would run in the coordinator at the next start.
+- The project's own services run in the coordinator's process. `secrets` limits what the context gives one, not what it can read: the whole environment and every file. An error it throws outside its hooks, routes and `every`, such as in a timer of its own, ends `agentx serve` and every agent with it. Until sandboxes, an agent can write `agentx/services/`, and its code would run in the coordinator at the next start.
 
 ## Decisions
 
@@ -189,7 +189,7 @@ How to run it on a server: [Run a project on a server](../../user_guides/run_on_
 <a id="d63"></a>
 ### D63. The project's `agentx.json` lists its agents
 
-- **Decision.** `agent-x/agentx.json` holds, under `agents`, each agent's `description` and `canSendTo`. `init-agent` adds an entry. The coordinator runs the agents it lists. What one agent needs to run stays in its `.pi/settings.json`.
+- **Decision.** `agentx/agentx.json` holds, under `agents`, each agent's `description` and `canSendTo`. `init-agent` adds an entry. The coordinator runs the agents it lists. What one agent needs to run stays in its `.pi/settings.json`.
 - **Why.** Who the agents are, what each does and who may reach whom are facts about the project, read by the coordinator and by every agent's prompt.
 - **Consequence.** A folder in `agents/` that the file does not list is not run.
 
@@ -209,10 +209,10 @@ How to run it on a server: [Run a project on a server](../../user_guides/run_on_
 - **Rejected.** A timer of the service's own; a `tick` the coordinator calls each second, which makes every service count its own interval.
 
 <a id="d68"></a>
-### D68. A service's config is in `agentx.json`, and its secrets in `agent-x/.env` or the secret store
+### D68. A service's config is in `agentx.json`, and its secrets in `agentx/.env` or the secret store
 
-- **Decision.** `services.<name>` in `agentx.json` is a service's config, and lists an optional service or one of the project's own to turn it on. A service names its secrets, or a prefix of them with `*` when they are one per agent, such as `TELEGRAM_BOT_TOKEN_*`, and gets only those, from the coordinator's environment, `agent-x/.env` or the project's secrets a person submitted ([D121](services/secrets/README.md#d121)). `publicUrl` in `agentx.json` is the project's address from outside.
-- **Why.** The project has one config file, `agentx.json`, read once by `agentx serve` and checked in, and one secrets file a developer writes, `agent-x/.env`. Each agent reads only its own `.env` ([D43](../agent-runtime/agent/README.md#d43)), so the project's file keeps the coordinator's secrets out of what Pi, the routers and the workflows get, with no list of names to leave out.
+- **Decision.** `services.<name>` in `agentx.json` is a service's config, and lists an optional service or one of the project's own to turn it on. A service names its secrets, or a prefix of them with `*` when they are one per agent, such as `TELEGRAM_BOT_TOKEN_*`, and gets only those, from the coordinator's environment, `agentx/.env` or the project's secrets a person submitted ([D121](services/secrets/README.md#d121)). `publicUrl` in `agentx.json` is the project's address from outside.
+- **Why.** The project has one config file, `agentx.json`, read once by `agentx serve` and checked in, and one secrets file a developer writes, `agentx/.env`. Each agent reads only its own `.env` ([D43](../agent-runtime/agent/README.md#d43)), so the project's file keeps the coordinator's secrets out of what Pi, the routers and the workflows get, with no list of names to leave out.
 - **Rejected.** A config file of the services' own, `services.json`; `--public-url` on `agentx serve`, which every deployment would have to pass.
 - **Consequence.** A secret the host sets in the coordinator's environment is inherited by the agents' processes. Sandboxes, which start agents apart from it, end that.
 
@@ -232,10 +232,10 @@ How to run it on a server: [Run a project on a server](../../user_guides/run_on_
 - **Consequence.** The web app's server holds the token, never the browser. A reverse proxy should forward only webhook paths from the internet.
 
 <a id="d75"></a>
-### D75. A project's developer writes services of its own in `agent-x/services/`, on the same contract, in the coordinator's process
+### D75. A project's developer writes services of its own in `agentx/services/`, on the same contract, in the coordinator's process
 
 - **Problem.** A project needs webhooks and pollers that agentx does not ship, such as Stripe's or GitHub's, without changing agentx.
-- **Decision.** Each folder of `agent-x/services/` with an `index.ts` is a service of the project, named after its folder. Its default export is a class with the shape of `ServiceDefinition`, typed with `import type` from `@cognisphere-sh/agentx` and checked by its shape. It runs when `agentx.json` lists it under `services`, after agentx's own, in the coordinator's process. A name of one of agentx's services is refused.
+- **Decision.** Each folder of `agentx/services/` with an `index.ts` is a service of the project, named after its folder. Its default export is a class with the shape of `ServiceDefinition`, typed with `import type` from `@cognisphere-sh/agentx` and checked by its shape. It runs when `agentx.json` lists it under `services`, after agentx's own, in the coordinator's process. A name of one of agentx's services is refused.
 - **Why.** The same contract as agentx's services gives a project's service everything they have: config, its secrets, routes, `deliver` and `every`. Listing it keeps a checked-in service off in a deployment that does not want it, as optional services are. Types only, and a check of the shape, need no runtime export from the package and work with any copy of agentx's code.
 - **Rejected.** A process per project service: it isolates crashes, but every route, `deliver` and `every` would cross a channel, and the developer's code runs as the same OS user all the same. A base class exported at runtime to extend: a package entry for defaults of a few lines. On whenever its folder exists: no way to turn one off in a deployment but deleting it.
 - **Consequence.** A project's service is trusted as the coordinator is; [known limits](#known-limits).

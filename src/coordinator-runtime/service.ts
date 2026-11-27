@@ -18,11 +18,11 @@ export interface ServiceAgent {
 export interface ServiceContext {
 	/** Its config, `services.<name>` in agentx.json; `{}` when there is none. The service checks it. */
 	config: unknown;
-	/** The values of its own `secrets`, from the coordinator's environment or `agent-x/.env`; a missing one is left out. */
+	/** The values of its own `secrets`, from the coordinator's environment or `agentx/.env`; a missing one is left out. */
 	secrets: Record<string, string>;
 	/** The agents the coordinator runs. */
 	agents: ServiceAgent[];
-	/** The project's central storage folder, `agent-x/storage/`, where a service keeps what is the project's, in a file whose name starts with a dot. */
+	/** The project's central storage folder, `agentx/storage/`, where a service keeps what is the project's, in a file whose name starts with a dot. */
 	storage: string;
 	/** The project's public address, `publicUrl` in agentx.json, for a service that tells an external service where to send. */
 	publicUrl?: string;
@@ -40,12 +40,12 @@ export interface ServiceContext {
 }
 
 /**
- * The shape of every service: agentx's own and the project's, which its developer writes in `agent-x/services/<name>/index.ts` with
+ * The shape of every service: agentx's own and the project's, which its developer writes in `agentx/services/<name>/index.ts` with
  * `export default class implements ServiceDefinition`. Each member may be left out.
  */
 export interface ServiceDefinition {
 	/**
-	 * Environment variables it needs, from the coordinator's environment or `agent-x/.env`. A name that ends with `*` takes every variable that starts with
+	 * Environment variables it needs, from the coordinator's environment or `agentx/.env`. A name that ends with `*` takes every variable that starts with
 	 * it, one per agent (`agentVariable`); one that ends with `?` is optional, such as an override, and is given when set but never asked for.
 	 */
 	secrets?: string[];
@@ -60,7 +60,7 @@ export interface ServiceDefinition {
 /** A part of the coordinator that ships with agentx, in a folder of its own under services/. Each hook may be left out. */
 export abstract class Service implements ServiceDefinition {
 	/**
-	 * Environment variables it needs, such as a signing secret, from the coordinator's environment or `agent-x/.env`, which no agent reads. A name that ends
+	 * Environment variables it needs, such as a signing secret, from the coordinator's environment or `agentx/.env`, which no agent reads. A name that ends
 	 * with `*` takes every variable that starts with it, one per agent (`agentVariable`); one that ends with `?` is optional, and is never asked for.
 	 */
 	readonly secrets: string[] = [];

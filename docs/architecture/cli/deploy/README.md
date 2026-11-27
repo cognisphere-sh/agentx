@@ -15,20 +15,20 @@ How a project runs outside a single agent's terminal: `agentx dev` on a laptop, 
 
 ## `agentx dev`
 
-In the project's root, `agent-x/` or `agent-x/agents/`; the template's root `dev` script runs it, so `pnpm dev` does too.
+In the project's root, `agentx/` or `agentx/agents/`; the template's root `dev` script runs it, so `pnpm dev` does too.
 
 1. Opens an ngrok tunnel to port 3100 on the ngrok account's domain, and reads its address from ngrok's log. Without ngrok, or when ngrok stops, such as without its login, it goes on with no tunnel and says why.
 2. Sets `AGENTX_PUBLIC_URL` to the tunnel's address, or to nothing, in its own environment, which the coordinator and the agents' processes read before `publicUrl` in `agentx.json` ([D109](../../coordinator-runtime/README.md#d109)). The file keeps the server's address.
 3. Asks for logins and keys ([below](#logins-and-keys)), then runs `deploy/check.sh`; a failing check stops it before anything starts.
 4. Runs the coordinator in its own process, on `127.0.0.1:3100`, and `next dev` in `web/`, which warns and is skipped when `web/` is not installed.
 
-The first Ctrl-C lets the agents finish their running work, as with `agentx serve`; ngrok and `next dev` stop at once, and with the process however it ends. Telegram sends a bot's messages to one address, so `agentx dev` takes each bot it starts away from the server: a laptop's `agent-x/.env` holds bots of its own.
+The first Ctrl-C lets the agents finish their running work, as with `agentx serve`; ngrok and `next dev` stop at once, and with the process however it ends. Telegram sends a bot's messages to one address, so `agentx dev` takes each bot it starts away from the server: a laptop's `agentx/.env` holds bots of its own.
 
 ## `agentx server`
 
-On the server, as the user who runs the project, in the project's root, `agent-x/` or `agent-x/agents/`. It refuses on another system than Linux and as root; it runs `sudo` itself for what needs root, which asks for the password in the terminal ([D106](#d106)).
+On the server, as the user who runs the project, in the project's root, `agentx/` or `agentx/agents/`. It refuses on another system than Linux and as root; it runs `sudo` itself for what needs root, which asks for the password in the terminal ([D106](#d106)).
 
-Before it, once per server: Node 24 from NodeSource's apt repository, pnpm from `npm -g`, the project cloned and installed, `publicUrl` in `agent-x/agentx.json` set to `https://<domain>`, and the domain's DNS records pointing at the server. The [server guide](../../../user_guides/run_on_a_server.md) has the commands.
+Before it, once per server: Node 24 from NodeSource's apt repository, pnpm from `npm -g`, the project cloned and installed, `publicUrl` in `agentx/agentx.json` set to `https://<domain>`, and the domain's DNS records pointing at the server. The [server guide](../../../user_guides/run_on_a_server.md) has the commands.
 
 ### `setup`
 
@@ -55,7 +55,7 @@ Caddy sends `/services/*` to agentx serve and everything else to the web app, wi
 | `status` | `systemctl --user status` of both, with their latest log lines. |
 | `logs [journalctl options]` | Follows both journals. |
 
-The units, in `~/.config/systemd/user/`, are named after the project's folder: `<project>-agents` runs the pinned `agent-x/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve` with the Node that runs `agentx server`, with `KillMode=mixed` and `TimeoutStopSec=600`, so a stop reaches `agentx serve` alone and lets running work finish; `<project>-web` runs `next start` on `127.0.0.1:3000` in `web/`. Both put that Node's folder first on their PATH, so the commands the agents run use it too, restart on failure after 10 s, and start at boot.
+The units, in `~/.config/systemd/user/`, are named after the project's folder: `<project>-agents` runs the pinned `agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve` with the Node that runs `agentx server`, with `KillMode=mixed` and `TimeoutStopSec=600`, so a stop reaches `agentx serve` alone and lets running work finish; `<project>-web` runs `next start` on `127.0.0.1:3000` in `web/`. Both put that Node's folder first on their PATH, so the commands the agents run use it too, restart on failure after 10 s, and start at boot.
 
 A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
@@ -73,9 +73,9 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
 `agentx dev`, `agentx server setup`, `start` and `restart` check, before they start anything ([D108](#d108)):
 
-- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agent-x/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login` once the person says yes, with `--no-browser` over SSH, as `agentx login` does; without a terminal, the line names that command. An agent that names no provider is said, and not checked.
-- **The API token**, `AGENTX_API_TOKEN` in `agent-x/.env`: made, at random, when missing or empty.
-- **The services' secrets**: those that the services `agentx.json` would start declare and do not mark optional ([D110](../../coordinator-runtime/README.md#d110)), in `agent-x/.env`; one that is one per agent (`PREFIX_*`) once for each agent the service lists under `agents` in its config, else for every agent.
+- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login` once the person says yes, with `--no-browser` over SSH, as `agentx login` does; without a terminal, the line names that command. An agent that names no provider is said, and not checked.
+- **The API token**, `AGENTX_API_TOKEN` in `agentx/.env`: made, at random, when missing or empty.
+- **The services' secrets**: those that the services `agentx.json` would start declare and do not mark optional ([D110](../../coordinator-runtime/README.md#d110)), in `agentx/.env`; one that is one per agent (`PREFIX_*`) once for each agent the service lists under `agents` in its config, else for every agent.
 
 A key is missing when the environment does not set it and its file does not answer it. The question shows what the template says of the key, or which service needs it, and writes the answer into the file, on the line that names it in a comment, else at the end. An empty answer writes `NAME=`, which answers it, so it is not asked again; Ctrl-C at a question stops the command before anything starts. Without a terminal, each missing login and key is listed, and the command goes on.
 

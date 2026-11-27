@@ -31,7 +31,7 @@ The same check, with a full project key and Gmail's `GMAIL_NEW_GMAIL_MESSAGE`:
 
 A Composio key belongs to the whole Composio project, and no key can be limited to one user id. A trigger call names any user id, or only a trigger id, and the key accepts it. All agents of a project share one Composio project, each with its own user id. So a key that can make triggers can make, change or delete any agent's triggers, or send their events elsewhere with `egress_url`.
 
-- No agent holds a Composio key: `COMPOSIO_API_KEY` is the coordinator's, in `agent-x/.env`, and the Composio service adds it to the agents' calls ([D122](../../architecture/coordinator-runtime/services/composio/README.md#d122)).
+- No agent holds a Composio key: `COMPOSIO_API_KEY` is the coordinator's, in `agentx/.env`, and the Composio service adds it to the agents' calls ([D122](../../architecture/coordinator-runtime/services/composio/README.md#d122)).
 - Pick: **that key, with Triggers added to its permissions**. The Composio service always sends the agent's own user id.
 - Rejected: tools in agentx's Pi package that call the trigger API with that key. The key would be in the agent's process by design, so even sandboxes could not keep it from the agent. agentx would also own tools over Composio's REST API, which [D40](../../architecture/agent-runtime/pi/pi-package/composio/README.md#d40) avoids.
 - Rejected: a command the developer runs to make triggers. The key would move to laptops, and nothing would turn triggers back on after a person reconnects an account.
@@ -83,7 +83,7 @@ The coordinator makes Composio match a list of triggers for each agent. The list
 
 ### Known limits
 
-- Until sandboxes, an agent can read the coordinator's key the way it reads any file or process of its OS user, such as `agent-x/.env`.
+- Until sandboxes, an agent can read the coordinator's key the way it reads any file or process of its OS user, such as `agentx/.env`.
 - A declaration cannot choose among an agent's accounts for one toolkit: the trigger goes on the first active one, which may not be the one its session uses.
 
 ### Decisions to record when built

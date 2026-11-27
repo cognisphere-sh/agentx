@@ -7,7 +7,7 @@ src/agent-runtime/
   agent-env.ts           the environment of the agent's processes
   storage.ts             where the agent's state is, and the storage link
   coordinator-call.ts    callService: the agent's calls to the coordinator's services, with its own token
-  project-config.ts      agent-x/agentx.json: the project's agents, and its public address, which AGENTX_PUBLIC_URL overrides for a run (coordinator D109)
+  project-config.ts      agentx/agentx.json: the project's agents, and its public address, which AGENTX_PUBLIC_URL overrides for a run (coordinator D109)
   sqlite.ts              opens a SQLite file that several processes share: the queue, the memory index
   time-zone.ts           the agent's time zone, and times as the agent reads them
   supervisor/            the agent's process

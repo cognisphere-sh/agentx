@@ -19,7 +19,7 @@ src/agent-runtime/functions/
 
 `contracts.ts` holds the types: `Router`, `Workflow`, their contexts, and `Event`. The package's `types`, `src/index.ts`, exports them with the services' ([coordinator](../../coordinator-runtime/README.md#the-projects-own-services)), so the code gets them with `import type { Router } from "@cognisphere-sh/agentx"`. The package exports one value, `callService`, for a script the agent runs by itself ([services extension](../pi/pi-package/services/README.md)); a workflow reaches everything outside it with `ctx.service`.
 
-Routers and workflows are `.ts` files ([D74](#d74)), which Node imports by stripping their types. The project's `agent-x/package.json` has `"type": "module"`, so Node reads them as ES modules without first trying CommonJS, and warning that it did. It makes every `.js` file under `agent-x/` an ES module too: a script with `require` there must be a `.cjs` file. Node does not check the types, and refuses TypeScript that needs compiling: `enum`, `namespace`, and constructor parameter properties. A relative import names the `.ts` file.
+Routers and workflows are `.ts` files ([D74](#d74)), which Node imports by stripping their types. The project's `agentx/package.json` has `"type": "module"`, so Node reads them as ES modules without first trying CommonJS, and warning that it did. It makes every `.js` file under `agentx/` an ES module too: a script with `require` there must be a `.cjs` file. Node does not check the types, and refuses TypeScript that needs compiling: `enum`, `namespace`, and constructor parameter properties. A relative import names the `.ts` file.
 
 ## The coordinator's services in a workflow
 
@@ -42,7 +42,7 @@ Routers get no `ctx.service`: they only pick a thread.
 
 ## Known limits
 
-- An import is resolved from the file's real path. The agent's `storage/` links into `agent-x/storage/<agent>/`, so its router and workflows find the project's packages. A `storage` mounted outside `agent-x/` would not.
+- An import is resolved from the file's real path. The agent's `storage/` links into `agentx/storage/<agent>/`, so its router and workflows find the project's packages. A `storage` mounted outside `agentx/` would not.
 
 ## Decisions
 
@@ -50,10 +50,10 @@ Routers get no `ctx.service`: they only pick a thread.
 ### D74. Routers, workflows and the project's services are TypeScript, which Node runs by stripping the types
 
 - **Problem.** The code a developer and an agent write for agentx needs one language. Pi extensions are already `.ts`, which Pi loads with no build step.
-- **Decision.** The router is `event_router.ts`, and a workflow's script must be a `.ts` file. Node, which agentx needs at 24.12 or later, imports them as they are, by stripping their types. The project's `agent-x/package.json` has `"type": "module"`.
+- **Decision.** The router is `event_router.ts`, and a workflow's script must be a `.ts` file. Node, which agentx needs at 24.12 or later, imports them as they are, by stripping their types. The project's `agentx/package.json` has `"type": "module"`.
 - **Why.** One language for everything written for an agent, extensions included, with the contracts as plain types. Nothing is compiled, so the agent can write its router and workflows and use them at once.
 - **Rejected.** Both `.ts` and `.mjs`: two kinds of file to look for, document and test, for the same thing.
-- **Consequence.** Types are never checked when the code runs, and TypeScript that needs compiling, such as `enum`, is refused. Every `.js` file under `agent-x/` is an ES module too, so a CommonJS script, with `require`, must be named `.cjs`.
+- **Consequence.** Types are never checked when the code runs, and TypeScript that needs compiling, such as `enum`, is refused. Every `.js` file under `agentx/` is an ES module too, so a CommonJS script, with `require`, must be named `.cjs`.
 
 <a id="d123"></a>
 ### D123. A workflow's one way out is `ctx.service`

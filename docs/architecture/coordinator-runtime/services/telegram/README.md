@@ -14,7 +14,7 @@ An optional [service](../../README.md#services) of the coordinator: it gives age
   ```
 
   `apiUrl`, which may be left out, is another address of the Bot API, such as a Bot API server of one's own; the tests point it at a fake.
-- **Secrets:** each agent's bot token, `TELEGRAM_BOT_TOKEN_<AGENT>`, the agent's name in capitals with `_` for `-`, such as `TELEGRAM_BOT_TOKEN_MAIN`. The service's `secrets` is `TELEGRAM_BOT_TOKEN_*`, so it gets every such variable. Each agent needs a bot of its own, and no agent holds a token. A token is set in `agent-x/.env`, or a person submits it through the [secrets service](../secrets/README.md#a-secret-of-the-project) when an agent asks; the service then starts again with it.
+- **Secrets:** each agent's bot token, `TELEGRAM_BOT_TOKEN_<AGENT>`, the agent's name in capitals with `_` for `-`, such as `TELEGRAM_BOT_TOKEN_MAIN`. The service's `secrets` is `TELEGRAM_BOT_TOKEN_*`, so it gets every such variable. Each agent needs a bot of its own, and no agent holds a token. A token is set in `agentx/.env`, or a person submits it through the [secrets service](../secrets/README.md#a-secret-of-the-project) when an agent asks; the service then starts again with it.
 
 `onStart` checks the config, and calls Telegram's `setWebhook` for each bot, with `<publicUrl>/services/telegram/<agent>`, only `message` and `callback_query` updates, and the bot's secret token: an HMAC-SHA256 of the bot token, so it needs no setting of its own and only the token's holder can make it. Without `publicUrl`, an agent the coordinator does not run, a listed agent without `chats` or its token, two agents with the same token (a bot has one webhook, so the second would take the first's messages), or a token Telegram refuses, the service is off.
 
@@ -67,7 +67,7 @@ The harness prompt tells the agent that an event with `agentX-Service: telegram`
 
 ## Known limits
 
-- Until sandboxes, an agent can read the bot tokens in `agent-x/.env` as it reads any file of its OS user.
+- Until sandboxes, an agent can read the bot tokens in `agentx/.env` as it reads any file of its OS user.
 - In a group, a bot in Telegram's privacy mode, the default, gets only commands and replies to it.
 - A file that fails to download for a passing reason, such as a network error, is not tried again.
 - An album is answered before it is delivered, so one the inbox cannot take, or that is on its way in when `agentx serve` dies without stopping, is lost: Telegram does not send it again.
@@ -83,7 +83,7 @@ The harness prompt tells the agent that an event with `agentX-Service: telegram`
 ### D72. Telegram messages come in through a service, and the agent answers through the same service
 
 - **Problem.** An agent cannot hear a Telegram chat by itself, and the model's answer, as text, reaches no one. A bot's token is the bot: whoever holds it reads its messages and writes as it.
-- **Decision.** An optional service sets each listed agent's bot webhook at start, and delivers each message from the chats the agent lists, with its files, keyed by `update_id`. The agent answers in the chat by calling the service's Bot API route ([D115](#d115)). The token stays in `agent-x/.env`, and the webhook's secret token is made from it.
+- **Decision.** An optional service sets each listed agent's bot webhook at start, and delivers each message from the chats the agent lists, with its files, keyed by `update_id`. The agent answers in the chat by calling the service's Bot API route ([D115](#d115)). The token stays in `agentx/.env`, and the webhook's secret token is made from it.
 - **Why.** One service holds the token for both directions, so no agent's process does, and nothing has to be connected anywhere else. Only listed chats reach the agent, so a stranger who finds the bot cannot run up model costs or speak to the agent. Files are in the event's folder, where the agent reads them as any event's files.
 - **Rejected.** A tool in agentx's Pi package that sends with the bot token: the token would be in the agent's process by design. Anyone may write to the bot: anyone who finds it would reach the agent.
 

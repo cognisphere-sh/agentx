@@ -21,7 +21,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	// No model is asked.
 	const project = createAgent(1);
 	const root = projectRoot(project);
-	const agentX = join(root, "agent-x");
+	const agentX = join(root, "agentx");
 	// A checkout linked in, as when developing agentx, is not looked up in the registry.
 	setPackageFields(agentX, { dependencies: { "@cognisphere-sh/agentx": `link:${checkout}` } });
 	// An agent made by an older agentx, and changed by its developer.
@@ -33,14 +33,14 @@ test("upgrade-project adds what the templates have and the project and its agent
 	}));
 	rmSync(join(project.agent, ".env"));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token");
-	const oldGitignore = template("project/gitignore").replace("agent-x/agents/*/.env\n", "");
+	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.env\n", "");
 	writeFileSync(join(root, ".gitignore"), oldGitignore);
 
 	const first = run(root, project.env, "upgrade-project");
 	assert.equal(first.status, 0, first.stderr);
 	assert.match(first.stdout, /^agentx is pinned as link:/);
-	assert.match(first.stdout, /^\.gitignore: added agent-x\/agents\/\*\/\.env$/m);
-	assert.match(first.stdout, /^agent-x\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
+	assert.match(first.stdout, /^\.gitignore: added agentx\/agents\/\*\/\.env$/m);
+	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
 
 	const settings = settingsOf(project.agent);
 	assert.deepEqual(settings.agentx.memory, defaults.memory);
@@ -54,7 +54,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Composio: the Composio project's API key/);
 	for (const name of ["COMPOSIO_API_KEY", "COMPOSIO_WEBHOOK_SECRET", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_EXAMPLE"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
-	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agent-x/agents/*/.env\n`);
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.env\n`);
 
 	const files = () => [join(project.agent, ".pi", "settings.json"), join(project.agent, ".env"), join(agentX, ".env"), join(root, ".gitignore"), join(agentX, "agentx.json")].map((file) => readFileSync(file, "utf8"));
 	const before = files();
@@ -69,7 +69,7 @@ test("upgrade-project looks a version up in the registry, and installs the lates
 	const root = projectRoot(project);
 	const offline = run(root, { ...project.env, PATH: "" }, "upgrade-project");
 	assert.equal(offline.status, 1);
-	assert.match(offline.stderr, /^pnpm view @cognisphere-sh\/agentx@latest version failed in .*agent-x: .*ENOENT/);
+	assert.match(offline.stderr, /^pnpm view @cognisphere-sh\/agentx@latest version failed in .*agentx: .*ENOENT/);
 
 	// A stand-in pnpm: the registry's latest is 9.9.9, and adding it pins it, as pnpm add does. The project's agentx stays this checkout, linked in.
 	const bin = mkdtempSync(join(tmpdir(), "agentx-pnpm-"));
@@ -90,22 +90,22 @@ if (args[0] === "add") {
 	);
 	chmodSync(join(bin, "pnpm"), 0o755);
 	// An env file from before the template named the API's secret.
-	const envFile = join(root, "agent-x", ".env");
+	const envFile = join(root, "agentx", ".env");
 	writeFileSync(envFile, readFileSync(envFile, "utf8").replace(/\n# The api service:[^]*$/, ""));
 
 	const result = run(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, "upgrade-project");
 	assert.equal(result.status, 0, result.stderr);
 	const { version } = JSON.parse(readFileSync(join(checkout, "package.json"), "utf8"));
 	// Each copy prints its own lines.
-	assert.deepEqual(result.stdout.trimEnd().split("\n").sort(), [`Upgrading agentx ${version} to 9.9.9.`, "agentx 9.9.9 is the latest.", "agent-x/.env: added API_SECRET_EXAMPLE"].sort());
+	assert.deepEqual(result.stdout.trimEnd().split("\n").sort(), [`Upgrading agentx ${version} to 9.9.9.`, "agentx 9.9.9 is the latest.", "agentx/.env: added API_SECRET_EXAMPLE"].sort());
 	// The second copy looked the latest up again, and installed nothing.
 	assert.equal(readFileSync(log, "utf8"), "view @cognisphere-sh/agentx@latest version\nadd --save-exact @cognisphere-sh/agentx@9.9.9\nview @cognisphere-sh/agentx@latest version\n");
-	assert.equal(JSON.parse(readFileSync(join(root, "agent-x", "package.json"), "utf8")).dependencies["@cognisphere-sh/agentx"], "9.9.9");
+	assert.equal(JSON.parse(readFileSync(join(root, "agentx", "package.json"), "utf8")).dependencies["@cognisphere-sh/agentx"], "9.9.9");
 });
 
-test("upgrade-agent upgrades one agent, named from the project's root, agent-x/ or agent-x/agents/", () => {
+test("upgrade-agent upgrades one agent, named from the project's root, agentx/ or agentx/agents/", () => {
 	const project = createAgent(1);
-	const agents = join(projectRoot(project), "agent-x", "agents");
+	const agents = join(projectRoot(project), "agentx", "agents");
 	editSettings(project.agent, ({ agentx: { timezone, ...agentx }, ...settings }) => ({ ...settings, agentx }));
 
 	const result = run(agents, project.env, "upgrade-agent", "main");

@@ -14,7 +14,7 @@ import { runProjectScript } from "../deploy/project-scripts.js";
 import { openTunnel } from "../deploy/tunnel.js";
 import { nextCli } from "../deploy/web-build.js";
 
-/** Runs the project whose root, agent-x/ or agent-x/agents/ is `cwd` until it is stopped. */
+/** Runs the project whose root, agentx/ or agentx/agents/ is `cwd` until it is stopped. */
 export async function dev(cwd: string): Promise<void> {
 	const agentX = projectAgentX(cwd);
 	const root = dirname(agentX);

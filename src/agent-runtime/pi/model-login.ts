@@ -8,7 +8,7 @@ import { agentXOf } from "../project-config.js";
 import { piCli } from "./pi-launch.js";
 
 /**
- * The provider the agent's Pi starts with: `defaultProvider` in its .pi/settings.json, else in the project's agent-x/.pi/settings.json; undefined when
+ * The provider the agent's Pi starts with: `defaultProvider` in its .pi/settings.json, else in the project's agentx/.pi/settings.json; undefined when
  * neither names one. A file that cannot be read names none: Pi says what is wrong with it when the agent runs.
  */
 export function modelProvider(agentRoot: string): string | undefined {
@@ -38,8 +38,8 @@ export function hasModelLogin(agentRoot: string, provider: string): Promise<bool
 }
 
 /**
- * Logs the project whose `agent-x/` is `agentX` in to `provider` with Pi's own `auth login`, in this terminal, and returns Pi's exit status. The login
- * is kept in the project's agent-x/.pi, which every agent of it uses. `flags` are Pi's own: `--api-key`, to save a key, and `--no-browser`.
+ * Logs the project whose `agentx/` is `agentX` in to `provider` with Pi's own `auth login`, in this terminal, and returns Pi's exit status. The login
+ * is kept in the project's agentx/.pi, which every agent of it uses. `flags` are Pi's own: `--api-key`, to save a key, and `--no-browser`.
  */
 export function logInToModel(agentX: string, provider: string, flags: string[]): number {
 	const env = { ...process.env, PI_CODING_AGENT_DIR: join(agentX, ".pi") };

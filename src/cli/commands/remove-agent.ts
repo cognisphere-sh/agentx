@@ -1,5 +1,5 @@
-// `agentx remove-agent <name> [--yes]`: removes an agent from the project: its folder in agent-x/agents/, its state in agent-x/storage/, and its entry in
-// agent-x/agentx.json, and takes it off the other agents' canSendTo. Its sessions and what it learned go with it, so without --yes it lists what it deletes and asks first.
+// `agentx remove-agent <name> [--yes]`: removes an agent from the project: its folder in agentx/agents/, its state in agentx/storage/, and its entry in
+// agentx/agentx.json, and takes it off the other agents' canSendTo. Its sessions and what it learned go with it, so without --yes it lists what it deletes and asks first.
 
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { centralStorage, heartbeatMs, lastBeat } from "../../agent-runtime/stora
 import { projectAgentX } from "../agent-root.js";
 import { confirmed } from "../confirmed.js";
 
-/** Runs `agentx remove-agent <name> [--yes]` in the project whose root, agent-x/ or agent-x/agents/ is `cwd`; without --yes, asks first. */
+/** Runs `agentx remove-agent <name> [--yes]` in the project whose root, agentx/ or agentx/agents/ is `cwd`; without --yes, asks first. */
 export async function removeAgent(cwd: string, args: string[]): Promise<void> {
 	const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: "boolean", default: false } } });
 	const [name] = positionals;

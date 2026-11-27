@@ -17,7 +17,7 @@ const args = process.argv.slice(2);
 const [profile, command] = args[0] === "--profile" ? [args[1], args.slice(2)] : [defaultProfile, args];
 
 try {
-	// The agent's processes have its name, and the project's Pi agent directory, agent-x/.pi, beside agent-x/agents/.
+	// The agent's processes have its name, and the project's Pi agent directory, agentx/.pi, beside agentx/agents/.
 	if (agent === undefined || piDir === undefined) throw new Error("agentx-browser is the agent's own, run in its processes, such as the model's bash.");
 	const agentRoot = join(piDir, "..", "agents", agent);
 	if (profile === undefined || command.length === 0) throw new Error(usage);

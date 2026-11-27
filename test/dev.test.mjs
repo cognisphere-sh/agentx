@@ -86,9 +86,9 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	const output = dev.output();
 	assert.match(output, /Tunnel: https:\/\/dev-tunnel\.ngrok\.app -> http:\/\/127\.0\.0\.1:3100\./);
 	assert.match(output, /Made AGENTX_API_TOKEN/);
-	assert.match(readFileSync(join(root, "agent-x", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
+	assert.match(readFileSync(join(root, "agentx", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
 	// The Composio key is the project's, asked for once, not each agent's.
-	assert.match(output, /COMPOSIO_API_KEY is not set in agent-x\/\.env: Composio: the Composio project's API key/);
+	assert.match(output, /COMPOSIO_API_KEY is not set in agentx\/\.env: Composio: the Composio project's API key/);
 	assert.doesNotMatch(output, /agents\/(main|b)\/\.env/);
 	assert.match(output, /Agent "b" has no openai login, so it cannot think\. Log in with: agentx login openai/);
 	assert.doesNotMatch(output, /Agent "main" has no/);

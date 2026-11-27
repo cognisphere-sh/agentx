@@ -1,6 +1,6 @@
 # Agent
 
-An agent is a directory, `agent-x/agents/<name>/`, which `agentx init-agent <name>` creates from `templates/agent/`. What an agent knows and can do comes from three places:
+An agent is a directory, `agentx/agents/<name>/`, which `agentx init-agent <name>` creates from `templates/agent/`. What an agent knows and can do comes from three places:
 
 | Source | Where | Written by | To the agent |
 |---|---|---|---|
@@ -9,7 +9,7 @@ An agent is a directory, `agent-x/agents/<name>/`, which `agentx init-agent <nam
 | The knowledge | `.pi/knowledge/`, checked in ([D35](#d35)) | its developer, and the agent while it runs | its own |
 
 ```
-agent-x/agents/<name>/
+agentx/agents/<name>/
   .pi/                  the definition (D2)
     settings.json       Pi project settings; agentx's own are under `agentx`
     mcp.json            MCP servers
@@ -21,7 +21,7 @@ agent-x/agents/<name>/
       schedules/        schedules.json
       webhooks/         webhooks.json, with each webhook's token, kept through the webhooks service
   .env                  variables of its own processes, such as a bucket's name; no secret (D43), gitignored
-  storage               a link to agent-x/storage/<name>/ (D65), gitignored
+  storage               a link to agentx/storage/<name>/ (D65), gitignored
     sessions/<thread>/  the thread's Pi sessions
     memory/index.db     the index of its episodes
     workspace/          the agent's files; workflow-logs/, router-logs/, webhook-logs/, inbox/, browser/ (its browser profiles)
@@ -33,7 +33,7 @@ agent-x/agents/<name>/
 
 ## Storage
 
-An agent's runtime state is in `agent-x/storage/<name>/`, and the agent reaches it as `storage/`: a link now, a mount in a sandbox later ([D65](#d65)). Everything inside the agent says `storage/`: the harness prompt, the paths in events, the routers and workflows.
+An agent's runtime state is in `agentx/storage/<name>/`, and the agent reaches it as `storage/`: a link now, a mount in a sandbox later ([D65](#d65)). Everything inside the agent says `storage/`: the harness prompt, the paths in events, the routers and workflows.
 
 - `init-agent` makes the folder and the link (`ensureStorage` in `src/agent-runtime/storage.ts`). `agentx serve` and `agentx event deliver` make them again when missing, as after a fresh clone.
 - A `storage` that is already there, a link or a folder of its own, is used as it is; agentx never moves or deletes one. But `agentx serve` does not run an agent whose `storage` is not its central folder, and `agentx event deliver` refuses one, since both reach the agent through the central folder.
@@ -116,7 +116,7 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 
 ## Pi's agent directory
 
-`agent-x/.pi/` is gitignored state that Pi writes, shared by all agents of the project ([D17](#d17)):
+`agentx/.pi/` is gitignored state that Pi writes, shared by all agents of the project ([D17](#d17)):
 
 - `auth.json`: one login per model provider for all agents, which `agentx login` makes ([CLI](../../cli/README.md#commands)). The harness prompt forbids reading it.
 - `settings.json`: Pi's user settings, such as the model last chosen. An agent's `.pi/settings.json` overrides it key by key.
@@ -124,13 +124,13 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 
 ## Known limits
 
-- The model Pi last chose in `agent-x/.pi/` is the default of every agent that sets none.
+- The model Pi last chose in `agentx/.pi/` is the default of every agent that sets none.
 - What the agent writes into its knowledge on a server reaches git only when someone commits it there, and a deploy that replaces the agent directory drops what was not.
 - Whatever makes the agent write into its knowledge, an event included, lasts for every later session: its prompt text is read at the start of every run, and its router, workflows and extensions are code that runs.
 - An extension that fails to load stops Pi from starting, so every later session fails until a person fixes or removes it, also one the agent wrote. The harness prompt tells the agent to write one outside `extensions/` and check it against Pi's guide first. Nothing loads it before its first session does.
 - Each webhook's token is in git with its webhook, so whoever can read the repository can call it ([D101](../../coordinator-runtime/services/webhooks/README.md#d101)). The webhooks service's `rotate` replaces a token that leaked.
 - The first session of an agent, and the first after a clone, installs the template's packages from npm: up to half a minute. Without the network, or with `PI_OFFLINE` set, Pi starts without them.
-- pi-web-access reads its search providers' keys from `agent-x/.pi/web-search.json`, shared by every agent of the project.
+- pi-web-access reads its search providers' keys from `agentx/.pi/web-search.json`, shared by every agent of the project.
 
 ## Decisions
 
@@ -150,7 +150,7 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 <a id="d4"></a>
 ### D4. Starting an agent changes nothing that is checked in
 
-- **Decision.** The agent's process only starts processes; everything they and Pi write is gitignored: `storage/`, `agent-x/.pi/`, and Pi's `.pi/npm/` and `.pi/git/`. Only the agent writes what is checked in, into its knowledge ([D35](#d35)).
+- **Decision.** The agent's process only starts processes; everything they and Pi write is gitignored: `storage/`, `agentx/.pi/`, and Pi's `.pi/npm/` and `.pi/git/`. Only the agent writes what is checked in, into its knowledge ([D35](#d35)).
 - **Why.** Otherwise the config in effect would differ from what is checked in.
 
 <a id="d5"></a>
@@ -167,11 +167,11 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 - **Why.** Otherwise `AGENTS.md` and `CLAUDE.md` leak into the prompt, and Pi without a terminal silently skips an untrusted `.pi/`.
 
 <a id="d17"></a>
-### D17. One Pi agent directory per project, `agent-x/.pi`
+### D17. One Pi agent directory per project, `agentx/.pi`
 
-- **Decision.** Every agent runs with `PI_CODING_AGENT_DIR=<project>/agent-x/.pi`, which is gitignored.
+- **Decision.** Every agent runs with `PI_CODING_AGENT_DIR=<project>/agentx/.pi`, which is gitignored.
 - **Why.** The agents share one login, and nothing comes in from the user's `~/.pi/agent`. Pi locks the files it writes there, so agents can run at the same time.
-- **Rejected.** A checked-in `agent-x/.pi/settings.json` that lists agentx's Pi package: Pi writes machine state to that file.
+- **Rejected.** A checked-in `agentx/.pi/settings.json` that lists agentx's Pi package: Pi writes machine state to that file.
 
 <a id="d35"></a>
 ### D35. The agent's knowledge is `.pi/knowledge/`, one checked-in source that the agent and its developer both write
@@ -187,22 +187,22 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 
 - **Decision.** An `agentx` object in the agent's `.pi/settings.json` holds `timezone`, `systemPrompt`, `composio` and `runner`. agentx's extensions read it with `pi.getSettings()`; code outside Pi reads the file as JSON.
 - **Why.** One settings file per agent. Pi keeps keys it does not know and hands them to extensions.
-- **Consequence.** Outside Pi, `agentx` keys in the shared `agent-x/.pi/settings.json` do not apply.
+- **Consequence.** Outside Pi, `agentx` keys in the shared `agentx/.pi/settings.json` do not apply.
 
 <a id="d43"></a>
 ### D43. Each agent's own variables go in its gitignored `.env`, which holds no secret; the environment wins
 
-- **Decision.** Every process of the agent gets the environment of `agent-env.ts`: the process's own, plus the variables of the agent's `.env` it does not have, and `AGENTX_AGENT`, the agent's name. `init-agent` writes the file, with no variable in it. The agent can read it, so no secret belongs there: a service's key is the coordinator's, in `agent-x/.env`, which no agent reads ([D68](../../coordinator-runtime/README.md#d68)), or one a person submits when the agent asks ([D118](../../coordinator-runtime/services/secrets/README.md#d118)), and the agent calls the service through the coordinator. The coordinator leaves its own secrets out of the environment of the agent processes it starts.
+- **Decision.** Every process of the agent gets the environment of `agent-env.ts`: the process's own, plus the variables of the agent's `.env` it does not have, and `AGENTX_AGENT`, the agent's name. `init-agent` writes the file, with no variable in it. The agent can read it, so no secret belongs there: a service's key is the coordinator's, in `agentx/.env`, which no agent reads ([D68](../../coordinator-runtime/README.md#d68)), or one a person submits when the agent asks ([D118](../../coordinator-runtime/services/secrets/README.md#d118)), and the agent calls the service through the coordinator. The coordinator leaves its own secrets out of the environment of the agent processes it starts.
 - **Why.** An agent's processes get what is theirs alone, such as a bucket's name or a cloud profile, and no other agent's or the coordinator's. A deployment sets the same variables in the environment and needs no file.
 - **Rejected.** `web/.env.local`, which belongs to the app; one file for every agent and the coordinator, which would put the coordinator's keys, such as a Telegram bot's token, into every agent's processes.
 - **Consequence.** A variable set in the environment of `agentx serve` reaches every agent, unless it is the API token or one a service declares as its secret.
 
 <a id="d65"></a>
-### D65. An agent's state lives in `agent-x/storage/<agent>/`, reached as `storage/` through a link
+### D65. An agent's state lives in `agentx/storage/<agent>/`, reached as `storage/` through a link
 
-- **Decision.** Every agent's runtime state is in `agent-x/storage/<agent>/`. The agent directory reaches it through `storage`, a relative link that agentx makes when it is missing, and in a sandbox a mount. The coordinator uses the central folder.
-- **Why.** Definition and state are apart: a deploy replaces one and keeps the other, and a server backs up one folder. Inside the agent nothing changes, in or out of a sandbox. The folder is inside `agent-x/`, so scripts in the agent's working files find the project's packages.
-- **Rejected.** Paths that name `agent-x/storage/<agent>/` everywhere, which would differ inside a sandbox; a central folder outside `agent-x/`, which would lose the project's packages.
+- **Decision.** Every agent's runtime state is in `agentx/storage/<agent>/`. The agent directory reaches it through `storage`, a relative link that agentx makes when it is missing, and in a sandbox a mount. The coordinator uses the central folder.
+- **Why.** Definition and state are apart: a deploy replaces one and keeps the other, and a server backs up one folder. Inside the agent nothing changes, in or out of a sandbox. The folder is inside `agentx/`, so scripts in the agent's working files find the project's packages.
+- **Rejected.** Paths that name `agentx/storage/<agent>/` everywhere, which would differ inside a sandbox; a central folder outside `agentx/`, which would lose the project's packages.
 - **Consequence.** Until sandboxes, `storage/..` holds every agent's state, one step up.
 
 <a id="d83"></a>
@@ -211,7 +211,7 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 - **Problem.** Every agent needs to search and read the web, and read office documents and PDFs. A developer should still be able to change or drop each package.
 - **Decision.** The template's `.pi/settings.json` lists `pi-web-access` and `pi-doc-reader` in `packages`, each at an exact version. Pi installs them on the agent's first start.
 - **Why.** The settings file is the developer's ([D4](#d4)), so changing the versions or removing a line is enough to override them. Pi never updates an exact version, and on start installs it again when the installed one differs, so each session starts on the versions the settings name.
-- **Rejected.** Adding them to agentx's Pi package, which loads in every agent and which a developer cannot leave out. Listing them in the shared `agent-x/.pi/settings.json`, which is gitignored and written by Pi ([D17](#d17)).
+- **Rejected.** Adding them to agentx's Pi package, which loads in every agent and which a developer cannot leave out. Listing them in the shared `agentx/.pi/settings.json`, which is gitignored and written by Pi ([D17](#d17)).
 
 <a id="d98"></a>
 ### D98. Every time the agent sees is in its time zone: its processes run with `TZ`, and the harness writes its times in it

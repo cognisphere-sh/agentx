@@ -33,7 +33,7 @@ agentx init-project my-project         # anywhere
 To try a local build in a project, link it in place of the version it pins:
 
 ```sh
-cd my-project/agent-x
+cd my-project/agentx
 pnpm link <path-to-agentx>        # with npm: npm install <path-to-agentx>
 ```
 

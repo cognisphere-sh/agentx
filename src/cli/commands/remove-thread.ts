@@ -10,7 +10,7 @@ import { forgetThread } from "../../agent-runtime/pi/pi-package/extensions/memor
 import { projectAgentX } from "../agent-root.js";
 import { confirmed } from "../confirmed.js";
 
-/** Runs `agentx remove-thread <thread-id> --agent <name> [--yes]` in the project whose root, `agent-x/` or `agent-x/agents/` is `cwd`; without --yes, asks first. */
+/** Runs `agentx remove-thread <thread-id> --agent <name> [--yes]` in the project whose root, `agentx/` or `agentx/agents/` is `cwd`; without --yes, asks first. */
 export async function removeThread(cwd: string, args: string[]): Promise<void> {
 	const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { agent: { type: "string" }, yes: { type: "boolean", default: false } } });
 	const [thread] = positionals;

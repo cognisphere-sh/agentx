@@ -76,9 +76,9 @@ async function request(address, method, path, { body, token } = {}) {
 	return { status: response.status, body: await response.text() };
 }
 
-/** Starts `agentx serve` in the project's root on a free port, with an API token and the lines `secrets` of agent-x/.env; killed when the test ends. */
+/** Starts `agentx serve` in the project's root on a free port, with an API token and the lines `secrets` of agentx/.env; killed when the test ends. */
 async function serve(t, project, secrets = "") {
-	writeFileSync(join(projectRoot(project), "agent-x", ".env"), `AGENTX_API_TOKEN=the-token\n${secrets}`);
+	writeFileSync(join(projectRoot(project), "agentx", ".env"), `AGENTX_API_TOKEN=the-token\n${secrets}`);
 	const server = background(projectRoot(project), project.env, ["serve", "--port", "0"]);
 	t.after(() => {
 		try {
@@ -121,7 +121,7 @@ test("the relay names the sender by its token, takes a file of the agent but non
 	assert.deepEqual(inboxEvents(main).find((mail) => mail.id === toSelf).facts, { "agentX-FromAgent": "main", "agentX-FromThread": "notes" });
 
 	// The coordinator can read every file of the host, the agent cannot: a file outside the agent is refused, also through a link inside it.
-	const outside = join(projectRoot(project), "agent-x", ".env");
+	const outside = join(projectRoot(project), "agentx", ".env");
 	writeFileSync(outside, "SECRET=1");
 	await assert.rejects(sendEvent(main, { content: "x" }, { to: "b", files: [outside] }), /The event was not sent: \S+\.env is outside the agent's directory and storage/);
 	symlinkSync(outside, join(main, "storage", "workspace", "link.txt"));
@@ -154,8 +154,8 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	assert.match(server.output(), /Serving agents b, main of project on http:\/\/127\.0\.0\.1:\d+ /);
 	assert.match(server.output(), /agents\/stray is not listed in \S+agentx\.json; it is not run\./);
 	// Without its webhook's secret, Composio's service takes no events, and says so: its webhook answers 404. Without its key, the agents have no Composio tools.
-	assert.match(server.output(), /composio: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agent-x\/\.env, so Composio's events are not taken\./);
-	assert.match(server.output(), /composio: COMPOSIO_API_KEY is not set, in the environment or agent-x\/\.env, so the agents have no Composio tools\./);
+	assert.match(server.output(), /composio: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agentx\/\.env, so Composio's events are not taken\./);
+	assert.match(server.output(), /composio: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env, so the agents have no Composio tools\./);
 	assert.equal((await fetch(`${server.address}/services/composio/webhook`, { method: "POST" })).status, 404);
 	const tick = await until(() => events(project.agent).find((found) => found.metadata["agentX-Schedule"] === "tick"));
 	assert.deepEqual([tick.threadId, tick.content, tick.metadata.source], ["ticks", "tick", "schedule"]);
@@ -455,7 +455,7 @@ test("services start with their config, the public URL and only their own secret
 	assert.ok(!log.includes("overlapped") && !log.includes("broken ran"));
 	const said = errors.calls.map((call) => call.arguments[0]);
 	assert.ok(said.includes('Service "broken" is off: no token'));
-	assert.ok(said.some((line) => /names service "missing", which neither agentx nor agent-x\/services\/ has; it is skipped\.$/.test(line)));
+	assert.ok(said.some((line) => /names service "missing", which neither agentx nor agentx\/services\/ has; it is skipped\.$/.test(line)));
 	assert.ok(said.includes("probe: a failing run"));
 });
 
@@ -479,7 +479,7 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 			}
 		}
 	}
-	const coordinator = new Coordinator(join(projectRoot(project), "agent-x"), { courier: Courier });
+	const coordinator = new Coordinator(join(projectRoot(project), "agentx"), { courier: Courier });
 	t.after(() => coordinator.stop(true));
 	await coordinator.start("127.0.0.1", 0);
 	await coordinator.stop(true);
@@ -492,10 +492,10 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "escape")));
 });
 
-test("the project's own services, in agent-x/services/<name>/index.ts, run when agentx.json lists them, with their config, only their secrets and their routes; one that cannot load is off alone", async (t) => {
+test("the project's own services, in agentx/services/<name>/index.ts, run when agentx.json lists them, with their config, only their secrets and their routes; one that cannot load is off alone", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const project = createAgent(model.port);
-	const agentX = join(projectRoot(project), "agent-x");
+	const agentX = join(projectRoot(project), "agentx");
 	const service = (name, source) => {
 		mkdirSync(join(agentX, "services", name), { recursive: true });
 		writeFileSync(join(agentX, "services", name, "index.ts"), source);
@@ -555,8 +555,8 @@ export default class Echo implements ServiceDefinition {
 	assert.ok(said.includes('Service "throws" is off: it broke on import'));
 	assert.ok(said.includes('Service "noclass" is off: services/noclass/index.ts has no default export class.'));
 	assert.ok(said.some((line) => line.startsWith('Service "badshape" is off: services/badshape/index.ts: each route needs')));
-	assert.ok(said.includes("agent-x/services/relay has the name of one of agentx's services; it is not run."));
-	assert.ok(said.some((line) => line.startsWith("agent-x/services/unlisted is not listed under \"services\"")));
+	assert.ok(said.includes("agentx/services/relay has the name of one of agentx's services; it is not run."));
+	assert.ok(said.some((line) => line.startsWith("agentx/services/unlisted is not listed under \"services\"")));
 });
 
 test("the host follows no link in an agent's storage to its inbox: an inbox that is a link gets no event", async (t) => {
@@ -768,7 +768,7 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	const listed = await serviceCall(project, "secrets", "list");
 	assert.equal(JSON.parse(listed.stdout).secrets[0].status, "submitted");
 	assert.ok(!listed.stdout.includes("k3y"));
-	const store = join(projectRoot(project), "agent-x", "storage", ".secrets.json");
+	const store = join(projectRoot(project), "agentx", "storage", ".secrets.json");
 	assert.equal(statSync(store).mode & 0o777, 0o600);
 	assert.equal(JSON.parse(readFileSync(store, "utf8")).secrets.main["hook-key"].value, "k3y");
 
@@ -961,7 +961,7 @@ test("Telegram is off without publicUrl, or without an agent's bot token, or whe
 	const telegram = await fakeTelegram(t, ["1:good"]);
 	const project = createAgent(model.port);
 	addAgent(project, "b");
-	const agentX = join(projectRoot(project), "agent-x");
+	const agentX = join(projectRoot(project), "agentx");
 	const main = { main: { chats: [1] } };
 	const cases = [
 		[{}, "", 'it needs "publicUrl" in agentx.json'],
@@ -1078,7 +1078,7 @@ test("api: an agent calls an outside API by a path agentx.json lists for it, and
 	// A secret for a webhook is no API.
 	await submitSecret(server, project, project.agent, "hook", { webhook: "calls" }, "hh");
 	assert.match((await call(project.agent, "hook", { path: "x" })).stderr, /^You have no API "hook"/m);
-	// An agent's secret named as an API of agentx.json that is not its own is its own API: it never gets that API's secret from agent-x/.env.
+	// An agent's secret named as an API of agentx.json that is not its own is its own API: it never gets that API's secret from agentx/.env.
 	await submitSecret(server, project, b, "shop", { api: `${base}/b`, auth: { type: "bearer" } }, "b-own");
 	await call(b, "shop", { path: "products" });
 	assert.deepEqual([seen.length, seen[3].url, seen[3].headers.authorization, seen[3].headers["x-signature"]], [4, "/b/products", "Bearer b-own", undefined]);
@@ -1105,7 +1105,7 @@ test("a secret the project lacks is asked for like any other: a person submits i
 	const call = (service, route, body = {}) => serviceCall(project, service, route, JSON.stringify(body));
 
 	// An API without its secret is not called, and says how to ask for it; Telegram, without its bot's token, is off, and the list says what is missing.
-	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, API_SECRET_SHOP, is not set\. A person sets it in agent-x\/\.env, or submits it when you ask: call the secrets service's request route with/m);
+	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, API_SECRET_SHOP, is not set\. A person sets it in agentx\/\.env, or submits it when you ask: call the secrets service's request route with/m);
 	assert.deepEqual(JSON.parse((await call("secrets", "list")).stdout).missing, [
 		{ name: "COMPOSIO_API_KEY", service: "composio" },
 		{ name: "TELEGRAM_BOT_TOKEN_MAIN", service: "telegram" },
@@ -1124,17 +1124,17 @@ test("a secret the project lacks is asked for like any other: a person submits i
 	assert.equal(seen.at(-1), "Bearer shop-key");
 	const told = await until(() => events(project.agent).find((found) => found.metadata.secret === "API_SECRET_SHOP"));
 	assert.match(told.content, /The project's service `api` starts again with it/);
-	assert.equal(JSON.parse(readFileSync(join(projectRoot(project), "agent-x", "storage", ".secrets.json"), "utf8")).project.API_SECRET_SHOP, "shop-key");
+	assert.equal(JSON.parse(readFileSync(join(projectRoot(project), "agentx", "storage", ".secrets.json"), "utf8")).project.API_SECRET_SHOP, "shop-key");
 	// Set now, it is not asked for again; and it is no secret of the agent's.
 	assert.match((await call("secrets", "request", { name: "API_SECRET_SHOP", description: "x" })).stderr, /is none, or is set\.$/m);
 	assert.deepEqual(JSON.parse((await call("secrets", "list")).stdout).secrets, []);
 
 	// A call to a service that is off says why, and which secret the agent may ask a person for; another agent may not ask for it. One agentx.json does not turn on says so.
 	const off = await call("telegram", "bot/sendMessage", { chat_id: 1, text: "hi" });
-	assert.match(off.stderr, /^Service "telegram" is off: TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent "main", is not set in the environment or agent-x\/\.env\. Ask a person for TELEGRAM_BOT_TOKEN_MAIN: call the secrets service's request route with \{"name": "TELEGRAM_BOT_TOKEN_MAIN", "description": "<what it is, and where to find it>"\}\.$/m);
+	assert.match(off.stderr, /^Service "telegram" is off: TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent "main", is not set in the environment or agentx\/\.env\. Ask a person for TELEGRAM_BOT_TOKEN_MAIN: call the secrets service's request route with \{"name": "TELEGRAM_BOT_TOKEN_MAIN", "description": "<what it is, and where to find it>"\}\.$/m);
 	const offForB = await serviceCall({ ...project, agent: b }, "telegram", "bot/sendMessage", "{}");
-	assert.match(offForB.stderr, /^Service "telegram" is off: TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent "main", is not set in the environment or agent-x\/\.env\.$/m);
-	assert.match((await call("webhooks", "list")).stderr, /^Service "webhooks" is not turned on in this project: a person adds "webhooks": \{\} under "services" in agent-x\/agentx\.json, and starts agentx serve again\.$/m);
+	assert.match(offForB.stderr, /^Service "telegram" is off: TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent "main", is not set in the environment or agentx\/\.env\.$/m);
+	assert.match((await call("webhooks", "list")).stderr, /^Service "webhooks" is not turned on in this project: a person adds "webhooks": \{\} under "services" in agentx\/agentx\.json, and starts agentx serve again\.$/m);
 	assert.match((await serviceList(project)).stdout, /^telegram bot\/:method\n {2}Off: TELEGRAM_BOT_TOKEN_MAIN, .* Call it to see what to do\.$/m);
 
 	// A service that was off starts with its secret: the agent's bot gets its webhook, and the agent its route.
@@ -1144,7 +1144,7 @@ test("a secret the project lacks is asked for like any other: a person submits i
 	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook"]);
 	assert.deepEqual(JSON.parse((await call("secrets", "list")).stdout).missing, [{ name: "COMPOSIO_API_KEY", service: "composio" }]);
 
-	// The next start has it from the store, and what agent-x/.env sets wins over it.
+	// The next start has it from the store, and what agentx/.env sets wins over it.
 	process.kill(-server.child.pid, "SIGKILL");
 	await sleep(200);
 	await serve(t, project, "API_SECRET_SHOP=from-env\n");
@@ -1153,7 +1153,7 @@ test("a secret the project lacks is asked for like any other: a person submits i
 	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook", "setWebhook"]);
 
 	// A store broken by hand stops nothing: its secrets are missing, and asking for one fails rather than write over it.
-	const agentX = join(projectRoot(project), "agent-x");
+	const agentX = join(projectRoot(project), "agentx");
 	writeFileSync(join(agentX, "storage", ".secrets.json"), "{broken");
 	t.mock.method(console, "error", () => {});
 	assert.deepEqual((await new Coordinator(agentX).secretsNeeded()).map((needed) => needed.variable), ["COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN"]);

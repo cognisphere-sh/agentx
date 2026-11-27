@@ -7,9 +7,9 @@ import { parseEnv } from "node:util";
 import { agentTimeZone } from "./time-zone.js";
 
 /**
- * The environment of the agent's processes: Pi, its router and its workflows. Its agent directory is the project's agent-x/.pi (agent-x/agents/<name> -> agent-x/.pi):
+ * The environment of the agent's processes: Pi, its router and its workflows. Its agent directory is the project's agentx/.pi (agentx/agents/<name> -> agentx/.pi):
  * one login and one Pi state for all agents of the project. The agent's own gitignored .env adds its variables, none of them a secret; the project's
- * agent-x/.env is the coordinator's, which no agent reads. A variable already in the environment wins, as a deployment sets it. The project's
+ * agentx/.env is the coordinator's, which no agent reads. A variable already in the environment wins, as a deployment sets it. The project's
  * commands come first on the PATH, so `agentx` is the one it pins.
  * `AGENTX_AGENT` names the agent, so that a command knows it runs inside one: `agentx-browser` is the agent's own, and the commands for people refuse. `TZ` is the agent's time
  * zone, when its settings name one, so that what its processes and the commands they run say of the time is in it.

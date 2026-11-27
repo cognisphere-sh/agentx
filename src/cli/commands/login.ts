@@ -6,7 +6,7 @@ import { agentFolders } from "../../agent-runtime/project-config.js";
 import { projectAgentX } from "../agent-root.js";
 
 /**
- * Logs the project whose root, `agent-x/` or `agent-x/agents/` is `cwd` in to the provider `args` names, or to each provider its agents start with,
+ * Logs the project whose root, `agentx/` or `agentx/agents/` is `cwd` in to the provider `args` names, or to each provider its agents start with,
  * in this terminal; returns Pi's last exit status that is not 0, else 0.
  */
 export function login(cwd: string, args: string[]): number {

@@ -28,7 +28,7 @@ A task that is dropped is deleted, together with its row below.
 | [Build the coordinator out of services, core and optional](done/4-coordinator-services.md) | feature | 2026-11-15 |
 | [Bring Composio's trigger events to agents through a core coordinator service](done/5-composio-webhook.md) | feature | 2026-11-15 |
 | [Connect agents to Telegram through an optional coordinator service](done/6-telegram.md) | feature | 2026-11-15 |
-| [Let a project's developer write coordinator services in agent-x/services/](done/7-developer-services.md) | feature | 2026-11-16 |
+| [Let a project's developer write coordinator services in agentx/services/](done/7-developer-services.md) | feature | 2026-11-16 |
 | [Connect each agent's Telegram bot in Composio from the Telegram service](done/8-telegram-composio-bot.md) | feature | 2026-11-16 |
 | [Give every agent a browser that stays signed in](done/9-agent-browser.md) | feature | 2026-11-16 |
 | [Keep the model for what needs judgement, and let workflows run Composio tools](done/10-workflow-composio.md) | feature | 2026-11-16 |

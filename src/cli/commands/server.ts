@@ -14,7 +14,7 @@ import { caddyConfig, setUpServer } from "../deploy/server-setup.js";
 import { run } from "../deploy/system.js";
 import { buildWeb } from "../deploy/web-build.js";
 
-const usage = `usage, on the server, in the project's root, agent-x/ or agent-x/agents/:
+const usage = `usage, on the server, in the project's root, agentx/ or agentx/agents/:
   agentx server setup      set this Ubuntu server up: DNS, Caddy with HTTPS for publicUrl, Chrome, the logins and keys, then deploy/setup.sh
   agentx server start      build the web app, then run it and the agents, and at every boot from now on
   agentx server restart    after a change: build the web app beside the running one, then start both again
@@ -23,7 +23,7 @@ const usage = `usage, on the server, in the project's root, agent-x/ or agent-x/
   agentx server logs [journalctl options]
                            follow both logs, such as with --since today`;
 
-/** Runs `agentx server <action> ...` for the project whose root, agent-x/ or agent-x/agents/ is `cwd`. */
+/** Runs `agentx server <action> ...` for the project whose root, agentx/ or agentx/agents/ is `cwd`. */
 export async function server(cwd: string, args: string[]): Promise<void> {
 	const [action, ...rest] = args;
 	if (!["setup", "start", "restart", "stop", "status", "logs"].includes(action ?? "") || (action !== "logs" && rest.length > 0)) throw new Error(usage);
@@ -46,7 +46,7 @@ async function start(agentX: string, agents: string, web: string, restart: boole
 	const root = dirname(agentX);
 	const domain = serverDomain(publicUrl(projectConfig(agentX)));
 	if (domain === undefined || !(existsSync(caddyConfig) && servesDomain(readFileSync(caddyConfig, "utf8"), domain))) {
-		throw new Error("Caddy does not serve publicUrl in agent-x/agentx.json: set it to https://<domain>, then run agentx server setup.");
+		throw new Error("Caddy does not serve publicUrl in agentx/agentx.json: set it to https://<domain>, then run agentx server setup.");
 	}
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "check");

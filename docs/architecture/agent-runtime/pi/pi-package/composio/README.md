@@ -80,11 +80,11 @@ Composio's tool descriptions already say how to use them. The harness prompt's "
 
 ## The key
 
-`COMPOSIO_API_KEY` is the project's, in the coordinator's environment or `agent-x/.env`, and no agent's process gets it ([the coordinator's secrets](../../../../coordinator-runtime/README.md#services)). It needs **Session management** (read, write) and **Session tool execution** (write).
+`COMPOSIO_API_KEY` is the project's, in the coordinator's environment or `agentx/.env`, and no agent's process gets it ([the coordinator's secrets](../../../../coordinator-runtime/README.md#services)). It needs **Session management** (read, write) and **Session tool execution** (write).
 
 ## Known limits
 
-- **Until sandboxes, the agent can read the key** in `agent-x/.env`, as it reads any file of its OS user. The prompt's rule is the only barrier until then.
+- **Until sandboxes, the agent can read the key** in `agentx/.env`, as it reads any file of its OS user. The prompt's rule is the only barrier until then.
 - **Connect Links reach a person only on a channel the agent answers**, such as a [Telegram](../../../../coordinator-runtime/services/telegram/README.md) chat. A session started for any other event has nobody to show a link to, so connect an agent's accounts on such a channel ahead of time.
 - **Slower starts.** Every Pi process start makes a call to the coordinator, which makes one or two to Composio, and its first prompt waits up to 10 seconds for the MCP connection.
 - **A search over 20 KB reaches the model cut, not trimmed.** Pi cuts it in the middle before `tool_result`, so it no longer parses as JSON. A search for several tasks at once can be that long.

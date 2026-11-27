@@ -6,17 +6,17 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** agentx's npm package, which a project's agent-x/ lists in its dependencies. */
+/** agentx's npm package, which a project's agentx/ lists in its dependencies. */
 export const agentxPackage = "@cognisphere-sh/agentx";
 
-/** The CLI entry file of the agentx installed in the package `pinning`, such as a project's agent-x/. */
+/** The CLI entry file of the agentx installed in the package `pinning`, such as a project's agentx/. */
 export const installedCli = (pinning: string) => join(pinning, "node_modules", agentxPackage, "dist", "cli", "agentx.js");
 
 /** The CLI entry file of the agentx that the project around `cwd` pins, searched from `cwd` upward; undefined outside a project or if it is this copy. Throws if the project has not installed it. */
 export function pinnedCli(cwd: string): string | undefined {
 	for (let dir = cwd; ; dir = dirname(dir)) {
-		// In the project root the pinning package is agent-x/; agent-x/ and its agents are inside it.
-		const pinning = [join(dir, "agent-x"), dir].find(pinsAgentx);
+		// In the project root the pinning package is agentx/; agentx/ and its agents are inside it.
+		const pinning = [join(dir, "agentx"), dir].find(pinsAgentx);
 		if (pinning) {
 			const cli = installedCli(pinning);
 			// Running this copy instead would start another agentx version, with its own Pi.
@@ -34,7 +34,7 @@ export function agentxDependency(dir: string): string | undefined {
 	return dependencies[agentxPackage];
 }
 
-/** Whether `dir` is a package that lists agentx in its dependencies, as a project's agent-x/ does. */
+/** Whether `dir` is a package that lists agentx in its dependencies, as a project's agentx/ does. */
 export const pinsAgentx = (dir: string) => agentxDependency(dir) !== undefined;
 
 /** Runs the agentx CLI `cli` with `args` in this terminal, and resolves to its exit status. */

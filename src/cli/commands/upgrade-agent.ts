@@ -10,10 +10,10 @@ import { projectAgentX } from "../agent-root.js";
 import { writeJson } from "../copy-template.js";
 import { added, addMissingEnv, addMissingKeys, type Change, printChanges, templateText } from "../template-sync.js";
 
-/** Upgrades the agent `name` of the project whose root, `agent-x/` or `agent-x/agents/` is `cwd`, and prints what changed. */
+/** Upgrades the agent `name` of the project whose root, `agentx/` or `agentx/agents/` is `cwd`, and prints what changed. */
 export function upgradeAgent(name: string, cwd: string): void {
 	const root = join(projectAgentX(cwd), "agents", name);
-	if (!nameRule.test(name) || !isAgentFolder(root)) throw new Error(`The project has no agent "${name}" with a .pi/settings.json in agent-x/agents/.`);
+	if (!nameRule.test(name) || !isAgentFolder(root)) throw new Error(`The project has no agent "${name}" with a .pi/settings.json in agentx/agents/.`);
 	printChanges(cwd, upgradeAgentFiles(root));
 }
 

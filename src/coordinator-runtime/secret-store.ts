@@ -1,6 +1,6 @@
 // The project's secret store: one file of the project's central storage, outside every agent's own folder, for the secrets people submit. An agent
 // asks for one with what it is for, and a person submits its value through a link. A secret is the project's, one a service declares, which the
-// coordinator gives that service beside those of agent-x/.env; or an agent's, kept with the use the person saw, and given only for that use.
+// coordinator gives that service beside those of agentx/.env; or an agent's, kept with the use the person saw, and given only for that use.
 
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -33,7 +33,7 @@ interface Stored {
 }
 
 interface Store {
-	/** The project's secrets, by the variable's name, as agent-x/.env has them. */
+	/** The project's secrets, by the variable's name, as agentx/.env has them. */
 	project: Record<string, string>;
 	/** The agents' secrets: by agent, then by name. */
 	secrets: Record<string, Record<string, Stored>>;

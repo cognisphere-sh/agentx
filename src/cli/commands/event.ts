@@ -19,7 +19,7 @@ const usage = `usage:
     --file <path>          a file that goes with the event; repeat it for more`;
 
 /**
- * Runs `agentx event deliver <args>` in the project whose root, `agent-x/` or `agent-x/agents/` is `cwd`: a person's delivery, straight into the agent's
+ * Runs `agentx event deliver <args>` in the project whose root, `agentx/` or `agentx/agents/` is `cwd`: a person's delivery, straight into the agent's
  * inbox, as the coordinator delivers. Not the agent's, which would pass its canSendTo.
  */
 export function deliver(cwd: string, args: string[]): void {

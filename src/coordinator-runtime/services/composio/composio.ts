@@ -61,10 +61,10 @@ export class ComposioService extends Service {
 	override onStart(context: ServiceContext): void {
 		this.context = context;
 		this.secret = context.secrets.COMPOSIO_WEBHOOK_SECRET || undefined;
-		if (this.secret === undefined) console.error("composio: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agent-x/.env, so Composio's events are not taken.");
+		if (this.secret === undefined) console.error("composio: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agentx/.env, so Composio's events are not taken.");
 		const key = context.secrets.COMPOSIO_API_KEY;
 		if (key) this.sessions = new ComposioSessions(key, context.storage);
-		else console.error("composio: COMPOSIO_API_KEY is not set, in the environment or agent-x/.env, so the agents have no Composio tools.");
+		else console.error("composio: COMPOSIO_API_KEY is not set, in the environment or agentx/.env, so the agents have no Composio tools.");
 	}
 
 	// Runs `work` for the agent that calls, from its thread, with its JSON body; what it throws is the agent's to read, as a 400.
@@ -72,7 +72,7 @@ export class ComposioService extends Service {
 		{ agent, thread, body }: AgentRequest,
 		work: (sessions: ComposioSessions, agent: ServiceAgent, thread: string, given: Record<string, unknown>) => Promise<unknown>,
 	): Promise<ApiResponse> {
-		if (this.sessions === undefined) return { status: 503, body: { error: "Composio is not available: COMPOSIO_API_KEY is not set in agent-x/.env, where the project's developer sets it." } };
+		if (this.sessions === undefined) return { status: 503, body: { error: "Composio is not available: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it." } };
 		try {
 			return { status: 200, body: await work(this.sessions, agent, thread, jsonBody(body) ?? {}) };
 		} catch (error) {

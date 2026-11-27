@@ -55,10 +55,10 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D7](architecture/cli/project/README.md#d7) | `init-project` runs `git init`, which bounds Pi's search for skills | cli/project |
 | [D11](architecture/agent-runtime/pi/pi-package/README.md#d11) | agentx's Pi package ships in the agentx package | agent-runtime/pi/pi-package |
 | [D12](architecture/cli/README.md#d12) | npm package `@cognisphere-sh/agentx`; the command is `agentx` | cli |
-| [D14](architecture/cli/project/README.md#d14) | `web/` and `agent-x/` are independent packages | cli/project |
+| [D14](architecture/cli/project/README.md#d14) | `web/` and `agentx/` are independent packages | cli/project |
 | [D15](architecture/cli/README.md#d15) | Any `agentx` hands over to the copy the project pins | cli |
 | [D16](architecture/agent-runtime/pi/pi-package/README.md#d16) | Whoever starts Pi passes agentx's part of the config | agent-runtime/pi/pi-package |
-| [D17](architecture/agent-runtime/agent/README.md#d17) | One Pi agent directory per project, `agent-x/.pi` | agent-runtime/agent |
+| [D17](architecture/agent-runtime/agent/README.md#d17) | One Pi agent directory per project, `agentx/.pi` | agent-runtime/agent |
 | [D19](architecture/agent-runtime/events/README.md#d19) | SQLite through Node's built-in `node:sqlite` | agent-runtime/events |
 | [D21](architecture/agent-runtime/pi/README.md#d21) | A thread is a folder of Pi sessions, and its latest session goes on | agent-runtime/pi |
 | [D22](architecture/agent-runtime/events/README.md#d22) | One live process per thread, by a lease in the queue file | agent-runtime/events |
@@ -97,17 +97,17 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D62](architecture/coordinator-runtime/services/relay/README.md#d62) | The sender's entry in `agentx.json` says which agents it may send to | coordinator-runtime/services/relay |
 | [D63](architecture/coordinator-runtime/README.md#d63) | The project's `agentx.json` lists its agents | coordinator-runtime |
 | [D64](architecture/coordinator-runtime/services/scheduler/README.md#d64) | Schedules are files the coordinator polls each second | coordinator-runtime/services/scheduler |
-| [D65](architecture/agent-runtime/agent/README.md#d65) | An agent's state lives in `agent-x/storage/<agent>/`, reached as `storage/` through a link | agent-runtime/agent |
+| [D65](architecture/agent-runtime/agent/README.md#d65) | An agent's state lives in `agentx/storage/<agent>/`, reached as `storage/` through a link | agent-runtime/agent |
 | [D66](architecture/coordinator-runtime/README.md#d66) | Everything the coordinator does besides running the agents is a service, in its process | coordinator-runtime |
 | [D67](architecture/coordinator-runtime/README.md#d67) | A service polls with `context.every` | coordinator-runtime |
-| [D68](architecture/coordinator-runtime/README.md#d68) | A service's config is in `agentx.json`, and its secrets in `agent-x/.env` or the secret store | coordinator-runtime |
+| [D68](architecture/coordinator-runtime/README.md#d68) | A service's config is in `agentx.json`, and its secrets in `agentx/.env` or the secret store | coordinator-runtime |
 | [D69](architecture/coordinator-runtime/README.md#d69) | The coordinator and every service declare their API as routes | coordinator-runtime |
 | [D70](architecture/coordinator-runtime/README.md#d70) | Private routes need the API token; a public route checks its caller itself; people sign in to the web app | coordinator-runtime |
 | [D71](architecture/coordinator-runtime/services/composio/README.md#d71) | One Composio webhook for the project, which finds the agent by its Composio user id | coordinator-runtime/services/composio |
 | [D72](architecture/coordinator-runtime/services/telegram/README.md#d72) | Telegram messages come in through a service, and the agent answers through the same service | coordinator-runtime/services/telegram |
 | [D73](architecture/agent-runtime/pi/pi-package/README.md#d73) | Each prompt file is a section of the system prompt of its own | agent-runtime/pi/pi-package |
 | [D74](architecture/agent-runtime/functions/README.md#d74) | Routers, workflows and the project's services are TypeScript, which Node runs by stripping the types | agent-runtime/functions |
-| [D75](architecture/coordinator-runtime/README.md#d75) | A project's developer writes services of its own in `agent-x/services/`, on the same contract, in the coordinator's process | coordinator-runtime |
+| [D75](architecture/coordinator-runtime/README.md#d75) | A project's developer writes services of its own in `agentx/services/`, on the same contract, in the coordinator's process | coordinator-runtime |
 | [D76](architecture/agent-runtime/pi/pi-package/composio/README.md#d76) | The agent's settings name its toolkits; agentx's code names none | agent-runtime/pi/pi-package/composio |
 | [D78](architecture/agent-runtime/browser/README.md#d78) | An agent's browser is the agent-browser agentx pins, run with `agentx-browser` | agent-runtime/browser |
 | [D79](architecture/agent-runtime/browser/README.md#d79) | A profile is a Chrome profile in the agent's storage, and one browser | agent-runtime/browser |
@@ -138,7 +138,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D108](architecture/cli/deploy/README.md#d108) | The commands a person types ask for logins and keys; `agentx serve` only logs a missing login | cli/deploy |
 | [D109](architecture/coordinator-runtime/README.md#d109) | `AGENTX_PUBLIC_URL` gives one run its own public address | coordinator-runtime |
 | [D110](architecture/coordinator-runtime/README.md#d110) | A service marks an optional secret with `?` | coordinator-runtime |
-| [D111](architecture/cli/project/README.md#d111) | `agent-x/` tells pnpm which install scripts to skip | cli/project |
+| [D111](architecture/cli/project/README.md#d111) | `agentx/` tells pnpm which install scripts to skip | cli/project |
 | [D112](architecture/agent-runtime/pi/pi-package/context/README.md#d112) | A summary of independent tasks has a part per task, which starts with its episodes' ids | agent-runtime/pi/pi-package/context |
 | [D113](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d113) | A session that ends without closing gives its events back as its process exits | agent-runtime/pi/pi-package/event-queue |
 | [D114](architecture/coordinator-runtime/README.md#d114) | A service gives agents routes of their own, and the coordinator makes each agent a token at every start | coordinator-runtime |
@@ -163,7 +163,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [run_on_a_server.md](user_guides/run_on_a_server.md) | Run a project on an Ubuntu server with `agentx server`, or another host with `agentx serve`: health, restarts, stopping, state, keys, Composio's events, Telegram, webhooks, outside APIs, secrets an agent asks for |
 | [customize_an_agent.md](user_guides/customize_an_agent.md) | Prompt, skills, extensions, MCP, Composio, workflows, schedules, `canSendTo`, time zone |
 | [give_an_agent_a_browser.md](user_guides/give_an_agent_a_browser.md) | The agent's browser: setting it up, and its profiles |
-| [write_a_service.md](user_guides/write_a_service.md) | A service of the project's own in `agent-x/services/`: a webhook, its config, secrets and routes, and routes for the agents |
+| [write_a_service.md](user_guides/write_a_service.md) | A service of the project's own in `agentx/services/`: a webhook, its config, secrets and routes, and routes for the agents |
 | [upgrade_agentx.md](user_guides/upgrade_agentx.md) | Move a project to the latest agentx, with the settings and keys it adds |
 | [develop_agentx.md](user_guides/develop_agentx.md) | Work on agentx itself: build, test, branches, pull requests and releases |
 
