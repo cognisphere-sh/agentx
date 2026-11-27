@@ -1,6 +1,6 @@
-// Whether an agent's model can be reached: Pi's `auth check` for the agent's provider, run as the agent runs Pi, so a key in its .env counts too.
+// An agent's model login: whether Pi has one for the agent's provider (`auth check`), and logging in (`auth login`), each run as the agent runs Pi.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentEnv } from "../agent-env.js";
@@ -35,4 +35,13 @@ export function hasModelLogin(agentRoot: string, provider: string): Promise<bool
 		check.on("error", () => resolve(false));
 		check.on("exit", (code) => resolve(code === 0));
 	});
+}
+
+/**
+ * Logs the project whose `agent-x/` is `agentX` in to `provider` with Pi's own `auth login`, in this terminal, and returns Pi's exit status. The login
+ * is kept in the project's agent-x/.pi, which every agent of it uses. `flags` are Pi's own: `--api-key`, to save a key, and `--no-browser`.
+ */
+export function logInToModel(agentX: string, provider: string, flags: string[]): number {
+	const env = { ...process.env, PI_CODING_AGENT_DIR: join(agentX, ".pi") };
+	return spawnSync(process.execPath, [piCli, "auth", "login", provider, ...flags], { cwd: agentX, stdio: "inherit", env }).status ?? 1;
 }

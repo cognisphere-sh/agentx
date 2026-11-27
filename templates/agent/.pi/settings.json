@@ -9,7 +9,7 @@
 		"runner": { "maxThreads": 4, "stallSeconds": 600, "routerSeconds": 60 },
 		"composio": {
 			"session": {
-				"toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot", "telegram"] }
+				"toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] }
 			}
 		},
 		"memory": {

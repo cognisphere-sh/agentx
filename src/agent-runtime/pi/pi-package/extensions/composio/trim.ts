@@ -32,7 +32,7 @@ export function trimSearch(text: string, timeZone?: string): string | undefined 
 	}
 	// The harness's prompt says a run needs no session id, so Composio's order to pass it in every call goes, and the id stays.
 	if (isFields(data.session)) data.session = { id: data.session.id };
-	// The time stays, since a message typed to the agent carries none, and is given in the agent's time zone, as every time it reads; Composio's advice
+	// The time stays, and is given in the agent's time zone, as every time it reads; Composio's advice
 	// on using it goes. A time that does not parse stays as it is.
 	if (isFields(data.time_info)) {
 		const now = Date.parse(String(data.time_info.current_time_utc));

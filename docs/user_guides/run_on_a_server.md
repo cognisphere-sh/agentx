@@ -85,9 +85,9 @@ What an agent learns goes into its `.pi/knowledge/`, which is checked in ([custo
 
 ## Keys
 
-Each agent gets the environment `agentx serve` was started with, plus its own `agent-x/agents/<name>/.env`; a variable in the environment wins. On a server, set an agent's keys, such as `COMPOSIO_API_KEY`, in its `.env`, or in the service's environment for every agent.
+Each agent gets the environment `agentx serve` was started with, plus its own `agent-x/agents/<name>/.env`; a variable in the environment wins. An agent's `.env` holds variables of its own, such as a bucket's name, and no secret: a service's key is in `agent-x/.env`, and `agentx serve` leaves its services' secrets and the API token out of the agents' environment.
 
-`agentx dev` and `agentx server` ask for each agent's keys and each secret its services need, and write them into these files; they make `AGENTX_API_TOKEN` themselves.
+`agentx dev` and `agentx server` ask for each secret the services need, and write it into `agent-x/.env`; they make `AGENTX_API_TOKEN` themselves.
 
 The coordinator and its services, such as a webhook, take their secrets from that environment or `agent-x/.env`, which no agent reads. Until agents run in sandboxes, a secret set in the environment reaches the agents' processes too, so prefer `agent-x/.env` for them. Set `publicUrl` in `agent-x/agentx.json` to the address the API server is reached at from outside, for services that register webhooks.
 
@@ -107,7 +107,7 @@ Use one Composio project per environment: a project has one webhook URL. On a la
 
 An agent can have a Telegram bot: people in the chats you list write to it, and it answers there ([Telegram service](../architecture/coordinator-runtime/services/telegram/README.md)).
 
-1. Make a bot with [@BotFather](https://t.me/BotFather) for each agent, and put its token in `agent-x/.env` as `TELEGRAM_BOT_TOKEN_<AGENT>`, such as `TELEGRAM_BOT_TOKEN_MAIN` for `main`. Each agent needs a bot of its own.
+1. Make a bot with [@BotFather](https://t.me/BotFather) for each agent, and put its token in `agent-x/.env` as `TELEGRAM_BOT_TOKEN_<AGENT>`, such as `TELEGRAM_BOT_TOKEN_MAIN` for `main`. Each agent needs a bot of its own, and no agent gets a token.
 2. In `agent-x/agentx.json`, set `publicUrl` and list the agent with its chats:
 
    ```json
@@ -117,13 +117,14 @@ An agent can have a Telegram bot: people in the chats you list write to it, and 
 
    A private chat's id is the person's Telegram user id; a group's is negative. In a group, the bot gets only commands and replies to it, unless you turn its privacy mode off with @BotFather's `/setprivacy`. A message from a chat not listed is dropped, and its id is in `agentx serve`'s log, so to find a chat's id, write to the bot and read the log.
 3. Forward `/services/telegram/` from the internet to `agentx serve`, as `agentx server` and `agentx dev` do, and start it again. It points the bot's webhook at `<publicUrl>/services/telegram/<agent>`; it logs `Service "telegram" is off` and why when it cannot.
-4. So the agent can answer, give the coordinator a Composio key: in Composio's dashboard (Settings, API Keys), make a key for the agents' project with **Auth configs** and **Connected accounts**, read and write, and put it in `agent-x/.env` as `COMPOSIO_COORDINATOR_API_KEY`. At each start, `agentx serve` connects each bot in Composio for its agent's user id; it logs why when it cannot, and messages still come in. The agents also need their own `COMPOSIO_API_KEY`, each in its `.env` ([External services](customize_an_agent.md#external-services-composio)); keep that one a session-only key.
 
 Each message reaches the agent's router with `source: telegram`, its chat in `chat` and its sender in `from`, with the photos and files it carries in the event's folder. When the agent asks a question with buttons, a tap reaches it the same way, with the button's text as content and the button in `button`, and the buttons leave the question with the choice written under it.
 
+The agent answers through the same service, which calls Telegram's Bot API as its bot: text, photos, albums, files, edits, topics and buttons, in the chats you listed.
+
 ## Webhooks
 
-An agent can give an outside service a URL to call when something happens, such as Retell when a call ends, and each request runs one of the agent's workflows. The agent makes and keeps these webhooks itself, with `agentx webhook`, and sets each URL at the service with its Composio tool ([webhooks service](../architecture/coordinator-runtime/services/webhooks/README.md)). Until you turn the service on, the agent's `agentx webhook create` refuses and says what to set.
+An agent can give an outside service a URL to call when something happens, such as Retell when a call ends, and each request runs one of the agent's workflows. The agent makes and keeps these webhooks itself, by calling the webhooks service, and sets each URL at the service with its Composio tool ([webhooks service](../architecture/coordinator-runtime/services/webhooks/README.md)). Until you turn the service on, the agent's call fails, and its skill tells it to ask you for these two steps.
 
 1. In `agent-x/agentx.json`, set `publicUrl` and turn the service on:
 
@@ -134,6 +135,55 @@ An agent can give an outside service a URL to call when something happens, such 
 
 2. Forward `/services/webhooks/` from the internet to `agentx serve`, and start it again. Without `publicUrl`, it logs `Service "webhooks" is off`.
 
-Ask the agent for a webhook in plain words, such as "tell me each time a Retell call ends": it writes the workflow, makes the webhook and sets its URL in Retell. `agentx webhook list`, in the agent's directory, shows its webhooks and each one's last request; each has a log in `storage/workspace/webhook-logs/`.
+Ask the agent for a webhook in plain words, such as "tell me each time a Retell call ends": it writes the workflow, makes the webhook and sets its URL in Retell. Its webhooks are in `.pi/knowledge/webhooks/webhooks.json`, and each has a log in `storage/workspace/webhook-logs/`.
 
-A webhook's URL holds a random token, its only check: anyone who has the URL can call it, and the agent's workflow fetches what a request names from the service before it acts. A webhook takes only POST, up to 1 MB, and answers 200 with JSON, so a service that waits for another answer, such as a handshake or TwiML for a call, cannot use one. On a laptop, `agentx dev` opens a tunnel and gives the agents its address for that run.
+A webhook's URL holds a random token. Without more, anyone who has the URL can call it, and the agent's workflow fetches what a request names from the service before it acts. For a service that signs its requests, the agent gives the webhook a check, and asks a person for the signing secret ([below](#secrets-an-agent-asks-for)). A webhook takes a POST of up to 1 MB. It answers 200 with JSON, a fixed answer the agent sets, or a handshake's echo; a service that waits for an answer made from the request, such as TwiML for a call, cannot use one. On a laptop, `agentx dev` opens a tunnel and gives the agents its address for that run.
+
+## What an agent calls
+
+An agent holds no key of the services `agentx serve` runs for it. It calls them, and the service adds the key. `agentx serve` gives each agent a token of its own at every start, in `storage/coordinator.json`, so a call says which agent makes it.
+
+- The agent's model reads in its prompt what it may call, and calls with its `service` tool, such as service `telegram`, route `bot/sendMessage`, body `{"chat_id": 123456789, "text": "hi"}`.
+- A workflow calls `await ctx.service("telegram", "bot/sendMessage", { chat_id, text })`.
+- Sending an event is such a call too, to the relay.
+
+All of these need `agentx serve`, or `agentx dev`, running.
+
+## Outside APIs
+
+An agent's workflow often calls an API of your own world that needs a secret, such as a shop's gateway. Name the API under `services.api` in `agent-x/agentx.json`, and the agent calls it without holding the secret ([api service](../architecture/coordinator-runtime/services/api/README.md)):
+
+```json
+"services": {
+	"api": {
+		"shop": {
+			"baseUrl": "https://shop.example.com/api/gateway",
+			"auth": { "type": "hmac-sha256", "header": "X-Signature", "prefix": "sha256=", "secret": "API_SECRET_SHOP" },
+			"agents": { "main": { "paths": ["missing-products", "apply-images"] } }
+		}
+	}
+}
+```
+
+1. Put the secret in `agent-x/.env` under the name `auth.secret` gives, which starts with `API_SECRET_`: `API_SECRET_SHOP=...`.
+2. `auth.type` is `bearer` (`Authorization: Bearer <secret>`), `header` (the secret as the value of `auth.header`) or `hmac-sha256` (an HMAC-SHA256 of the request's body, as hex in `auth.header`, after `auth.prefix`).
+3. List each agent that may call the API, with the paths it may call below `baseUrl`. Start `agentx serve` again; it logs `Service "api" is off` and why when an entry is wrong or a secret is missing.
+
+The agent then calls the `api` service's route `shop` with `{"path": "missing-products", "body": {}}`, or `await ctx.service("api", "shop", { path: "missing-products", body: {} })` in a workflow, and gets `{ "status", "body" }` as the API answered. With a `body` the call is a `POST`, without one a `GET`, unless `method` names `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. For rules about what a call may do, write a [service of your own](write_a_service.md#a-route-for-the-agents).
+
+## Secrets an agent asks for
+
+An agent can meet a service nobody set up for it: an API with a key, or a webhook that signs its requests. With the secrets service on, the agent asks a person for the secret and never sees it ([secrets service](../architecture/coordinator-runtime/services/secrets/README.md)):
+
+```json
+"publicUrl": "https://agents.example.com",
+"services": { "secrets": {}, "api": {}, "webhooks": {} }
+```
+
+1. Forward `/services/secrets/` from the internet to `agentx serve`, and start it again.
+2. The agent gives the person a link. Its page shows which agent asks, what for, and the only place the secret will be used: the addresses below one base URL, or one webhook. Check that the address is the service's own before you submit.
+3. The link is good once, for a day. The secret is kept in `agent-x/storage/.secrets.json`, which only `agentx serve` reads; back it up with the rest of `agent-x/storage/`.
+
+A secret submitted for an API makes that API one the agent calls, the `api` service's route `<name>` with `{"path": "…"}`, with any path below the base URL you saw. It needs `"api"` under `services`, `{}` at least.
+
+An agent can ask the same way for a secret the project itself lacks, such as its Telegram bot's token or the secret of an API in `agentx.json`. The page then names the service that uses it, and that service starts again with it once you submit. A secret in `agent-x/.env` or the environment wins over a submitted one, and only you change one that is set.

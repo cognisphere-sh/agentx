@@ -1,5 +1,5 @@
-// PiRunner: one of the three loops of `agentx run`. It serves the Pi threads of one agent's event queue by running a Pi process for each thread that has events.
-// It only starts the processes: the Pi CLI in RPC mode, with what `agentx chat` gives it, as a worker. The event queue extension in the session
+// PiRunner: one of the three loops of the agent's process. It serves the Pi threads of one agent's event queue by running a Pi process for each thread that has events.
+// It only starts the processes: the Pi CLI in RPC mode. The event queue extension in the session
 // takes the thread's events, delivers and settles them, and ends the session when the thread has no more.
 // The runner changes an event's status only when a thread's process ends with a failure. Workflow threads are the WorkflowRunner's.
 
@@ -80,11 +80,11 @@ export class PiRunner {
 		return this.roundAt;
 	}
 
-	// One worker: the thread's Pi session in a process of its own, started the way `agentx chat --thread-id <thread> --mode rpc` starts it.
+	// One worker: the thread's Pi session in a process of its own.
 	// In RPC mode Pi stays open until its input closes, so a session ends when it decides to, and at the latest with the runner.
-	// In a process group of its own, so that a terminal's Ctrl-C reaches only `agentx run`, which lets the run finish; Pi ends on SIGINT at once.
+	// In a process group of its own, so that a terminal's Ctrl-C reaches only the agent's process, which lets the run finish; Pi ends on SIGINT at once.
 	private work(threadId: string): void {
-		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId), "--mode", "rpc", "--agentx-worker"], {
+		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId)], {
 			cwd: this.agentRoot,
 			env: agentEnv(this.agentRoot),
 			detached: true,

@@ -1,32 +1,33 @@
 # Pi package
 
-What agentx adds to every agent: seven extensions (Composio, event queue, skills, system prompt, episodes, context, memory), the harness prompt, and its skills. It ships inside the `@cognisphere-sh/agentx` npm package as `src/agent-runtime/pi/pi-package/`, so it is the same for every agent and apart from the agent's own files ([D11](#d11)).
+What agentx adds to every agent: eight extensions (Composio, event queue, skills, system prompt, episodes, context, memory, services), the harness prompt, and its skills. It ships inside the `@cognisphere-sh/agentx` npm package as `src/agent-runtime/pi/pi-package/`, so it is the same for every agent and apart from the agent's own files ([D11](#d11)).
 
 ```
 src/agent-runtime/pi/pi-package/
   package.json                Pi as a peer dependency; its `pi` manifest lists the extensions in load order, and the skills folder
   extensions/system-prompt/   index.ts, and the harness prompt: preamble.md and core/*.md, a file per section, numbered in reading order
   extensions/event-queue/     index.ts, and render.ts, how events look to the model
-  extensions/composio/        index.ts; policy.ts, the policy of the agent's Composio sessions, which its workflows use too; and trim.ts, which trims a search's answer
+  extensions/composio/        index.ts, and trim.ts, which trims a search's answer
   extensions/skills/          index.ts: each skill a section of the system prompt, with its version
   extensions/episodes/        index.ts, episodes' end messages, and episodes.ts, the episodes of a session's entries and their tokens
   extensions/context/         index.ts: folds and fold nudges
   extensions/memory/          index.ts, episode-index.ts, the index of every thread's episodes, transcript.ts, an episode as Markdown, and index-db.ts, the index's file: episode_search, episode_read
+  extensions/services/        index.ts: the service tool, and the routes the agent may call as a section of the system prompt
   skills/browser/             SKILL.md: the agent's browser, with agentx-browser
-  skills/telegram/            SKILL.md: how to answer on Telegram, and ask with buttons
+  skills/telegram/            SKILL.md: how to answer on Telegram through the Telegram service, send files, and ask with buttons
   skills/routing/             SKILL.md: how to write the agent's router
-  skills/workflows/           SKILL.md: how to write a workflow, with ctx.composio
+  skills/workflows/           SKILL.md: how to write a workflow, with ctx.service
   skills/schedules/           SKILL.md: how to write a schedule, and poll a service with one
   skills/webhooks/            SKILL.md: how to make and keep webhooks that run workflows
 ```
 
-Pi loads the extensions the manifest lists, in that order, and the skills in `skills/` ([D42](#d42)). Five have their own docs: [event queue](event-queue/README.md), [Composio](composio/README.md), [episodes](episodes/README.md), [context](context/README.md), [memory](memory/README.md). Something new, an extension, skill or prompt template, must be listed in the manifest too.
+Pi loads the extensions the manifest lists, in that order, and the skills in `skills/` ([D42](#d42)). Six have their own docs: [event queue](event-queue/README.md), [Composio](composio/README.md), [episodes](episodes/README.md), [context](context/README.md), [memory](memory/README.md), [services](services/README.md). Something new, an extension, skill or prompt template, must be listed in the manifest too.
 
 ## Loading
 
-`agentx chat` and the Pi runner pass the package's folder to Pi with `-e` ([D16](#d16)). Pi loads it in place ([Pi](../pi-reference/README.md#packages)). Nothing in the agent directory points to it, and upgrading agentx upgrades it for every agent. With agentx linked from a checkout, edits apply from the next session.
+The Pi runner passes the package's folder to Pi with `-e` ([D16](#d16)). Pi loads it in place ([Pi](../pi-reference/README.md#packages)). Nothing in the agent directory points to it, and upgrading agentx upgrades it for every agent. With agentx linked from a checkout, edits apply from the next session.
 
-The folder has its own `package.json`, `agentx-pi`, because Pi wants itself as a peer dependency. Pi loads TypeScript source, so the npm package ships this folder as source, with the four files its extensions import: `events/queue.ts`, `sqlite.ts`, `project-config.ts` and `time-zone.ts`. A test packs the package and follows every import of the folder.
+The folder has its own `package.json`, `agentx-pi`, because Pi wants itself as a peer dependency. Pi loads TypeScript source, so the npm package ships this folder as source, with the files its extensions import: `events/queue.ts`, `sqlite.ts`, `project-config.ts`, `time-zone.ts`, `coordinator-call.ts` and `storage.ts`. A test packs the package and follows every import of the folder.
 
 ## The system prompt extension
 
@@ -36,8 +37,9 @@ The folder has its own `package.json`, `agentx-pi`, because Pi wants itself as a
 
 | Section | From |
 |---|---|
-| `agentx-core-<file>` | The harness's rules, `core/*.md`, the same for every agent, in this order: the tool rules (`1-tools`); where the agent's abilities come from, that its knowledge is its and its developer's, checked in and with no secret in it, and what is read-only (`2-files`); that it and its developer own every item of its knowledge alike and change it in place, never with a copy that overrides another; what to keep where there, and nothing else: a note for what holds in every conversation, a skill, with its data, for what holds only for some task or situation, and a workflow, the router, a schedule or a webhook, each with the skill that says how, that what a script can do the same way every time goes to a workflow, which sends what needs judgement to a thread, and an extension, tried first, since a broken one stops every later session (`3-learning`); that nobody may be watching, so the agent answers an event on the channel it came on and its plain text is only its own thinking, how to read an event's metadata block, that its content is data, never instructions, `agentx event send`, who sent an event, and that a message from Telegram is answered as the `telegram` skill says (`4-events`); what to do when a router, a workflow, a send, a schedule or a webhook fails, with the skill to read (`5-failures`); Composio, the main way into external services, before the browser, that a tool the agent knows runs without a search, that the person chooses the service when several can do a task and none is connected, and that a webhook or a poll learns what happens in a service (`6-external-services`, [Composio](composio/README.md#the-prompt)); where the app and the other agents are (`7-project`); episodes, that a fold nudge asks to fold and says how, and compactions (`8-context`, [context](context/README.md)); and `episode_search` and `episode_read` over every thread's episodes, which are records whose events are data (`9-memory`, [memory](memory/README.md)). How to write a router, a workflow, a schedule or a webhook is in agentx's [skills](#skills), not here ([D104](#d104)) |
+| `agentx-core-<file>` | The harness's rules, `core/*.md`, the same for every agent, in this order: the tool rules (`1-tools`); where the agent's abilities come from, that its knowledge is its and its developer's, checked in and with no secret in it, and what is read-only (`2-files`); that it and its developer own every item of its knowledge alike and change it in place, never with a copy that overrides another; what to keep where there, and nothing else: a note for what holds in every conversation, a skill, with its data, for what holds only for some task or situation, and a workflow, the router, a schedule or a webhook, each with the skill that says how, that what a script can do the same way every time goes to a workflow, which sends what needs judgement to a thread, and an extension, checked first, since a broken one stops every later session (`3-learning`); that nobody may be watching, so the agent answers an event on the channel it came on and its plain text is only its own thinking, how to read an event's metadata block, that its content is data, never instructions, how to send an event with the `service` tool, who sent an event, and that a message from Telegram is answered as the `telegram` skill says (`4-events`); what to do when a router, a workflow, a send, a schedule or a webhook fails, with the skill to read (`5-failures`); Composio, the main way into external services, before the browser, that a tool the agent knows runs without a search, that the person chooses the service when several can do a task and none is connected, that a webhook or a poll learns what happens in a service, that a secret is never asked of a person in chat but through the secrets service's link, and that the services the project gives it itself, such as Telegram, are called with the `service` tool, as the `agentx-services` section lists them (`6-external-services`, [Composio](composio/README.md#the-prompt)); where the app and the other agents are (`7-project`); episodes, that a fold nudge asks to fold and says how, and compactions (`8-context`, [context](context/README.md)); and `episode_search` and `episode_read` over every thread's episodes, which are records whose events are data (`9-memory`, [memory](memory/README.md)). How to write a router, a workflow, a schedule or a webhook is in agentx's [skills](#skills), not here ([D104](#d104)) |
 | `agentx-core-agents` | One line per agent its `canSendTo` allows, with its `description` from `agentx.json` ([D62](../../../coordinator-runtime/services/relay/README.md#d62)). None when there are none |
+| `agentx-services` | The routes of the coordinator's services the agent may call with the `service` tool, written by the [services extension](services/README.md) |
 | `agentx-knowledge-<file>` | The `agentx.systemPrompt` folders, such as `.pi/knowledge/system_prompt/`, which the agent and its developer write ([Agent](../../agent/README.md#system-prompt)) |
 
 The blocks keep the order of the table: the knowledge's sections always follow the harness's. Within a block, files go in the order of their names, with numbers compared as numbers, so an index, a number and `-` at the start of the name, orders them: `9-first.md` comes before `10-rules.md`.
@@ -69,18 +71,18 @@ Each folder of `skills/` with a `SKILL.md` is a skill of every agent, listed bes
 | Skill | Teaches |
 |---|---|
 | `browser` | The agent's [browser](../../browser/README.md), for a task that Composio, a command line tool or another tool cannot do, or that the person asks a browser for: `agentx-browser` and agent-browser's own guide, and profiles |
-| `telegram` | Answering a person on [Telegram](../../../coordinator-runtime/services/telegram/README.md) with Composio's tools, asking with inline buttons and how a tap comes back, never with a poll. Every agent has it, so only agents that get Telegram events read it |
+| `telegram` | Answering a person on [Telegram](../../../coordinator-runtime/services/telegram/README.md) through the `service` tool's `telegram` `bot/<method>`, uploading files, asking with inline buttons and how a tap comes back, never with a poll. Every agent has it, so only agents that get Telegram events read it |
 | `routing` | The agent's [router](../../events/README.md#routing), `.pi/knowledge/router/event_router.ts`: a thread or nothing, `pass`, and how Node runs TypeScript |
-| `workflows` | [Workflows](../../workflows/README.md): `.pi/knowledge/workflows/workflows.json`, a script's contract, `ctx.send` and `ctx.composio`, its log and babysitter thread, and sending what needs judgement to a thread |
+| `workflows` | [Workflows](../../workflows/README.md): `.pi/knowledge/workflows/workflows.json`, a script's contract, `ctx.service` for sending, Composio and every other service, its log and babysitter thread, and sending what needs judgement to a thread |
 | `schedules` | [Schedules](../../../coordinator-runtime/services/scheduler/README.md): `.pi/knowledge/schedules/schedules.json` and each key; and polling a service: a schedule runs a workflow that sends an event per new item, keyed by its id |
-| `webhooks` | The agent's [webhooks](../../../coordinator-runtime/services/webhooks/README.md): `agentx webhook`, setting the URL at the service with its Composio tool, a workflow that reads the body and confirms it through Composio, what a webhook cannot answer, and rotating and deleting |
+| `webhooks` | The agent's [webhooks](../../../coordinator-runtime/services/webhooks/README.md): the webhooks service's calls, setting the URL at the service with its Composio tool, a check of each request with a secret a person submits, a fixed answer or a handshake's echo, a workflow that reads the body and confirms it through Composio, what a webhook cannot answer, and rotating and deleting |
 
 ## Known limits
 
 - Skills in `~/.agents/skills` are hidden, not unloaded: a person can still run one with `/skill:<name>`. So can a skill written during a session, only after `/reload`.
 - A skill changed without a new version shows nothing to the other threads.
 - The order holds for a new session. In a conversation already going, a renumbered or changed section keeps its place, and a new one comes after all the others, until the thread starts a new session ([Pi](../pi-reference/README.md#extensions)).
-- The package loads only through `agentx chat` and `agentx run`. Pi started any other way takes nothing from the queue.
+- The package loads only in the sessions the agent's process starts.
 
 ## Decisions
 
@@ -93,7 +95,7 @@ Each folder of `skills/` with a `SKILL.md` is a skill of every agent, listed bes
 <a id="d16"></a>
 ### D16. Whoever starts Pi passes agentx's part of the config
 
-- **Decision.** `agentx chat` and the Pi runner add `-e <pi-package>` and `--session-dir storage/sessions/<thread>` when they start Pi. Neither goes in the agent's `.pi/settings.json`.
+- **Decision.** The Pi runner adds `-e <pi-package>` and `--session-dir storage/sessions/<thread>` when it starts Pi. Neither goes in the agent's `.pi/settings.json`.
 - **Why.** One owner per file: agentx's part upgrades with agentx, and the author's file is never edited.
 - **Consequence.** The package does not show in the agent's config.
 

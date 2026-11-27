@@ -24,7 +24,7 @@ if (mode === "open") {
 		if (!queue.acquire(thread)) continue;
 		const ids = queue.claim(thread).map((event) => event.id);
 		queue.delivered(thread, ids, `entry-${process.pid}`);
-		queue.settle(thread, "done");
+		queue.settle(thread);
 		queue.release(thread);
 		print({ ids });
 	}

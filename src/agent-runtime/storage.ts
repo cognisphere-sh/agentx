@@ -37,10 +37,10 @@ export function storageProblem(agentRoot: string): string | undefined {
 	return `${storage} is not a link to ${central}, so the host cannot reach the agent's state. Move its contents there and remove it: agentx makes the link.`;
 }
 
-/** How often `agentx run` writes its heartbeat. */
+/** How often the agent's process writes its heartbeat. */
 export const heartbeatMs = 10_000;
 
-/** The agent's heartbeat file, in its storage folder `storage`: `agentx run` writes the time to it while all its loops work. */
+/** The agent's heartbeat file, in its storage folder `storage`: the agent's process writes the time to it while all its loops work. */
 export const heartbeatFile = (storage: string) => join(storage, "heartbeat");
 
 /** When the agent whose storage folder is `storage` last wrote its heartbeat, in milliseconds since 1970; 0 when it never did. */

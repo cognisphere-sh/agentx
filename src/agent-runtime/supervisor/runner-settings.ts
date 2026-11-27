@@ -1,10 +1,10 @@
-// The limits of `agentx run` for one agent, from `agentx.runner` in the agent's own .pi/settings.json. They depend on the agent's tools,
-// so its developer sets them. `agentx run` does not load Pi, so it reads the file as JSON, without Pi's shared agent-x/.pi/settings.json.
+// The limits of an agent's process, from `agentx.runner` in the agent's own .pi/settings.json. They depend on the agent's tools,
+// so its developer sets them. The agent's process does not load Pi, so it reads the file as JSON, without Pi's shared agent-x/.pi/settings.json.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** How much `agentx run` does at once and how long it waits. */
+/** How much the agent's process does at once and how long it waits. */
 export interface RunnerSettings {
 	/** Pi threads that run at once. */
 	maxThreads: number;

@@ -23,7 +23,7 @@ Migration: a project made before these commands has no `deploy/` stubs, which it
 Where the build differs from the plan below:
 
 - **Keys asked for:** each agent's from the agent template, and the secrets the services that start declare, except those a service marks optional with `?` (D110), such as `COMPOSIO_BASE_URL?` and Composio's `COMPOSIO_WEBHOOK_SECRET?`. A skipped key is written empty, and not asked again. A service's `secrets` is what it may read, not what it needs.
-- **The tunnel's address** goes to the run as `AGENTX_PUBLIC_URL` (D109), so the agents' own `agentx webhook` uses it too, not only the coordinator.
+- **The tunnel's address** goes to the run as `AGENTX_PUBLIC_URL` (D109), so the agents' processes have it too, not only the coordinator.
 - **ngrok's address** comes from the log of the ngrok `agentx dev` starts, not its local API, which another ngrok may hold.
 - **Chrome:** agent-browser's docs say `install --with-deps` uses sudo itself for a user who is not root, so Chrome lands in that user's home.
 - **The units** put the folder of the Node that runs agentx first on their PATH, so the agents' commands use the same Node, with NodeSource or not.
@@ -96,7 +96,7 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 One check, in the coordinator runtime so that `serve` can use it, finds what is missing:
 
 - each agent's model login: Pi's `auth check` for its provider (`defaultProvider` in its `.pi/settings.json`, else Pi's in `agent-x/.pi/`);
-- each agent's keys that the agent template's `.env` names, such as `COMPOSIO_API_KEY`;
+- each agent's variables that the agent template's `.env` names;
 - each secret that a service `agentx.json` turns on declares in `secrets`, agentx's and the project's own: a name with `*` once per agent the service lists, such as `TELEGRAM_BOT_TOKEN_ROSIE`.
 
 A key counts as missing when neither its `.env` nor the environment sets it, and the check says what is off without it. A project's own agent keys, such as lps's `LPS_SUPABASE_REF`, are its `deploy/check.sh`'s.

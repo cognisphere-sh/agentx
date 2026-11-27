@@ -51,8 +51,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.deepEqual(settings.packages, [packages.find((source) => source.startsWith("npm:pi-web-access@")), "npm:@someone/pi-tools@1.0.0"]);
 	assert.equal(readFileSync(join(project.agent, ".env"), "utf8"), template("agent/env"));
 	const env = readFileSync(join(agentX, ".env"), "utf8");
-	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Composio's webhook/);
-	for (const name of ["COMPOSIO_WEBHOOK_SECRET", "TELEGRAM_BOT_TOKEN_MAIN", "COMPOSIO_COORDINATOR_API_KEY"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
+	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Composio: the Composio project's API key/);
+	for (const name of ["COMPOSIO_API_KEY", "COMPOSIO_WEBHOOK_SECRET", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_EXAMPLE"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
 	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agent-x/agents/*/.env\n`);
 
@@ -89,13 +89,15 @@ if (args[0] === "add") {
 `,
 	);
 	chmodSync(join(bin, "pnpm"), 0o755);
-	rmSync(join(project.agent, ".env"));
+	// An env file from before the template named the API's secret.
+	const envFile = join(root, "agent-x", ".env");
+	writeFileSync(envFile, readFileSync(envFile, "utf8").replace(/\n# The api service:[^]*$/, ""));
 
 	const result = run(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, "upgrade-project");
 	assert.equal(result.status, 0, result.stderr);
 	const { version } = JSON.parse(readFileSync(join(checkout, "package.json"), "utf8"));
 	// Each copy prints its own lines.
-	assert.deepEqual(result.stdout.trimEnd().split("\n").sort(), [`Upgrading agentx ${version} to 9.9.9.`, "agentx 9.9.9 is the latest.", "agent-x/agents/main/.env: added COMPOSIO_API_KEY"].sort());
+	assert.deepEqual(result.stdout.trimEnd().split("\n").sort(), [`Upgrading agentx ${version} to 9.9.9.`, "agentx 9.9.9 is the latest.", "agent-x/.env: added API_SECRET_EXAMPLE"].sort());
 	// The second copy looked the latest up again, and installed nothing.
 	assert.equal(readFileSync(log, "utf8"), "view @cognisphere-sh/agentx@latest version\nadd --save-exact @cognisphere-sh/agentx@9.9.9\nview @cognisphere-sh/agentx@latest version\n");
 	assert.equal(JSON.parse(readFileSync(join(root, "agent-x", "package.json"), "utf8")).dependencies["@cognisphere-sh/agentx"], "9.9.9");

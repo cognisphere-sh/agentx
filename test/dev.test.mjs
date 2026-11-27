@@ -26,7 +26,8 @@ test("the secrets a project lacks are those the services that start need and do 
 	const needed = await new Coordinator(agentX, { probe: Probe, other: Other, unlisted: Other }).secretsNeeded();
 	assert.deepEqual(
 		needed.map(({ service, variable }) => `${service}: ${variable}`),
-		["probe: PROBE_KEY", "probe: PROBE_TOKEN_MY_AGENT", "probe: PROBE_TOKEN_B", "other: OTHER_KEY"],
+		// The Composio service is a core one: its key first.
+		["composio: COMPOSIO_API_KEY", "probe: PROBE_KEY", "probe: PROBE_TOKEN_MY_AGENT", "probe: PROBE_TOKEN_B", "other: OTHER_KEY"],
 	);
 });
 
@@ -86,11 +87,13 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	assert.match(output, /Tunnel: https:\/\/dev-tunnel\.ngrok\.app -> http:\/\/127\.0\.0\.1:3100\./);
 	assert.match(output, /Made AGENTX_API_TOKEN/);
 	assert.match(readFileSync(join(root, "agent-x", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
-	assert.match(output, /COMPOSIO_API_KEY is not set in agent-x\/agents\/main\/\.env: Composio's scoped key/);
-	assert.match(output, /Agent "b" has no openai login, so it cannot think\. Log in with: cd agent-x\/agents\/b && agentx chat auth login openai/);
+	// The Composio key is the project's, asked for once, not each agent's.
+	assert.match(output, /COMPOSIO_API_KEY is not set in agent-x\/\.env: Composio: the Composio project's API key/);
+	assert.doesNotMatch(output, /agents\/(main|b)\/\.env/);
+	assert.match(output, /Agent "b" has no openai login, so it cannot think\. Log in with: agentx login openai/);
 	assert.doesNotMatch(output, /Agent "main" has no/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
-	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler\./);
+	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler, composio\./);
 	assert.equal((await fetch("http://127.0.0.1:3100/health")).status, 200);
 
 	// As a terminal's Ctrl-C does: the whole group.

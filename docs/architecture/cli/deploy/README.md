@@ -4,7 +4,7 @@ How a project runs outside a single agent's terminal: `agentx dev` on a laptop, 
 
 | File | Role |
 |---|---|
-| `ask-setup.ts` | Asks for what the project lacks to run: each agent's model login, the agents' keys and the services' secrets; makes the API token ([D108](#d108)) |
+| `ask-setup.ts` | Asks for what the project lacks to run: each agent's model login and the services' secrets; makes the API token ([D108](#d108)) |
 | `project-scripts.ts` | Runs the project's own `deploy/check.sh` and `deploy/setup.sh` |
 | `ports.ts` | The two ports: the agents' 3100 and the web app's 3000, on 127.0.0.1 |
 | `tunnel.ts` | The ngrok tunnel of `agentx dev` |
@@ -73,9 +73,8 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
 `agentx dev`, `agentx server setup`, `start` and `restart` check, before they start anything ([D108](#d108)):
 
-- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agent-x/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login` once the person says yes, with `--no-browser` over SSH. An agent that names no provider is said, and not checked.
+- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agent-x/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login` once the person says yes, with `--no-browser` over SSH, as `agentx login` does; without a terminal, the line names that command. An agent that names no provider is said, and not checked.
 - **The API token**, `AGENTX_API_TOKEN` in `agent-x/.env`: made, at random, when missing or empty.
-- **Each agent's keys**: the variables the agent template's `.env` names, such as `COMPOSIO_API_KEY`, in the agent's `.env`.
 - **The services' secrets**: those that the services `agentx.json` would start declare and do not mark optional ([D110](../../coordinator-runtime/README.md#d110)), in `agent-x/.env`; one that is one per agent (`PREFIX_*`) once for each agent the service lists under `agents` in its config, else for every agent.
 
 A key is missing when the environment does not set it and its file does not answer it. The question shows what the template says of the key, or which service needs it, and writes the answer into the file, on the line that names it in a comment, else at the end. An empty answer writes `NAME=`, which answers it, so it is not asked again; Ctrl-C at a question stops the command before anything starts. Without a terminal, each missing login and key is listed, and the command goes on.
@@ -125,5 +124,5 @@ A key is missing when the environment does not set it and its file does not answ
 
 - **Problem.** A project that lacks a model login or a key starts and fails later, in an agent's run or a service's start.
 - **Decision.** `agentx dev`, `agentx server setup`, `start` and `restart` ask for each missing login and key and write it, and make the API token. `agentx serve` logs each agent with no login. A skipped key is written empty, and not asked again.
-- **Why.** Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys come from what the templates name and what the services declare, so their text says what each is for, and a project's own keys are its `deploy/check.sh`'s.
+- **Why.** Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys are what the services declare, and the project template's text says what each is for, and a project's own keys are its `deploy/check.sh`'s.
 - **Rejected.** Every variable a template names in a comment: the template's `TELEGRAM_BOT_TOKEN_MAIN` is not the token of an agent with another name, and keys of services that are off would be asked for.

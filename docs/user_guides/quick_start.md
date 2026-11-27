@@ -11,18 +11,20 @@ agentx init-agent main
 pnpm dev                                # agentx dev: the agents, and the app on http://localhost:3000
 ```
 
-`pnpm dev` runs `agentx dev`. It asks for the keys the project lacks, such as the agent's Composio key (press Enter to skip one), and for a model login when the agent names a provider. With [ngrok](https://ngrok.com/download) installed and logged in, it opens a tunnel, so Telegram and webhooks reach the agents. Ctrl-C lets the agents finish their running work. On a server, see [run on a server](run_on_a_server.md).
+`pnpm dev` runs `agentx dev`. It asks for the keys the project lacks, such as the project's Composio key (press Enter to skip one), and for a model login when the agent names a provider. With [ngrok](https://ngrok.com/download) installed and logged in, it opens a tunnel, so Telegram and webhooks reach the agents. Ctrl-C lets the agents finish their running work. On a server, see [run on a server](run_on_a_server.md).
 
 In a second terminal:
 
 ```sh
-cd my-project/agent-x/agents/main
-agentx chat                             # talk to the agent
+cd my-project
+agentx event deliver --agent main "Say hello in storage/workspace/hello.md"    # give the agent an event
 ```
 
-The first time, type `/login` in the session and pick a provider. The login is saved in `agent-x/.pi/auth.json` (gitignored), and all agents of the project share it. The first session also installs the agent's [Pi packages](customize_an_agent.md#packages) from npm, which takes up to half a minute.
+Nobody watches an agent's session: it works on events, and answers on the channel an event came on, such as its [Telegram bot](run_on_a_server.md#telegram). See [send events](send_events.md).
 
-For Gmail, Calendar, Drive and other services, put a Composio key in the agent's `.env`, `agent-x/agents/main/.env` (gitignored): `COMPOSIO_API_KEY=...`. See [External services](customize_an_agent.md#external-services-composio).
+The model login `agentx dev` asks for is saved in `agent-x/.pi/auth.json` (gitignored), and all agents of the project share it. `agentx login <provider>`, in the project, logs in to another provider, or again. The first session also installs the agent's [Pi packages](customize_an_agent.md#packages) from npm, which takes up to half a minute.
+
+For Gmail, Calendar, Drive and other services, put the Composio project's key in `agent-x/.env` (gitignored), `COMPOSIO_API_KEY=...`, or give it when `agentx dev` asks: `agentx serve` adds it to the agent's calls, so the agent has these tools while it runs. See [External services](customize_an_agent.md#external-services-composio).
 
 What you get:
 
@@ -31,6 +33,6 @@ What you get:
 
 `web/` and `agent-x/` are separate packages, so you can deploy them apart. `pnpm install` in the root installs both; inside one, only that one. npm works too, but use one package manager per project.
 
-`agentx` works in the project root, in `agent-x/`, in `agent-x/agents/` and in an agent, and always runs the version the project pins. Before `pnpm install`, it stops and asks you to run it. Without a global `agentx`, create the project with `npx @cognisphere-sh/agentx init-project my-project`, then use `pnpm exec agentx <command>` in `agent-x/`, `agent-x/agents/` or an agent, and `pnpm agentx <command>` in the root. Never `npx agentx`: that is someone else's package.
+`agentx` works in the project root, in `agent-x/` and in `agent-x/agents/`, and always runs the version the project pins. Before `pnpm install`, it stops and asks you to run it. Without a global `agentx`, create the project with `npx @cognisphere-sh/agentx init-project my-project`, then use `pnpm exec agentx <command>` in `agent-x/`, `agent-x/agents/` or an agent, and `pnpm agentx <command>` in the root. Never `npx agentx`: that is someone else's package.
 
-Next: [chat with an agent](chat_with_an_agent.md), [run it and send it events](send_events.md), [customize an agent](customize_an_agent.md).
+Next: [run an agent and send it events](send_events.md), [customize an agent](customize_an_agent.md).

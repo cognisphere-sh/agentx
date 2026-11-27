@@ -1,4 +1,4 @@
-// How Pi is started for an agent. `agentx chat` and the Pi runner of `agentx run` both start the Pi CLI with what is here, so the agent is the same under both.
+// How Pi is started for an agent: the Pi CLI agentx pins, and what the Pi runner of the agent's process passes it for a thread's session.
 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +14,13 @@ export const threadFolder = (agentRoot: string, threadId: string) => join(agentR
 
 /**
  * Pi's arguments for a session of the agent in `agentRoot` on the thread `threadId`: agentx's part of the config, so the agent's .pi/settings.json holds only
- * what its author wrote. With `continueLatest` false, the caller picks the session itself among the thread's, as with `-r`.
+ * what its author wrote.
  */
-export function sessionFlags(agentRoot: string, threadId: string, continueLatest = true): string[] {
+export function sessionFlags(agentRoot: string, threadId: string): string[] {
 	// -nc: no AGENTS.md or CLAUDE.md from the agent or its parents.
 	// --approve: trust the agent's .pi/ for this run. Without a terminal Pi cannot ask and would skip .pi/ otherwise.
 	// A thread is a folder of Pi sessions, and its latest session goes on: Pi continues it, or starts one in an empty folder.
-	return ["-nc", "--approve", "-e", piPackage, "--session-dir", threadFolder(agentRoot, threadId), ...(continueLatest ? ["--continue"] : [])];
+	// RPC mode: Pi stays open until its input closes, and tells its host, the Pi runner, what it does.
+	return ["-nc", "--approve", "-e", piPackage, "--session-dir", threadFolder(agentRoot, threadId), "--continue", "--mode", "rpc"];
 }
 

@@ -1,4 +1,4 @@
-// End-to-end tests of the memory extension: real Pi sessions under `agentx run`, on two threads, and the fake model, which can call any tool.
+// End-to-end tests of the memory extension: real Pi sessions under the agent's process, on two threads, and the fake model, which can call any tool.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { startFakeModel } from "./fake-model.mjs";
-import { agentx, alive, asAgent, editSettings, episodeOf, holder, scratch, send, sessions, text, until } from "./project.mjs";
+import { agentx, alive, asAgent, editSettings, episodeOf, holder, person, scratch, send, sessions, text, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -28,7 +28,7 @@ function indexOf(t, project) {
 	return db;
 }
 
-/** A fresh project (see `scratch`) with `agentx run` started as `server`, and `run(thread, content)`, which queues an event and resolves to the id of its
+/** A fresh project (see `scratch`) with the agent's process started as `server`, and `run(thread, content)`, which queues an event and resolves to the id of its
  * episode, once that episode's end message is written. */
 function setup(t, settings = {}) {
 	const base = scratch(t, model.port);
@@ -165,13 +165,13 @@ test("agentx remove-thread deletes a thread's sessions and its episodes in the i
 	const other = await run("other", "[bash echo zebra-crossing]");
 	const kept = await run("main", "the giraffe task");
 	await ended(project, "other");
-	assert.match((await agentx(asAgent(project), ["remove-thread", "other", "--yes"])).stderr, /^agentx remove-thread is for people/);
-	assert.match((await agentx(project, ["remove-thread", "nowhere", "--yes"])).stderr, /^This agent has no thread "nowhere"\./);
+	assert.match((await person(asAgent(project), ["remove-thread", "other", "--yes"])).stderr, /^agentx is for people/);
+	assert.match((await person(project, ["remove-thread", "nowhere", "--yes"])).stderr, /^Agent "main" has no thread "nowhere"\./);
 	await send(project, "--thread-id", "busy", "[sleep 5]");
 	await until(() => alive(holder(project.agent, "busy")));
-	assert.match((await agentx(project, ["remove-thread", "busy", "--yes"])).stderr, /^Thread "busy" is running\./);
+	assert.match((await person(project, ["remove-thread", "busy", "--yes"])).stderr, /^Thread "busy" is running\./);
 
-	const removed = await agentx(project, ["remove-thread", "other", "--yes"]);
+	const removed = await person(project, ["remove-thread", "other", "--yes"]);
 	assert.equal(removed.status, 0, removed.stderr);
 	assert.ok(!existsSync(join(project.agent, "storage", "sessions", "other")));
 	// Only `other` left: `busy` may have indexed its own file meanwhile.

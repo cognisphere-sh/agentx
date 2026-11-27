@@ -1,4 +1,4 @@
-// EventRouter: one of the three loops of `agentx run`, and the only one that adds events to the queue. It takes the agent's inbox oldest first:
+// EventRouter: one of the three loops of the agent's process, and the only one that adds events to the queue. It takes the agent's inbox oldest first:
 // an event without a thread gets the thread its router picks, .pi/knowledge/router/event_router.ts when it exists, called in a child process of its
 // own for each event; else `main`. An event that names a thread keeps it. A router that fails counts as one that picked none, and the event gets
 // `agentX-RouterError: <why>`, so no event is stuck and the agent learns that its router broke; what the router printed is kept in a log.

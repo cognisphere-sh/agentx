@@ -1,4 +1,4 @@
-// AgentSupervisor: the parent inside `agentx run`. It runs the agent's three loops, the EventRouter, the PiRunner and the WorkflowRunner,
+// AgentSupervisor: the parent inside the agent's process. It runs the agent's three loops, the EventRouter, the PiRunner and the WorkflowRunner,
 // starts again a loop that crashes, writes the agent's heartbeat while all three work, and stops them.
 // One process, not three: the code that can fail, the router, workflows and Pi, already runs in child processes of the loops.
 

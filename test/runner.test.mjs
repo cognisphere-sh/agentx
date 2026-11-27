@@ -1,5 +1,5 @@
-// End-to-end tests of Pi threads: the built CLI and `agentx run` in a scratch project, real Pi processes, and a fake model. They cover what a type check cannot:
-// delivery and steering through the Pi extensions, retries, threads side by side, `agentx chat` and `agentx run` sharing a thread, and what becomes of events when a process dies.
+// End-to-end tests of Pi threads: the built CLI and the agent's process in a scratch project, real Pi processes, and a fake model. They cover what a type check cannot:
+// delivery and steering through the Pi extensions, retries, threads side by side, a thread's session going on from one start of the agent's process to the next, and what becomes of events when a process dies.
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -11,7 +11,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { startFakeModel } from "./fake-model.mjs";
-import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, editSettings, events, holder, inboxEvents, onlySession, onQueueFile, open, projectRoot, scratch, sessions, until } from "./project.mjs";
+import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-launch.js";
+import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, editSettings, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -105,97 +106,24 @@ test("with one worker, threads run one after another, the thread of the oldest e
 	assert.ok(event(first).updatedAt <= event(second).updatedAt);
 });
 
-test("agentx chat and agentx run continue the same thread in one session file", async (t) => {
+test("a thread's session goes on from one start of the agent's process to the next, in one session file", async (t) => {
 	const { project, queue, start, reach } = setup(t);
-	const cli = await agentx(project, ["chat", "-p", "from the cli"]);
-	assert.equal(cli.status, 0, cli.stderr);
-	assert.match(cli.stdout, /reply/);
-
-	const id = queue.enqueue({ threadId: "main", content: "from the queue" });
+	const first = queue.enqueue({ threadId: "main", content: "for the first run" });
 	const server = start();
-	await reach("done", id);
+	await reach("done", first);
 	// Asked to stop, the runner waits for its sessions, which close when their threads have no work and give the threads up.
 	assert.equal(await server.end(), 0);
 	assert.match(server.output(), /main: session closed/);
 
-	const again = await agentx(project, ["chat", "-p", "from the cli again"]);
-	assert.equal(again.status, 0, again.stderr);
+	const second = queue.enqueue({ threadId: "main", content: "for the second run" });
+	start();
+	await reach("done", second);
 	const session = onlySession(project);
 	assert.equal(session.thread, "main");
-	assert.deepEqual(session.contents, ["from the cli", "from the queue", "from the cli again"]);
+	assert.deepEqual(session.contents, ["for the first run", "for the second run"]);
 });
 
-test("a one-shot agentx chat answers its own prompt and leaves the thread's queued events on the queue", async (t) => {
-	const { project, queue, event, start, reach } = setup(t);
-	const id = queue.enqueue({ threadId: "main", content: "queued before" });
-	const calls = model.requests.length;
-	const cli = await agentx(project, ["chat", "-p", "[sleep 2] typed"]);
-	assert.equal(cli.status, 0, cli.stderr);
-	// Two model calls, both for the typed prompt alone: the tool call, then the answer, which is what gets printed.
-	assert.deepEqual(
-		model.requests.slice(calls),
-		[["[sleep 2] typed"], ["[sleep 2] typed"]],
-	);
-	assert.equal(cli.stdout.trim(), `reply ${calls + 2}`);
-	assert.equal(event(id).status, "queued");
-	assert.deepEqual(sessions(project)[0].users.map((user) => user.text), ["[sleep 2] typed"]);
-
-	start();
-	await reach("done", id);
-	assert.deepEqual(sessions(project)[0].contents, ["[sleep 2] typed", "queued before"]);
-});
-
-test("a session that agentx chat keeps open receives the thread's queued events while it is idle", async (t) => {
-	const { project, queue, reach } = setup(t);
-	// RPC mode stays open until its input ends, as the terminal UI does until the person leaves. No runner is involved.
-	const child = open(project, ["chat", "--mode", "rpc"], t);
-	const exited = new Promise((resolve) => child.on("exit", resolve));
-	await until(() => queue.heldElsewhere("main"));
-
-	const first = queue.enqueue({ threadId: "main", content: "while idle" });
-	await reach("done", first);
-	const second = queue.enqueue({ threadId: "main", content: "idle again" });
-	await reach("done", second);
-	assert.deepEqual(sessions(project)[0].contents, ["while idle", "idle again"]);
-
-	child.stdin.end();
-	assert.equal(await exited, 0);
-	assert.equal(queue.heldElsewhere("main"), false, "the session gave the thread up when it closed");
-});
-
-test("agentx chat refuses a thread that agentx run is running, and the session stays as it was", async (t) => {
-	const { project, queue, event, start, reach } = setup(t);
-	const id = queue.enqueue({ threadId: "main", content: "[sleep 3] slow" });
-	start();
-	await until(() => event(id).entryId);
-	const before = sessions(project)[0].users.length;
-
-	// The default thread and a named one are refused before Pi starts.
-	const refused = await agentx(project, ["chat", "-p", "let me in"]);
-	assert.equal(refused.status, 1);
-	assert.match(refused.stderr, /Thread "main" is running in another process/);
-	// With -c Pi picks the session itself, so the queue extension refuses the prompt.
-	const continued = await agentx(project, ["chat", "-c", "-p", "let me in"]);
-	assert.equal(continued.status, 1);
-	assert.match(continued.stderr, /Thread "main" is running in another process/);
-	// Another thread is free.
-	const other = await agentx(project, ["chat", "--thread-id", "other", "-p", "hello"]);
-	assert.equal(other.status, 0, other.stderr);
-	assert.equal((await agentx(project, ["chat", "--thread-id=other", "-p", "hello again"])).status, 0);
-	assert.equal((await agentx(project, ["chat", "--thread-id=main", "-p", "let me in"])).status, 1);
-	assert.equal(sessions(project).find((session) => session.thread === "other").users.length, 2);
-	// Pi's own -c, in another thread, continues that thread's latest session.
-	const resumed = await agentx(project, ["chat", "--thread-id", "other", "-c", "-p", "and once more"]);
-	assert.equal(resumed.status, 0, resumed.stderr);
-	assert.deepEqual(sessions(project).filter((session) => session.thread === "other").map((session) => session.users.length), [3]);
-
-	await reach("done", id);
-	const main = sessions(project).find((session) => session.thread === "main");
-	assert.equal(main.users.length, before);
-	assert.ok(!main.users.some((user) => user.text.includes("let me in")));
-});
-
-test("when a thread's Pi process dies, agentx run ends the attempt of its events at once and starts the thread again", async (t) => {
+test("when a thread's Pi process dies, the agent's process ends the attempt of its events at once and starts the thread again", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 2] killed" });
 	const server = start();
@@ -214,7 +142,7 @@ test("when a thread's Pi process dies, agentx run ends the attempt of its events
 	assert.match(session.users.at(-1).text, /agentX-IsRetry: true\nagentX-RetryAttempt: 1\n/);
 });
 
-test("a Pi process that is told to stop ends the attempt of its events itself, and agentx run counts no second one", async (t) => {
+test("a Pi process that is told to stop ends the attempt of its events itself, and the agent's process counts no second one", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 2] stopped" });
 	const server = start();
@@ -228,7 +156,7 @@ test("a Pi process that is told to stop ends the attempt of its events itself, a
 	assert.equal(event(id).attempts, 2);
 });
 
-test("an agentx run that is killed takes its sessions with it, and their events get another attempt from the next one", async (t) => {
+test("an agent's process that is killed takes its sessions with it, and their events get another attempt from the next one", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 2] interrupted" });
 	const first = start();
@@ -288,13 +216,14 @@ test("an extension's dialog is answered as cancelled, because nobody is there, a
 	assert.match(server.output(), /main: an extension asked "Run it\?" \(confirm\); nobody is there to answer, so it was cancelled/);
 });
 
-test("a worker session that does not get its thread ends itself", async (t) => {
+test("a session that does not get its thread ends itself", async (t) => {
 	const { project, queue } = setup(t);
 	queue.enqueue({ threadId: "main", content: "for whoever holds the thread" });
 	// Another process took the thread between the runner's look at the queue and the start of the session.
 	onQueueFile(project.agent, `INSERT INTO threads (thread_id, owner, heartbeat_at) VALUES ('main', 'another process', ${Date.now() + 3_600_000})`);
-	// With --session-id Pi picks the session, so the check is the queue extension's, as for the runner's own Pi processes.
-	const child = open(project, ["chat", "--session-id", "main", "--mode", "rpc", "--agentx-worker"], t);
+	// A Pi process as the runner starts one.
+	const child = spawn(process.execPath, [piCli, ...sessionFlags(project.agent, "main")], { cwd: project.agent, env: { ...project.env, PI_CODING_AGENT_DIR: join(projectRoot(project), "agent-x", ".pi") } });
+	t.after(() => child.kill("SIGKILL"));
 	let said = "";
 	child.stdout.on("data", (chunk) => (said += chunk));
 	// Its input stays open, so nothing but the session itself ends it.
@@ -330,50 +259,6 @@ test("an event that arrives while a thread's session is closing waits for it and
 	assert.deepEqual(server.output().match(/main: session (opened|closed)/g).slice(0, 3), ["main: session opened", "main: session closed", "main: session opened"]);
 });
 
-test("aborting a run cancels the event it was working on and leaves a waiting one for the next run", async (t) => {
-	const { project, queue, event, reach } = setup(t);
-	const child = open(project, ["chat", "--mode", "rpc"], t);
-	await until(() => queue.heldElsewhere("main"));
-
-	const working = queue.enqueue({ threadId: "main", content: "[sleep 8] long" });
-	await until(() => event(working).entryId);
-	const waiting = queue.enqueue({ threadId: "main", content: "arrived during the tool call" });
-	child.stdin.write(`${JSON.stringify({ type: "abort" })}\n`);
-	await reach("cancelled", working);
-	await reach("done", waiting);
-
-	assert.equal(event(waiting).attempts, 1);
-	// The model was asked about the waiting message: it was not swallowed by the aborted run.
-	assert.ok(model.requests.at(-1).at(-1).endsWith("arrived during the tool call"));
-	child.stdin.end();
-});
-
-test("in a session a person keeps open, without a usable model the queued events wait, not taken, and the session says why once", async (t) => {
-	const { project, queue, event, start, reach } = setup(t);
-	const models = join(project.agent, "..", "..", ".pi", "models.json");
-	const saved = readFileSync(models, "utf8");
-	rmSync(models);
-	const child = open(project, ["chat", "--mode", "rpc"], t);
-	let output = "";
-	for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
-	await until(() => queue.heldElsewhere("main"));
-	const id = queue.enqueue({ threadId: "main", content: "waits for a model" });
-	const notice = "Queued events wait until this session has a model to run them: No model selected.";
-	await until(() => output.includes(notice));
-	// A few more ticks: the event is still not taken, and the notice is not said again.
-	await sleep(2500);
-	assert.deepEqual([event(id).status, event(id).attempts], ["queued", 0]);
-	assert.equal(output.split(notice).length - 1, 1);
-
-	// The person leaves, and with a model the event runs.
-	const exited = new Promise((resolve) => child.on("exit", resolve));
-	child.stdin.end();
-	await exited;
-	writeFileSync(models, saved);
-	start();
-	await reach("done", id);
-});
-
 test("without a usable model an event fails at once, with the reason", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	rmSync(join(project.agent, "..", "..", ".pi", "models.json"));
@@ -396,7 +281,7 @@ test("a send that an extension of the agent gets refused during a run leaves the
 	assert.match(server.output(), /send_user_message/);
 });
 
-test("agentx run ends a worker that stops renewing its lease, and the thread's event gets another attempt", async (t) => {
+test("the agent's process ends a worker that stops renewing its lease, and the thread's event gets another attempt", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	// An extension that blocks Pi's main thread for good, once: while the file is there.
 	writeFileSync(join(project.agent, "hang"), "");
@@ -412,7 +297,7 @@ test("agentx run ends a worker that stops renewing its lease, and the thread's e
 	assert.match(server.output(), /main: Pi was stopped by SIGKILL/);
 });
 
-test("agentx run stops a worker that writes nothing for its stall time, and the event is tried again, three times at most", async (t) => {
+test("the agent's process stops a worker that writes nothing for its stall time, and the event is tried again, three times at most", async (t) => {
 	const { queue, event, start, reach } = setup(t);
 	// A tool that runs longer than the stall time without output.
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 30] stuck" });
@@ -436,7 +321,7 @@ test("a forced stop ends the running threads at once, and their events wait for 
 	assert.deepEqual([event(id).status, event(id).attempts], ["queued", 1]);
 });
 
-test("a session that loses its thread to another process lets go of it, and agentx run takes the thread back when that process is gone", async (t) => {
+test("a session that loses its thread to another process lets go of it, and the agent's process takes the thread back when that process is gone", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 5] taken away" });
 	const server = start();
@@ -456,12 +341,12 @@ test("a session that loses its thread to another process lets go of it, and agen
 	assert.deepEqual(sessions(project).map((session) => session.thread), ["main"]);
 });
 
-test("agentx event deliver takes the thread, its flags, a key, metadata as --meta name=value, and files, into the agent's inbox; agentx event send is the agent's, into its outbox", async (t) => {
+test("agentx event deliver takes the thread, its flags, a key, metadata as --meta name=value, and files, into the agent's inbox; the agent sends through the relay, which needs agentx serve, from the thread that calls", async (t) => {
 	const { project } = setup(t);
 	writeFileSync(join(project.agent, "storage", "workspace", "report.txt"), "the report");
-	const sent = await agentx(project, ["event", "deliver", "--thread-id", "support", "--meta", "from=ops", "--meta=ticket=42", "--do-not-steer", "--silent", "--file", "storage/workspace/report.txt", "two", "words"]);
+	const sent = await person(project, ["event", "deliver", "--thread-id", "support", "--meta", "from=ops", "--meta=ticket=42", "--do-not-steer", "--silent", "--file", join(project.agent, "storage", "workspace", "report.txt"), "two", "words"]);
 	assert.equal(sent.status, 0, sent.stderr);
-	const [, id] = /^Delivered event ([\w-]{12}) on thread "support" with source=cli, from=ops, ticket=42\.$/.exec(sent.stdout.trim()) ?? [];
+	const [, id] = /^Delivered event ([\w-]{12}) on thread "support" of agent "main" with source=cli, from=ops, ticket=42\.$/.exec(sent.stdout.trim()) ?? [];
 	const [mail] = inboxEvents(project.agent);
 	assert.equal(mail.id, id);
 	const { threadId, content, metadata, doNotSteer, isSilent } = mail.event;
@@ -469,53 +354,74 @@ test("agentx event deliver takes the thread, its flags, a key, metadata as --met
 	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "inbox", id, "report.txt"), "utf8"), "the report");
 
 	// A file that is missing, or a folder, is refused.
-	for (const file of ["storage/workspace/none.txt", "storage/workspace"]) assert.match((await agentx(project, ["event", "deliver", "--file", file, "x"])).stderr, new RegExp(`^${file.replaceAll(".", "\\.")} is not a file\\.`));
+	for (const file of [join(project.agent, "storage", "workspace", "none.txt"), join(project.agent, "storage", "workspace")]) assert.match((await person(project, ["event", "deliver", "--file", file, "x"])).stderr, new RegExp(`^${file.replaceAll(".", "\\.")} is not a file\\.`));
 	assert.equal(inboxEvents(project.agent).length, 1);
 
 	// After `--`, everything is content, however many words and whatever they look like. Without --thread-id the event waits for the router.
-	const routed = await agentx(project, ["event", "deliver", "--meta", "source=ops-script", "--", "--not-an-option", "and", "--more", "words"]);
-	assert.match(routed.stdout, /^Delivered event [\w-]{12} for the router with source=ops-script\.$/m);
+	const routed = await person(project, ["event", "deliver", "--meta", "source=ops-script", "--", "--not-an-option", "and", "--more", "words"]);
+	assert.match(routed.stdout, /^Delivered event [\w-]{12} for the router of agent "main" with source=ops-script\.$/m);
 	const second = inboxEvents(project.agent)[1].event;
 	assert.deepEqual([second.threadId, second.content, second.metadata], [undefined, "--not-an-option and --more words", { source: "ops-script" }]);
 
 	// The same key twice is one event, with one id.
-	const keyed = [await agentx(project, ["event", "deliver", "--key", "k1", "once"]), await agentx(project, ["event", "deliver", "--key", "k1", "once again"])];
+	const keyed = [await person(project, ["event", "deliver", "--key", "k1", "once"]), await person(project, ["event", "deliver", "--key", "k1", "once again"])];
 	assert.equal(new Set(keyed.map((result) => /Delivered event ([\w-]{12})/.exec(result.stdout)[1])).size, 1);
 
 	// A misspelt flag is an error, and so is metadata without a name, without a value, or with a name the harness keeps for itself,
 	// and a workflow the agent does not have.
-	const typo = await agentx(project, ["event", "deliver", "--do-not-ster", "hello"]);
+	const typo = await person(project, ["event", "deliver", "--do-not-ster", "hello"]);
 	assert.equal(typo.status, 1);
 	assert.match(typo.stderr, /Unknown option '--do-not-ster'/);
-	assert.match((await agentx(project, ["event", "deliver", "--meta", "from", "hello"])).stderr, /needs a name and a value/);
-	assert.equal((await agentx(project, ["event", "deliver", "--meta", "=ops", "hello"])).status, 1);
-	assert.equal((await agentx(project, ["event", "deliver", "--meta", "agentX-MessageId=9", "hello"])).status, 1);
-	assert.match((await agentx(project, ["event", "deliver", "--silent"])).stderr, /Nothing to send/);
-	assert.match((await agentx(project, ["event", "deliver", "--thread-id", "workflow.missing", "hello"])).stderr, /has no workflow "missing"/);
+	assert.match((await person(project, ["event", "deliver", "--meta", "from", "hello"])).stderr, /needs a name and a value/);
+	assert.equal((await person(project, ["event", "deliver", "--meta", "=ops", "hello"])).status, 1);
+	assert.equal((await person(project, ["event", "deliver", "--meta", "agentX-MessageId=9", "hello"])).status, 1);
+	assert.match((await person(project, ["event", "deliver", "--silent"])).stderr, /Nothing to send/);
+	assert.match((await person(project, ["event", "deliver", "--thread-id", "workflow.missing", "hello"])).stderr, /has no workflow "missing"/);
 	assert.equal(inboxEvents(project.agent).length, 3);
 
 	// A person delivers straight into the receiving agent's inbox, so one for an agent the project does not have is refused at once. A person does not send.
-	assert.match((await agentx(project, ["event", "deliver", "--agent", "nobody", "hello"])).stderr, /This project has no agent "nobody"/);
-	assert.match((await agentx(project, ["event", "send", "hello"])).stderr, /agentx event send is the agent's own, run in its processes/);
+	assert.match((await person(project, ["event", "deliver", "--agent", "nobody", "hello"])).stderr, /This project has no agent "nobody"/);
 	// Nor does the agent deliver, which would pass its canSendTo.
-	assert.match((await agentx(asAgent(project), ["event", "deliver", "hello"])).stderr, /agentx event deliver is for people/);
-	// The agent sends, from its own processes, as the model's bash runs it: into its outbox, from the thread that sends, Pi's session or main.
-	const other = await agentx(asAgent(project), ["event", "send", "--agent", "nobody", "hello"]);
-	assert.match(other.stdout, /^Sent event [\w-]{12} for the router of agent "nobody" with source=cli\. agentx serve delivers it; a refusal comes back on thread "main"\.$/m);
-	const [out] = inboxEvents(project.agent, "outbox");
-	// The agent does not name itself: the coordinator takes the sender from the outbox it found the event in.
-	assert.deepEqual([out.to, out.from], ["nobody", { thread: "main" }]);
-	assert.equal(inboxEvents(project.agent).length, 3);
-	// Inside an agent, it sends only as that agent: not from the directory of another one it went into.
-	const elsewhere = await agentx({ ...project, env: { ...project.env, AGENTX_AGENT: "other" } }, ["event", "send", "hello"]);
-	assert.match(elsewhere.stderr, /This runs inside agent "other", so it sends only from that agent's directory/);
-	assert.equal(inboxEvents(project.agent).length, 3);
-	// To itself too: into its outbox, with the thread that sends, for the coordinator to deliver.
-	const toItself = await agentx({ ...project, env: { ...asAgent(project).env, PI_SESSION_FILE: join(project.agent, "storage", "sessions", "support", "session.jsonl") } }, ["event", "send", "--thread-id", "main", "to myself"]);
-	assert.equal(toItself.status, 0, toItself.stderr);
-	const mine = inboxEvents(project.agent, "outbox").at(-1);
-	assert.deepEqual([mine.to, mine.from, mine.event.content], ["main", { thread: "support" }, "to myself"]);
-	assert.equal(inboxEvents(project.agent).length, 3);
+	assert.match((await person(asAgent(project), ["event", "deliver", "hello"])).stderr, /^agentx is for people/);
+	// The agent sends through agentx serve's relay: without it, the send fails at once.
+	const sending = { event: { threadId: "main", content: "to myself" } };
+	assert.match((await serviceCall(project, "relay", "send", sending)).stderr, /^agentx serve is not running for this project/);
+	// With the relay: to itself too, from the thread that sends.
+	await relayFor(t, project.agent);
+	const toItself = await serviceCall(project, "relay", "send", sending, "support");
+	assert.match(JSON.parse(toItself.stdout).id, /^[\w-]{12}$/);
+	const mine = inboxEvents(project.agent).at(-1);
+	assert.deepEqual([mine.facts, mine.event.content], [{ "agentX-FromAgent": "main", "agentX-FromThread": "support" }, "to myself"]);
+	assert.equal(inboxEvents(project.agent).length, 4);
+});
+
+test("the model calls a service with its service tool, from its thread, and its prompt lists the routes it may call, or says why it cannot", async (t) => {
+	const { project, event } = setup(t);
+	// Without agentx serve: the prompt says so, and a call fails with the same reason.
+	const send = `[tool service ${JSON.stringify({ service: "relay", route: "send", body: { event: { content: "from the tool", threadId: "pass" } } })}]`;
+	assert.equal((await work(project, send)).status, "done");
+	assert.match(model.systemPrompts.at(-1), /<agentx-services>\n# Services\n[^]*The services cannot be listed now: agentx serve is not running for this project/);
+	const results = () => onlySession(project).entries.filter((entry) => entry.type === "message" && entry.message.role === "toolResult");
+	assert.equal(results().at(-1).message.isError, true);
+	assert.match(results().at(-1).message.content[0].text, /agentx serve is not running for this project/);
+
+	await relayFor(t, project.agent);
+	assert.equal((await work(project, send)).status, "done");
+	assert.match(model.systemPrompts.at(-1), /<agentx-services>\n# Services\n[^]*## relay\n\n- `send`: /);
+	const { id } = JSON.parse(results().at(-1).message.content[0].text);
+	// The event came from the thread the tool was called in.
+	// It waits in the inbox, or the router has taken it by now.
+	const waiting = inboxEvents(project.agent).find((found) => found.id === id);
+	assert.equal(waiting ? waiting.facts["agentX-FromThread"] : event(id).metadata["agentX-FromThread"], "main");
+
+	// A script the model runs calls a service as the agent does, with the package's callService.
+	const script = join(project.agent, "storage", "workspace", "send.mjs");
+	writeFileSync(script, `import { callService } from "@cognisphere-sh/agentx";\nconsole.log(JSON.stringify(await callService(process.cwd(), "relay", "send", { event: { content: "from a script", threadId: "pass" } }, { thread: "support" })));\n`);
+	assert.equal((await work(project, `[bash node ${script}]`)).status, "done");
+	const scripted = JSON.parse(results().at(-1).message.content[0].text.trim()).id;
+	// It names the thread it calls from, which hears back.
+	const sent = inboxEvents(project.agent).find((found) => found.id === scripted);
+	assert.equal(sent ? sent.facts["agentX-FromThread"] : event(scripted).metadata["agentX-FromThread"], "support");
 });
 
 test("the built CLI file runs as a command by itself, which is how an installed or linked agentx is started", () => {
@@ -539,15 +445,18 @@ test("the npm package ships every file that the Pi package loads as source, and 
 	}
 });
 
-test("chat, run and event refuse a directory that is not an agent", async (t) => {
+test("event deliver and remove-thread refuse a directory that is not a project's, and need the agent's name", async (t) => {
 	const { project } = setup(t);
-	for (const elsewhere of [dirname(project.agent), join(project.agent, "storage"), join(project.agent, "..", "..", "..")]) {
-		for (const command of [["event", "deliver", "hello"], ["chat", "-p", "hello"], ["run"]]) {
+	for (const command of [["event", "deliver", "--agent", "main", "hello"], ["remove-thread", "main", "--agent", "main"]]) {
+		for (const elsewhere of [project.agent, join(project.agent, "storage"), join(project.agent, "..", "..", "..", "..")]) {
 			const result = await agentx({ agent: elsewhere, env: project.env }, command);
 			assert.equal(result.status, 1, `${command[0]} in ${elsewhere}`);
-			assert.match(result.stderr, /is not an agent directory/);
+			assert.match(result.stderr, /is not a project's root, its agent-x\/ or its agent-x\/agents\/ directory/);
 		}
 	}
+	const agentX = { agent: join(project.agent, "..", ".."), env: project.env };
+	assert.match((await agentx(agentX, ["event", "deliver", "hello"])).stderr, /^Name the agent with --agent <name>\./);
+	assert.match((await agentx(agentX, ["remove-thread", "main"])).stderr, /^usage: agentx remove-thread <thread-id> --agent <name>/);
 });
 
 test("every command but init-project runs the agentx the project installed, and stops when it has none", async () => {
@@ -556,7 +465,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	const installed = join(agentX, "node_modules", "@cognisphere-sh", "agentx");
 	// Unlinked first: writing through the link would change this checkout.
 	unlinkSync(installed);
-	for (const [dir, command] of [[project.agent, ["event", "send", "hello"]], [dirname(agentX), ["init-agent", "other"]]]) {
+	for (const [dir, command] of [[project.agent, ["event", "deliver", "hello"]], [dirname(agentX), ["init-agent", "other"]]]) {
 		const result = await agentx({ agent: dir, env: project.env }, command);
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /not installed.*pnpm install/);
@@ -566,14 +475,14 @@ test("every command but init-project runs the agentx the project installed, and 
 	mkdirSync(join(installed, "dist", "cli"), { recursive: true });
 	writeFileSync(join(installed, "dist", "cli", "agentx.js"), "console.log(JSON.stringify([process.cwd(), ...process.argv.slice(2)])); process.exitCode = 3;");
 	for (const dir of [dirname(agentX), agentX, project.agent]) {
-		const result = await agentx({ agent: dir, env: project.env }, ["event", "send", "--thread-id", "t", "hello"]);
+		const result = await agentx({ agent: dir, env: project.env }, ["event", "deliver", "--thread-id", "t", "hello"]);
 		assert.equal(result.status, 3);
 		// A process sees its working directory resolved, and on macOS the temp directory is a symlink.
-		assert.deepEqual(JSON.parse(result.stdout), [realpathSync(dir), "event", "send", "--thread-id", "t", "hello"]);
+		assert.deepEqual(JSON.parse(result.stdout), [realpathSync(dir), "event", "deliver", "--thread-id", "t", "hello"]);
 	}
 	// A SIGTERM sent to the started agentx alone, as by a process manager, reaches the installed copy, and agentx ends with it.
 	writeFileSync(join(installed, "dist", "cli", "agentx.js"), 'process.on("SIGTERM", () => { console.log("stopped"); process.exit(4); }); console.log("ready"); setInterval(() => {}, 1000);');
-	const outer = spawn(process.execPath, [cli, "run"], { cwd: project.agent, env: project.env, stdio: ["ignore", "pipe", "inherit"] });
+	const outer = spawn(process.execPath, [cli, "serve"], { cwd: project.agent, env: project.env, stdio: ["ignore", "pipe", "inherit"] });
 	let said = "";
 	outer.stdout.on("data", (chunk) => (said += chunk));
 	await until(() => said.includes("ready"));
@@ -650,27 +559,26 @@ test("an agent's state is in agent-x/storage/<agent>, which its storage/ links t
 	// Only the link gone: it is made again, and the folder's files stay.
 	writeFileSync(join(central, "workspace", "kept"), "kept");
 	unlinkSync(link);
-	assert.equal((await agentx(project, ["event", "deliver", "--silent", "hello"])).status, 0);
+	assert.equal((await person(project, ["event", "deliver", "--silent", "hello"])).status, 0);
 	assert.ok(lstatSync(link).isSymbolicLink());
 	assert.equal(readFileSync(join(link, "workspace", "kept"), "utf8"), "kept");
 
-	// Neither is checked in, so a fresh clone has neither: agentx chat makes both, and the session lands in the central folder.
+	// Neither is checked in, so a fresh clone has neither: a delivery makes both, and the session lands in the central folder.
 	unlinkSync(link);
 	rmSync(central, { recursive: true });
-	assert.equal((await agentx(project, ["chat", "-p", "hi"])).status, 0);
+	assert.equal((await person(project, ["event", "deliver", "--silent", "hello"])).status, 0);
+	assert.equal((await work(project, "hi")).status, "done");
 	assert.ok(lstatSync(link).isSymbolicLink());
 	assert.equal(readdirSync(join(central, "sessions", "main")).length, 1);
 
 	// A storage/ that is a folder of its own, as a sandbox's mount will be, is used as it is. agentx serve does not run the agent: it reads the central folder.
 	unlinkSync(link);
 	mkdirSync(link);
-	assert.equal((await agentx(project, ["chat", "-p", "hi"])).status, 0);
+	assert.equal((await work(project, "hi")).status, "done");
 	assert.equal(readdirSync(join(link, "sessions", "main")).length, 1);
 	assert.equal(new Coordinator(join(root, "agent-x")).agents.length, 0);
-	// Nor does a person's delivery reach it: it fails at once. The agent's own send goes into the outbox of its own folder.
-	assert.match((await agentx(project, ["event", "deliver", "hello"])).stderr, /storage is not a link to \S+agent-x\/storage\/main, so the host cannot reach the agent's state/);
-	assert.equal((await agentx(asAgent(project), ["event", "send", "hello"])).status, 0);
-	assert.equal(readdirSync(join(link, "workspace", "outbox", ".pending")).length, 1);
+	// Nor does a person's delivery reach it: it fails at once.
+	assert.match((await person(project, ["event", "deliver", "hello"])).stderr, /storage is not a link to \S+agent-x\/storage\/main, so the host cannot reach the agent's state/);
 });
 
 test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for each kind, and Pi loads the prompt text, skills and extensions there", async (t) => {
@@ -684,7 +592,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	// Its settings load its knowledge's skills, extensions and prompt text, name no time zone, give it a Composio user id beside the template's toolkits, and
 	// list the runner's and memory's settings at their defaults.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));
-	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot", "telegram"] };
+	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
 	assert.deepEqual(
 		[settings.extensions, settings.skills, settings.agentx],
 		[
@@ -707,8 +615,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	writeFileSync(join(knowledge, "system_prompt", "10-rules.md"), "RULES: answer briefly.");
 	writeFileSync(join(knowledge, "system_prompt", "9-learned.md"), "LEARNED: the build runs with pnpm.");
 
-	const run = await agentx(project, ["chat", "-p", "hi"]);
-	assert.equal(run.status, 0, run.stderr);
+	assert.equal((await work(project, "hi")).status, "done");
 	assert.ok(existsSync(join(project.agent, "storage", "marker")), "the extension was loaded");
 	// The harness's preamble and Pi's list of skills, then a section per file, by index, each named for its file without the index: the harness's, then the knowledge's.
 	const prompt = model.systemPrompts.at(-1);
@@ -737,12 +644,11 @@ test("when a prompt file changes, the session records only its section again, on
 	// The index is not part of the name: two files that differ only in it share a section, in their order.
 	writeFileSync(join(notes, "2-goals.md"), "Ship it.");
 	writeFileSync(join(notes, "1-goals.md"), "Build it.");
-	assert.equal((await agentx(project, ["chat", "-p", "first"])).status, 0);
+	assert.equal((await work(project, "first")).status, "done");
 	writeFileSync(join(notes, "Owner Prefs.md"), "Answer in English.");
 	rmSync(join(notes, "old.md"));
 	renameSync(join(notes, "2-goals.md"), join(notes, "5-goals.md"));
-	const run = await agentx(project, ["chat", "-p", "second"]);
-	assert.equal(run.status, 0, run.stderr);
+	assert.equal((await work(project, "second")).status, "done");
 
 	const prompts = sessions(project)[0].entries.filter((entry) => entry.type === "message" && entry.message.role === "system").map((entry) => entry.message.sections);
 	assert.equal(prompts.length, 2);
@@ -760,8 +666,7 @@ test("a prompt file or folder that cannot be read leaves the rest of the prompt 
 	writeFileSync(join(notes, "kept.md"), "KEPT: a note that reads.");
 	writeFileSync(join(project.agent, ".pi", "knowledge", "more"), "");
 	editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, systemPrompt: ["knowledge/system_prompt", "knowledge/more"] } }));
-	const run = await agentx(project, ["chat", "-p", "hi"]);
-	assert.equal(run.status, 0, run.stderr);
+	assert.equal((await work(project, "hi")).status, "done");
 
 	const prompt = model.systemPrompts.at(-1);
 	assert.ok(prompt.startsWith("# Harness"), prompt);
@@ -771,17 +676,17 @@ test("a prompt file or folder that cannot be read leaves the rest of the prompt 
 	assert.match(prompt, /<agentx-knowledge-unreadable>\n\S+more cannot be read, so its text is missing: ENOTDIR/);
 });
 
-test("each thread keeps its sessions in a folder of its own, and opening the thread again goes on with its session", async (t) => {
+test("each thread keeps its sessions in a folder of its own, and its next event goes on with its session", async (t) => {
 	const { project } = setup(t);
 	const sessionsDir = join(project.agent, "storage", "sessions");
-	assert.equal((await agentx(project, ["chat", "-p", "on main"])).status, 0);
-	assert.equal((await agentx(project, ["chat", "--thread-id", "support", "-p", "on support"])).status, 0);
+	assert.equal((await work(project, "on main")).status, "done");
+	assert.equal((await work(project, "on support", "support")).status, "done");
 	assert.deepEqual(readdirSync(sessionsDir).sort(), ["main", "support"]);
 	// One session file in the thread's folder, named by Pi.
 	const [file] = readdirSync(join(sessionsDir, "support"));
 	assert.match(file, /\.jsonl$/);
 
-	assert.equal((await agentx(project, ["chat", "--thread-id", "support", "-p", "again"])).status, 0);
+	assert.equal((await work(project, "again", "support")).status, "done");
 	assert.deepEqual(readdirSync(join(sessionsDir, "support")), [file]);
 	assert.deepEqual(sessions(project).find((session) => session.thread === "support").contents, ["on support", "again"]);
 });
@@ -789,8 +694,7 @@ test("each thread keeps its sessions in a folder of its own, and opening the thr
 test("an agent whose knowledge has no prompt folder starts all the same", async (t) => {
 	const { project } = setup(t);
 	rmSync(join(project.agent, ".pi", "knowledge", "system_prompt"), { recursive: true });
-	const run = await agentx(project, ["chat", "-p", "hi"]);
-	assert.equal(run.status, 0, run.stderr);
+	assert.equal((await work(project, "hi")).status, "done");
 	assert.ok(!model.systemPrompts.at(-1).includes("<agentx-knowledge-"));
 });
 
@@ -838,10 +742,6 @@ test("a model that an extension of the agent provides serves queued events like 
 			});
 		}`,
 	);
-	const typed = await agentx(project, ["chat", "--thread-id", "typed", "-p", "hi"]);
-	assert.equal(typed.status, 0, typed.stderr);
-	assert.match(typed.stdout, /reply/);
-
 	const id = queue.enqueue({ threadId: "main", content: "queued" });
 	start();
 	await reach("done", id);

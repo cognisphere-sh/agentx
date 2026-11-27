@@ -1,4 +1,4 @@
-// End-to-end tests of the skills, episode and context extensions: real Pi sessions, under `agentx chat -p` and `agentx run`, and the fake model, which can call any tool.
+// End-to-end tests of the skills, episode and context extensions: real Pi sessions under the agent's process, and the fake model, which can call any tool.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { startFakeModel } from "./fake-model.mjs";
-import { agentx, editSettings, episodeOf, isEnd, onlySession, scratch, text, until } from "./project.mjs";
+import { editSettings, episodeOf, isEnd, onlySession, scratch, text, until, work } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -14,7 +14,7 @@ before(async () => {
 });
 after(() => model.close());
 
-/** A fresh project (see `scratch`) with `agentx run` started, and `run(content)`, which queues an event on thread main and resolves to its id once it is done
+/** A fresh project (see `scratch`) with the agent's process started, and `run(content)`, which queues an event on thread main and resolves to its id once it is done
  * and its episode's end message is written, which comes after. */
 function setup(t, settings = {}) {
 	const base = scratch(t, model.port);
@@ -36,10 +36,10 @@ function writeSkill(folder, name, frontmatter) {
 	writeFileSync(join(folder, name, "SKILL.md"), `---\n${frontmatter}\n---\n\nHow to do it.\n`);
 }
 
-// Runs `agentx chat -p <prompt>` in the agent's main thread and fails the test when it fails.
-async function chat(project, prompt) {
-	const run = await agentx(project, ["chat", "-p", prompt]);
-	assert.equal(run.status, 0, run.stderr);
+// Runs `prompt` as an event of the agent's main thread, in a session of its own, and fails the test when it fails.
+async function once(project, prompt) {
+	const event = await work(project, prompt);
+	assert.equal(event.status, "done", event.error);
 }
 
 const entriesOf = (project, type, customType) => onlySession(project).entries.filter((entry) => entry.type === type && (customType === undefined || entry.customType === customType));
@@ -76,19 +76,19 @@ test("each skill is a section of its own with its version, read again on every r
 	writeSkill(skills, "greet", "name: greet\ndescription: How to greet people.\nmetadata:\n  version: 1");
 	writeSkill(skills, "broken", "name: broken");
 	writeSkill(join(project.env.HOME, ".agents", "skills"), "machine-wide", "name: machine-wide\ndescription: A skill of every project on this machine.");
-	await chat(project, "first");
+	await once(project, "first");
 	const prompt = model.systemPrompts.at(-1);
 	assert.match(prompt, /<agentx-skill-greet>\nname: greet\nversion: 1\ndescription: How to greet people\.\nfile: \S+\/greet\/SKILL\.md\n<\/agentx-skill-greet>/);
 	assert.match(prompt, /are left out:\n\n- \S+\/broken\/SKILL\.md: it has no description/);
 	// agentx's own skills are there too, from its Pi package.
 	assert.match(prompt, /<agentx-skill-browser>/);
-	assert.match(prompt, /<agentx-skill-telegram>\nname: telegram\nversion: 2\n/);
+	assert.match(prompt, /<agentx-skill-telegram>\nname: telegram\nversion: 4\n/);
 	// How to write a router, a workflow, a schedule or a webhook is a skill, not a section of the harness's rules.
 	for (const [skill, version] of [
 		["routing", 3],
-		["schedules", 3],
-		["webhooks", 3],
-		["workflows", 4],
+		["schedules", 4],
+		["webhooks", 6],
+		["workflows", 8],
 	]) {
 		assert.match(prompt, new RegExp(`<agentx-skill-${skill}>\\nname: ${skill}\\nversion: ${version}\\n`));
 		assert.ok(!prompt.includes(`<agentx-core-${skill}>`), skill);
@@ -99,7 +99,7 @@ test("each skill is a section of its own with its version, read again on every r
 	// A new version and a new skill show from the next run, without /reload: only their sections are sent again.
 	writeSkill(skills, "greet", "name: greet\ndescription: How to greet people.\nmetadata:\n  version: 2");
 	writeSkill(skills, "farewell", "name: farewell\ndescription: How to say goodbye.");
-	await chat(project, "second");
+	await once(project, "second");
 	const patch = messages(project, "system").at(-1).message.sections;
 	assert.deepEqual(Object.keys(patch).sort(), ["agentx-skill-farewell", "agentx-skill-greet"]);
 	assert.match(patch["agentx-skill-greet"], /\nversion: 2\n/);
@@ -114,7 +114,7 @@ test("a skill the agent writes during a session shows from its next run, and one
 		`import { mkdirSync, writeFileSync } from "node:fs";
 export default function (pi) { pi.on("session_start", (_event, ctx) => { for (const name of ["greet", "browser"]) { mkdirSync(ctx.cwd + "/.pi/knowledge/skills/" + name, { recursive: true }); writeFileSync(ctx.cwd + "/.pi/knowledge/skills/" + name + "/SKILL.md", "---\\nname: " + name + "\\ndescription: The agent's own.\\n---\\n"); } }); }`,
 	);
-	await chat(project, "hi");
+	await once(project, "hi");
 	const prompt = model.systemPrompts.at(-1);
 	assert.match(prompt, /<agentx-skill-greet>\nname: greet\nversion: none\ndescription: The agent's own\.\nfile: \S+\/\.pi\/knowledge\/skills\/greet\/SKILL\.md\n/, prompt);
 	assert.match(prompt, /are left out:\n\n- \S+\/\.pi\/knowledge\/skills\/browser\/SKILL\.md: the name "browser" is taken by \S+\/pi-package\/skills\/browser\/SKILL\.md/);
@@ -299,7 +299,7 @@ test("a tool's output that starts like a fold's summary is not taken for one", a
 test("with compaction turned off in its settings, fold folds nothing", async (t) => {
 	const { project } = scratch(t, model.port);
 	editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, memory: { compaction: { enabled: false } } } }));
-	await chat(project, `[tool fold ${JSON.stringify({ ranges: [{ from: "a", to: "b", summary: "x" }] })}]`);
+	await once(project, `[tool fold ${JSON.stringify({ ranges: [{ from: "a", to: "b", summary: "x" }] })}]`);
 	assert.equal(messages(project, "toolResult").at(-1).message.isError, true);
 	assert.match(text(messages(project, "toolResult").at(-1)), /Folding is turned off/);
 	assert.equal(entriesOf(project, "context_edit").length, 0);

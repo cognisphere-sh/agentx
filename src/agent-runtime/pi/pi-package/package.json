@@ -13,7 +13,8 @@
 			"extensions/system-prompt/index.ts",
 			"extensions/episodes/index.ts",
 			"extensions/context/index.ts",
-			"extensions/memory/index.ts"
+			"extensions/memory/index.ts",
+			"extensions/services/index.ts"
 		],
 		"skills": ["skills"]
 	}

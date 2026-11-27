@@ -117,7 +117,7 @@ export default function (pi: ExtensionAPI) {
 
 	// Once an episode is over, after its end message, which the episode extension adds first: a fold nudge when one is due, with one more turn to fold. When
 	// that turn is over, or the next episode when the turn was cut off, the fold nudge and what came after it leave the context, up to the next episode or a
-	// message a person typed into the turn. It says how to fold, so that leaves too.
+	// message that entered the turn. It says how to fold, so that leaves too.
 	pi.on("agent_before_settle", (event, ctx) => {
 		const session = ctx.sessionManager;
 		const branch = session.getBranch();

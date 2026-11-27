@@ -24,6 +24,7 @@
 		"agentx": "dist/cli/agentx.js",
 		"agentx-browser": "dist/agent-runtime/browser/browser-command.js"
 	},
+	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
 	"files": [
 		"src/agent-runtime/pi/pi-package",
@@ -31,6 +32,8 @@
 		"src/agent-runtime/sqlite.ts",
 		"src/agent-runtime/time-zone.ts",
 		"src/agent-runtime/project-config.ts",
+		"src/agent-runtime/coordinator-call.ts",
+		"src/agent-runtime/storage.ts",
 		"dist",
 		"templates"
 	],

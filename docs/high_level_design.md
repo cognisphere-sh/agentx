@@ -25,19 +25,20 @@ my-project/
           router/event_router.ts  picks the thread of an event that has none
           workflows/            workflows.json and its scripts, which handle events without the model
           schedules/schedules.json  cron patterns that send the agent events
-          webhooks/webhooks.json    its webhooks with their tokens, kept with agentx webhook
-      .env                      its keys, such as COMPOSIO_API_KEY, which only its processes read (developer, gitignored)
+          webhooks/webhooks.json    its webhooks with their tokens, kept through the webhooks service
+      .env                      variables of its own processes, no secret (developer, gitignored)
       storage                   link to agent-x/storage/<agent>/
     storage/<agent>/            the agent's runtime state (gitignored)
+    storage/.secrets.json       the secrets people submitted: the project's own, and each agent's with its use (the coordinator)
       workspace/inbox/          events delivered to it (the coordinator and agentx event deliver write it)
-      workspace/outbox/         events it sends (the agent writes it, the coordinator takes it)
-      workspace/                its working files (the agent); router and workflow logs (agentx run); webhook logs (the coordinator)
+      workspace/                its working files (the agent); router and workflow logs (the agent's process); webhook logs (the coordinator)
       workspace/browser/        its browser profiles (the agent)
       event_queue.db            its queue (its router adds, Pi sessions and workflows settle)
       sessions/<thread>/        one folder of Pi sessions per thread (Pi)
       memory/index.db           the index of its episodes (its Pi sessions)
-      heartbeat                 written by agentx run while it works; read by the coordinator
+      heartbeat                 written by the agent's process while it works; read by the coordinator
       schedule-state.json       what each schedule has fired (the coordinator)
+      coordinator.json          the coordinator's address and the agent's token for it (the coordinator, at each start)
 ```
 
 The agentx repository itself is laid out in [README.md](../README.md#repository-layout).
@@ -46,95 +47,105 @@ The agentx repository itself is laid out in [README.md](../README.md#repository-
 
 ```mermaid
 flowchart TD
-  CLI["cli/"] --> SUP["supervisor/"] & SEND["events/send-event"] & DELIV["coordinator-runtime/deliver-event"] & COORD["coordinator-runtime/coordinator"] & LAUNCH["pi/pi-launch"] & MEMDB["pi-package memory/index-db"]
-  CLI --> HOOKS["services/webhooks/hooks"]
+  CLI["cli/"] --> DELIV["coordinator-runtime/deliver-event"] & COORD["coordinator-runtime/coordinator"] & LAUNCH["pi/pi-launch"] & MEMDB["pi-package memory/index-db"]
   CLI --> DEP["cli/deploy"] --> COORD & BR
   CLI & DEP --> ML["pi/model-login"]
-  COORD --> MGR["agent-manager"] & SVC["service"] & DELY["services/relay"] & SCHED["services/scheduler"] & CMP["services/composio"] & TG["services/telegram"] & WH["services/webhooks"]
-  DELY & SCHED & CMP & TG & WH --> SVC
-  DELY & SCHED & CMP & TG & WH --> DELIV
-  WH --> HOOKS
+  COORD --> MGR["agent-manager"] & SVC["service"] & DELY["services/relay"] & SCHED["services/scheduler"] & CMP["services/composio"] & TG["services/telegram"] & WH["services/webhooks"] & API["services/api"] & SEC["services/secrets"]
+  DELY & SCHED & CMP & TG & WH & API & SEC --> SVC
+  DELY & SCHED & CMP & TG & WH & SEC --> DELIV
+  SEC & API & WH --> STORE["secret-store"] --> AUTH["auth"]
+  API & WH --> AUTH
+  DELY & TG --> AF["agent-file"]
+  COORD --> CALL
+  WH --> HOOKS["services/webhooks/hooks"]
   BR["browser/"] --> ST & PC
-  MGR -. "spawns agent-process" .-> SUP
+  MGR -. "spawns agent-process" .-> SUP["supervisor/"]
   SUP --> ER["events/event-router"] & PR["pi/pi-runner"] & WR["workflows/workflow-runner"]
   ER & WR --> FN["functions/"]
-  FN --> SEND & PKG
-  WR --> SEND
+  FN --> CALL["coordinator-call"] & PKG
+  WR --> CALL
+  CALL -. "calls the services' agent routes" .-> COORD
   PR --> LAUNCH
   PR -. "spawns Pi, which loads" .-> PKG["pi/pi-package"]
-  ER & DELIV & SEND --> MB["events/mailbox"]
+  ER & DELIV --> MB["events/mailbox"]
   ER & WR & PR & PKG & MB --> Q["events/queue"]
   PKG --> MEMDB
   Q & PKG & MEMDB --> SQL["sqlite"]
   PKG --> PC["project-config"]
+  PKG --> CALL
   DELIV & DELY --> PC
-  ER & SEND & DELIV & MGR --> ST["storage"]
+  ER & CALL & DELIV & MGR --> ST["storage"]
   ST --> PC --> Q
 ```
 
-Arrows are imports; dotted ones start a process. The runtimes never import the CLI. `events/queue.ts`, `sqlite.ts`, `project-config.ts` and `time-zone.ts` import nothing of agentx but each other: Pi loads them as source, through the Pi package.
+Arrows are imports; dotted ones start a process, or call one. The runtimes never import the CLI. `events/queue.ts`, `sqlite.ts`, `project-config.ts` and `time-zone.ts` import nothing of agentx but each other: Pi loads them as source, through the Pi package.
 
 | Module | Files | Responsibility | Depends on | Doc |
 |---|---|---|---|---|
-| CLI | `src/cli/` | Parses commands and hands each to a runtime: creates and upgrades projects and agents, removes an agent, opens a thread or removes one with its episodes, runs one agent or all, sends and delivers events, keeps an agent's webhooks. Runs the agentx the project pins | supervisor, coordinator, events, storage, project config, pi-launch, the model login check, the memory index's file, the webhooks file | [cli](architecture/cli/README.md) |
+| CLI | `src/cli/` | Parses commands and hands each to a runtime: creates and upgrades projects and agents, removes an agent, removes a thread with its episodes, logs the project in to a model provider, runs one agent or all, sends and delivers events, calls the coordinator's services for an agent. Runs the agentx the project pins | supervisor, coordinator, events, the coordinator call, storage, project config, pi-launch, the model login check, the memory index's file | [cli](architecture/cli/README.md) |
 | Deploy | `src/cli/deploy/` | `agentx dev`, a project on a laptop with an ngrok tunnel, and `agentx server`, on an Ubuntu server with Caddy and systemd user services; the logins and keys both ask for, and the web app's builds beside the running one | coordinator, project config, the model login check, browser | [cli/deploy](architecture/cli/deploy/README.md) |
 | Project | `templates/` | The generated repo: `web/` and `agent-x/` | | [cli/project](architecture/cli/project/README.md) |
-| Agent | `agent-env.ts`, `storage.ts`, `project-config.ts`, `time-zone.ts` | An agent's directory, its storage and the link to it, the environment of its processes, its time zone and times as it reads them, the project's agents and canSendTo | queue (for name rules) | [agent](architecture/agent-runtime/agent/README.md) |
-| Supervisor | `src/agent-runtime/supervisor/` | `agentx run`: the three loops, restarting a loop that crashes, the heartbeat, stopping | event router, Pi runner, workflow runner, storage | [supervisor](architecture/agent-runtime/supervisor/README.md) |
-| Events | `src/agent-runtime/events/`, `sqlite.ts` | The queue (SQLite, opened by `sqlite.ts`, as the memory index is), the inbox and outbox (`mailbox.ts`), `sendEvent`, and the EventRouter loop, the only writer of new events to the queue | functions, workflows, storage | [events](architecture/agent-runtime/events/README.md) |
-| Workflows | `src/agent-runtime/workflows/` | Reads the agent's workflows, and the WorkflowRunner loop that runs each workflow event | functions, queue, send-event | [workflows](architecture/agent-runtime/workflows/README.md) |
-| Functions | `src/agent-runtime/functions/` | Calls a router or workflow script in a child process, with a time limit; the scripts' types; a workflow's `ctx.composio` | agent env, send-event, Composio's policy | [functions](architecture/agent-runtime/functions/README.md) |
-| Pi | `src/agent-runtime/pi/` | How Pi is started, the same for `chat` and `run` (`pi-launch.ts`); whether an agent's model can be reached (`model-login.ts`); the PiRunner loop, a Pi process per thread with events | agent env, queue | [pi](architecture/agent-runtime/pi/README.md) |
-| Pi package | `src/agent-runtime/pi/pi-package/` | Loaded by Pi into every agent: the harness prompt, the event queue extension (takes, steers and settles a thread's events), Composio, skills as sections with versions, and agentx's skills, such as how to write a workflow | queue, sqlite, project config (as source) | [pi-package](architecture/agent-runtime/pi/pi-package/README.md) |
-| Composio | `pi-package/extensions/composio/` | Each agent's access to external services, and the policy its workflows' sessions get too | | [composio](architecture/agent-runtime/pi/pi-package/composio/README.md) |
+| Agent | `agent-env.ts`, `storage.ts`, `project-config.ts`, `time-zone.ts`, `coordinator-call.ts` | An agent's directory, its storage and the link to it, the environment of its processes, its time zone and times as it reads them, the project's agents and canSendTo, and its calls to the coordinator's services, with its own token | queue (for name rules) | [agent](architecture/agent-runtime/agent/README.md) |
+| Supervisor | `src/agent-runtime/supervisor/` | The agent's process: the three loops, restarting a loop that crashes, the heartbeat, stopping | event router, Pi runner, workflow runner, storage | [supervisor](architecture/agent-runtime/supervisor/README.md) |
+| Events | `src/agent-runtime/events/`, `sqlite.ts` | The queue (SQLite, opened by `sqlite.ts`, as the memory index is), the inbox (`mailbox.ts`), and the EventRouter loop, the only writer of new events to the queue | functions, workflows, storage, the coordinator call | [events](architecture/agent-runtime/events/README.md) |
+| Workflows | `src/agent-runtime/workflows/` | Reads the agent's workflows, and the WorkflowRunner loop that runs each workflow event | functions, queue, the coordinator call | [workflows](architecture/agent-runtime/workflows/README.md) |
+| Functions | `src/agent-runtime/functions/` | Calls a router or workflow script in a child process, with a time limit; the scripts' types; a workflow's `ctx.service`, its one way to the coordinator's services | agent env, the coordinator call | [functions](architecture/agent-runtime/functions/README.md) |
+| Pi | `src/agent-runtime/pi/` | How Pi is started (`pi-launch.ts`); an agent's model login, the check and logging in (`model-login.ts`); the PiRunner loop, a Pi process per thread with events | agent env, queue | [pi](architecture/agent-runtime/pi/README.md) |
+| Pi package | `src/agent-runtime/pi/pi-package/` | Loaded by Pi into every agent: the harness prompt, the event queue extension (takes, steers and settles a thread's events), Composio, the `service` tool with the list of the routes an agent may call, skills as sections with versions, and agentx's skills, such as how to write a workflow | queue, sqlite, project config, the coordinator call (as source) | [pi-package](architecture/agent-runtime/pi/pi-package/README.md) |
+| Composio | `pi-package/extensions/composio/` | Each thread's Composio tools, through the coordinator's Composio service, and the policy of the agent's sessions | | [composio](architecture/agent-runtime/pi/pi-package/composio/README.md) |
 | Episodes | `pi-package/extensions/episodes/` | Divides a thread into episodes, each of Pi's runs, ended by a message with its id and the tokens it added, from the model's usage | | [episodes](architecture/agent-runtime/pi/pi-package/episodes/README.md) |
 | Context | `pi-package/extensions/context/` | The episodes the agent folds when a fold nudge asks; Pi compacts by itself | episodes | [context](architecture/agent-runtime/pi/pi-package/context/README.md) |
 | Memory | `pi-package/extensions/memory/` | The agent's episodic memory: an index of every thread's episodes, which each session updates with its own file when a run settles, and which the agent searches by keyword and reads back | episodes, sqlite | [memory](architecture/agent-runtime/pi/pi-package/memory/README.md) |
+| Services | `pi-package/extensions/services/` | The model's `service` tool, its calls to the coordinator's services from its thread, and the routes it may call, a section of the system prompt read on every run | the coordinator call | [services](architecture/agent-runtime/pi/pi-package/services/README.md) |
 | Pi reference | | What agentx relies on in Pi | | [pi-reference](architecture/agent-runtime/pi/pi-reference/README.md) |
 | Browser | `src/agent-runtime/browser/` | `agentx-browser`, the agent's browser command: the agent-browser agentx pins, on one of the agent's profiles in `storage/workspace/browser/` | agent env, storage, project config | [browser](architecture/agent-runtime/browser/README.md) |
-| Coordinator | `src/coordinator-runtime/` | `agentx serve`: an AgentManager per agent, the services, agentx's and the project's own from `agent-x/services/`, the API server with its routes to report and control the agents, and the services' routes under `/services/<name>/`; `deliverEvent`, the only code that writes an inbox | storage, project config, mailbox, workflows | [coordinator-runtime](architecture/coordinator-runtime/README.md) |
-| Relay | `src/coordinator-runtime/services/relay/` | Core service: each agent's outbox into the inboxes it names, or a refusal back to the sending thread | service, deliverEvent, mailbox, project config | [relay](architecture/coordinator-runtime/services/relay/README.md) |
+| Coordinator | `src/coordinator-runtime/` | `agentx serve`: an AgentManager per agent, the services, agentx's and the project's own from `agent-x/services/`, the API server with its routes to report and control the agents, and the services' routes under `/services/<name>/`, some for the agents, each with a token of its own; `deliverEvent`, the only code that writes an inbox | storage, project config, mailbox, workflows, the coordinator call (for the connection file) | [coordinator-runtime](architecture/coordinator-runtime/README.md) |
+| Relay | `src/coordinator-runtime/services/relay/` | Core service: its `send` route, each event an agent sends into the inbox it names, or why not as the call's answer | service, deliverEvent, agent-file, project config | [relay](architecture/coordinator-runtime/services/relay/README.md) |
 | Scheduler | `src/coordinator-runtime/services/scheduler/` | Core service: each agent's schedules, fired into its inbox | service, deliverEvent, queue | [scheduler](architecture/coordinator-runtime/services/scheduler/README.md) |
-| Composio webhook | `src/coordinator-runtime/services/composio/` | Core service: Composio's signed trigger events, each into the inbox of the agent with its Composio user id | service, deliverEvent | [composio](architecture/coordinator-runtime/services/composio/README.md) |
-| Webhooks | `src/coordinator-runtime/services/webhooks/` | Optional service: each agent's webhooks, which the agent keeps with `agentx webhook` in its knowledge, checked in; a request with a webhook's token into the inbox, for the workflow it names | service, deliverEvent, workflows | [webhooks](architecture/coordinator-runtime/services/webhooks/README.md) |
-| Telegram | `src/coordinator-runtime/services/telegram/` | Optional service: each listed agent's bot webhook, its bot connected in Composio for its user id, and its chats' messages, with their files, and taps on its buttons into its inbox | service, deliverEvent | [telegram](architecture/coordinator-runtime/services/telegram/README.md) |
+| Composio | `src/coordinator-runtime/services/composio/` | Core service: makes each thread's Composio session, runs a workflow's tools and passes the model's MCP requests on, with the project's key; Composio's signed trigger events, each into the inbox of the agent with its Composio user id | service, deliverEvent, Composio's policy | [composio](architecture/coordinator-runtime/services/composio/README.md) |
+| Webhooks | `src/coordinator-runtime/services/webhooks/` | Optional service: each agent's webhooks, which the agent keeps through the service's routes in its knowledge, checked in; a request with a webhook's token into the inbox, for the workflow it names, checked with a stored secret and answered as the webhook says | service, deliverEvent, workflows, auth, the secret store | [webhooks](architecture/coordinator-runtime/services/webhooks/README.md) |
+| Telegram | `src/coordinator-runtime/services/telegram/` | Optional service: each listed agent's bot webhook, its chats' messages, with their files, and taps on its buttons into its inbox, and Telegram's Bot API for the agent, as its bot | service, deliverEvent, agent-file | [telegram](architecture/coordinator-runtime/services/telegram/README.md) |
+| api | `src/coordinator-runtime/services/api/` | Optional service: the outside APIs `agentx.json` names, called for the agents each one lists, and each agent's own, whose secret a person submitted, with each API's authentication added from a secret no agent holds | service, auth, the secret store | [api](architecture/coordinator-runtime/services/api/README.md) |
+| Secrets | `src/coordinator-runtime/services/secrets/`, `src/coordinator-runtime/secret-store.ts` | Optional service: a secret an agent asks a person for, submitted through a one-time link on a page of the coordinator, and kept with its one use: an API's base URL and authentication, a webhook, or a service of the project, which starts again with it | service, deliverEvent, auth | [secrets](architecture/coordinator-runtime/services/secrets/README.md) |
 
 ## Lifecycles
 
 **A project.** `agentx init-project my-project` copies the template, pins `@cognisphere-sh/agentx`, and runs `git init`. `agentx init-agent main` creates `agent-x/agents/main`, its storage and the link to it, and lists it in `agentx.json`. `agentx remove-agent main` deletes the three once you confirm (`--yes` skips the question), and takes it off the other agents' canSendTo; not while it runs. `agentx remove-thread <id>`, in an agent, deletes one thread's sessions and its episodes in the agent's memory, the same way; not while the thread runs or has events waiting. `agentx upgrade-project` moves the project to the latest agentx, then adds the settings, keys and ignored files of its templates that the project and its agents lack; `agentx upgrade-agent main` does it for one agent. `agentx dev` runs the project on a laptop: it asks for the logins and keys it lacks, runs `deploy/check.sh`, opens an ngrok tunnel, and runs the agents and `next dev`. On an Ubuntu server, `agentx server setup` makes the server ready, with Caddy for HTTPS, and `agentx server start` builds the web app beside the running one and runs both as systemd user services.
 
-**The coordinator** (`agentx serve`). It starts, reads `agentx.json` once, and starts its services: the core ones, the relay, the scheduler and Composio's webhook, on when its secret is set, then the optional ones `agentx.json` lists, then the project's own in `agent-x/services/` that it lists. One that fails to load or start is off; the rest go on. Then it starts an AgentManager per listed agent with a folder, and its API server, with its own routes, which report, start and stop the agents with the API token, and the services' routes under `/services/<name>/`. Each second the scheduler fires the schedules that are due, and the relay delivers every outbox. The first SIGINT or SIGTERM lets the agents finish their running work, the second stops it, while the services go on, except the scheduler, which fires nothing during a stop. Then the services stop, the last started first, so the relay delivers once more, and the server closes.
+**The coordinator** (`agentx serve`). It starts, reads `agentx.json` once, and starts its services: the core ones, the relay, the scheduler and Composio, then the optional ones `agentx.json` lists, then the project's own in `agent-x/services/` that it lists. One that fails to load or start is off; the rest go on. Then it starts its API server, with its own routes, which report, start and stop the agents with the API token, and the services' routes under `/services/<name>/`, writes each listed agent with a folder its address and a token of the agent's own, and starts an AgentManager per agent, whose process gets the coordinator's environment without its secrets. Each second the scheduler fires the schedules that are due; the relay delivers each event an agent sends as the agent's call asks. The first SIGINT or SIGTERM lets the agents finish their running work, the second stops it, while the services go on, except the scheduler, which fires nothing during a stop. Then the services stop, the last started first, and the server closes.
 
-**An agent's process**, as its AgentManager sees it: `starting` until its first heartbeat, then `running`. When it exits it is `restarting`, after 1 s, doubled up to a minute. After 5 restarts with no 10-minute run between them it is `failed` until it is started again, through the API or by starting `agentx serve` again. A process with no heartbeat for a minute is killed and restarted. On a stop, of the agent through the API or of `agentx serve`, it is `stopping`, then `stopped`. `agentx run` runs the same process in a terminal.
+**An agent's process**, as its AgentManager sees it: `starting` until its first heartbeat, then `running`. When it exits it is `restarting`, after 1 s, doubled up to a minute. After 5 restarts with no 10-minute run between them it is `failed` until it is started again, through the API or by starting `agentx serve` again. A process with no heartbeat for a minute is killed and restarted. On a stop, of the agent through the API or of `agentx serve`, it is `stopping`, then `stopped`.
 
-**`agentx run`** (the AgentSupervisor). It runs the EventRouter, the PiRunner and the WorkflowRunner, and starts again a loop that crashes, with the same backoff. It writes the heartbeat every 10 s while every loop has looked for work in the last 30 s. The first stop lets running work finish, the second stops it.
+**The agent's process** (the AgentSupervisor). It runs the EventRouter, the PiRunner and the WorkflowRunner, and starts again a loop that crashes, with the same backoff. It writes the heartbeat every 10 s while every loop has looked for work in the last 30 s. The first stop lets running work finish, the second stops it.
 
 **An event.**
 
-1. Delivered: a folder in the inbox and a marker that waits. From the coordinator (another agent, the agent itself, a schedule, a webhook, a refusal) or a person's `agentx event deliver`.
+1. Delivered: a folder in the inbox and a marker that waits. From the coordinator (another agent, the agent itself, a schedule, a webhook) or a person's `agentx event deliver`.
 2. Routed: the EventRouter takes the inbox oldest first. An event without a thread gets one from the router, else `main`. It goes on the queue as `queued`, and its marker goes. One it cannot read moves to `.rejected/`.
 3. Taken: `in_flight`, by the Pi session or the workflow run that holds its thread.
 4. Settled: `done`, or `failed`. A Pi event whose process failed goes back to `queued`, three attempts at most. A workflow event is never tried again.
-5. What the agent sends goes into its outbox, and the coordinator delivers it, or tells the sending thread why not.
+5. What the agent sends is a call to the coordinator's relay, which delivers it, or answers why not.
 
-**A Pi thread.** The PiRunner starts a Pi process in RPC mode for a thread with events, the oldest event's thread first, `maxThreads` at a time. The event queue extension in it takes the events, steers new ones into the running run, and settles them. The session ends itself when the thread is empty. A process that writes nothing for its stall time is stopped. One process holds a thread at a time; `agentx chat --thread-id` can hold it instead.
+**A Pi thread.** The PiRunner starts a Pi process in RPC mode for a thread with events, the oldest event's thread first, `maxThreads` at a time. The event queue extension in it takes the events, steers new ones into the running run, and settles them. The session ends itself when the thread is empty. A process that writes nothing for its stall time is stopped. One process holds a thread at a time.
 
 **A workflow run.** One child process per workflow event, one at a time per workflow, with the workflow's time limit. A failure, or a run cut off by a stop, is reported to the workflow's babysitter thread.
 
 **A schedule.** The scheduler reads the schedule files when they change. A due fire becomes an event in the inbox, keyed by its time, so a fire is never put twice. Fires missed while the coordinator was down become one late fire with `catchUp`, else none. A `fireOnce` schedule fires once. `schedule-state.json` remembers what was fired.
 
-**A webhook.** The agent makes it with `agentx webhook create`, which writes it, with a random token, into its knowledge and prints its URL, and sets the URL at the calling service with a Composio tool. Each request whose URL holds the token becomes an event for the webhook's workflow, with the request's body and headers as files, and gets 200 once it is in the inbox. `rotate` gives it a new URL, `delete` removes it.
+**A webhook.** The agent makes it with a call to the webhooks service's `create`, which writes it, with a random token, into its knowledge and answers its URL, and sets the URL at the calling service with a Composio tool. Each request whose URL holds the token, and that passes the webhook's check when it has one, becomes an event for the webhook's workflow, with the request's body and headers as files, and gets 200, or the answer the webhook sets, once it is in the inbox. `rotate` gives it a new URL, `delete` removes it.
 
-**A chat.** `agentx chat` in the agent directory starts the pinned Pi on the thread `main`, or `--thread-id`. Its event queue extension works the thread's events while it is open.
+**A secret.** The agent calls the secrets service's `request` with the secret's name and use, and gives the person the link it answers. The person reads the use on the page and submits the value, which the coordinator keeps with that use; the agent's thread gets an event. From then the api service calls that API for the agent, or the webhook checks its requests, with the secret. For a secret the project lacks, such as a bot's token, the agent names its variable, and the services that declare it start again with it.
+
+**A person.** A person reaches an agent only through events: `agentx event deliver`, its Telegram bot, the web app, a webhook. No command opens a Pi session for a person ([D124](architecture/agent-runtime/agent/README.md#d124)).
 
 ## Status
 
 | Built | Planned |
 |---|---|
-| CLI: `init-project`, `init-agent`, `remove-agent`, `upgrade-project`, `upgrade-agent`, `serve`, `run`, `chat`, `remove-thread`, `event send`, `event deliver`, `webhook`, `dev`, `server` | Sandboxes |
-| `agentx run`: router loop, Pi runner, workflows with Composio tools, heartbeat | Composio's triggers, made for each agent by its service |
-| `agentx serve`: agent processes, restarts, the API server with the API token and agent controls, services: the relay, the scheduler, Composio's webhook, Telegram and the agents' webhooks, and the project's own in `agent-x/services/` | The web app's use of the API: agent controls, events from people, answers back |
-| Pi package: harness prompt, event queue, Composio, skills as sections with versions, and skills for the browser, Telegram, routers, workflows, schedules and webhooks | Memory: episodic search by meaning, then dream, task logs and sub-agents; hints later |
+| CLI: `init-project`, `init-agent`, `remove-agent`, `upgrade-project`, `upgrade-agent`, `serve`, `dev`, `server`, `login`, `event deliver`, `remove-thread` | Sandboxes |
+| The agent's process: router loop, Pi runner, workflows, with the coordinator's services as their one way out, heartbeat | Composio's triggers, made for each agent by its service |
+| `agentx serve`: agent processes, restarts, the API server with the API token and agent controls, services: the relay, the scheduler, Composio's webhook, Telegram, the agents' webhooks with their checks and answers, outside APIs, the secrets people submit for agents, and the project's own in `agent-x/services/`; the routes agents call, each agent with a token of its own | The web app's use of the API: agent controls, events from people, answers back |
+| Pi package: harness prompt, event queue, Composio, the `service` tool with the list of routes, skills as sections with versions, and skills for the browser, Telegram, routers, workflows, schedules and webhooks | Memory: episodic search by meaning, then dream, task logs and sub-agents; hints later |
 | Each agent's state in `agent-x/storage/`, and its knowledge in its checked-in `.pi/knowledge/`, which it and its developer write | |
 | The agent's browser: `agentx-browser` and its profiles | |
 | The agent's context: episodes and the tokens each added, folds of episodes, fold nudges | |

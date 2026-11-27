@@ -1,4 +1,4 @@
-// How `agentx run` and `agentx serve` are stopped: the first SIGINT or SIGTERM lets running work finish, the second stops it.
+// How the agent's process and `agentx serve` are stopped: the first SIGINT or SIGTERM lets running work finish, the second stops it.
 
 type StopSignal = "SIGINT" | "SIGTERM";
 

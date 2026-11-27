@@ -1,6 +1,6 @@
 # Workflows
 
-A workflow handles an event with a fixed script instead of the model, such as filing an invoice email. Each workflow has a thread, `workflow.<name>`. The [router](../events/README.md#routing) sends events there, and so do the agent's [schedules](../../coordinator-runtime/services/scheduler/README.md) and [webhooks](../../coordinator-runtime/services/webhooks/README.md); the agent can with `agentx event send --thread-id workflow.<name>`, and a person with `agentx event deliver`. The `WorkflowRunner` (`src/agent-runtime/workflows/workflow-runner.ts`), one of the loops of [`agentx run`](../supervisor/README.md), runs them. Pi never runs a workflow's thread, and `agentx chat` refuses one.
+A workflow handles an event with a fixed script instead of the model, such as filing an invoice email. Each workflow has a thread, `workflow.<name>`. The [router](../events/README.md#routing) sends events there, and so do the agent's [schedules](../../coordinator-runtime/services/scheduler/README.md) and [webhooks](../../coordinator-runtime/services/webhooks/README.md); the agent can by sending an event to `workflow.<name>`, and a person with `agentx event deliver`. The `WorkflowRunner` (`src/agent-runtime/workflows/workflow-runner.ts`), one of the loops of [the agent's process](../supervisor/README.md), runs them. Pi never runs a workflow's thread.
 
 ## The list of workflows
 
@@ -24,7 +24,7 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 | `timeoutSeconds` | no | Default 600. |
 | `babysitterThread` | no | The agent's thread that looks after the workflow: it hears of failed runs and refused sends, and gets the answers to the workflow's sends. Default `main`. |
 
-Names use letters, digits and dashes. A broken entry is skipped and reported on `agentx run`'s error output.
+Names use letters, digits and dashes. A broken entry is skipped and reported on the error output of the agent's process.
 
 ## The contract
 
@@ -35,15 +35,16 @@ import type { Workflow } from "@cognisphere-sh/agentx";
 
 const run: Workflow = async (event, ctx) => {
 	const { invoice } = JSON.parse(event.content); // the content and event.metadata are the workflow's input
-	await ctx.send(`Filed invoice ${invoice}.`, { threadId: "main" });
+	await ctx.service("relay", "send", { event: { threadId: "main", content: `Filed invoice ${invoice}.` } });
 };
 
 export default run;
 ```
 
 - `event` is `{ id, content, metadata, createdAt }`. Its content and metadata are the workflow's parameters: what a sender gives with `--meta` or `metadata`, or a schedule in its `metadata`, is in `event.metadata`, with facts such as `source`. Its files are in its inbox folder, and the content's last line names them.
-- `ctx.send(content, { threadId, agent, key, metadata, isSilent, files })` sends an event through `sendEvent`, into the agent's outbox ([Events](../events/README.md#sending-and-delivering)), with `source: workflow.<name>`. `isSilent: true` sends a [silent](../events/README.md#events) event, which starts no run. `files` are paths from the agent directory. It goes out from the babysitter thread, as the workflow: a refusal or an answer then reaches the babysitter thread, not the workflow's own thread, which would run it.
-- `ctx.composio(tool, args)` runs one Composio tool as the agent, with its accounts and policy, and resolves to the tool's data; it throws when the tool does not complete ([functions](../functions/README.md#composio-in-a-workflow)).
+- `ctx.service(service, route, body)` is its one way to everything outside it: it calls a route of one of the coordinator's services that agents may call, resolves to the route's answer and throws its error ([functions](../functions/README.md#the-coordinators-services-in-a-workflow)).
+  - `ctx.service("relay", "send", { event: { content, threadId, key, metadata, isSilent }, to, files })` sends an event through the coordinator's relay ([Events](../events/README.md#sending-and-delivering)), and resolves to `{ id }` once it is delivered. `isSilent: true` sends a [silent](../events/README.md#events) event, which starts no run. `files` are paths from the agent directory, inside it or its storage. It goes out from the babysitter thread, as the workflow: an answer then reaches the babysitter thread, not the workflow's own thread, which would run it.
+  - `ctx.service("composio", "execute", { tool, arguments })` runs one Composio tool as the agent, with its accounts and policy, and resolves to `{ data }`.
 - Returning means the run worked; throwing means it failed.
 - It runs in a child process with the agent's environment ([functions](../functions/README.md)).
 
@@ -57,11 +58,11 @@ Once a second, the runner takes a workflow thread with work, holds its lease, an
 - After `timeoutSeconds`, its process group is killed.
 - The first stop signal lets running workflows finish; the second kills them.
 
-The event then becomes `done`, or `failed` with the reason: the error it threw, `timeout`, `stopped`, `exit` (the process ended without an answer), or `workflow not found`. An event left in flight by an `agentx run` that died fails as cut off when the next one takes the thread. A run gets one attempt ([D53](#d53)).
+The event then becomes `done`, or `failed` with the reason: the error it threw, `timeout`, `stopped`, `exit` (the process ended without an answer), or `workflow not found`. An event left in flight by an agent's process that died fails as cut off when the next one takes the thread. A run gets one attempt ([D53](#d53)).
 
 ## Failure reports
 
-When a run fails, the runner sends an event to the babysitter thread, from that thread and as the workflow, through the agent's outbox. `agentx serve` delivers it.
+When a run fails, the runner sends an event to the babysitter thread, from that thread and as the workflow, through the coordinator's relay. Without `agentx serve`, the report cannot be sent, and the runner logs it.
 
 - It says which workflow failed on which event, why, and where the log is. A run that was cut off may still have been running.
 - Its key is `failed:<event id>`, so a report is sent once.
@@ -71,7 +72,7 @@ The agent reads the log and the script, fixes the script, and sends the work aga
 ## Known limits
 
 - Nothing stops loops: a workflow that sends to its own thread, or two that send to each other, run until a person stops them.
-- An `agentx run` that dies holds its workflow threads for up to 2 minutes, until the lease runs out.
+- An agent's process that dies holds its workflow threads for up to 2 minutes, until the lease runs out.
 - A workflow has the agent's rights. Until sandboxes, it can touch other agents' files.
 - Workflows and Pi share the agent's files with no lock.
 

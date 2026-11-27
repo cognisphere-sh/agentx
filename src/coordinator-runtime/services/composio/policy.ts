@@ -1,5 +1,4 @@
-// The policy of an agent's Composio sessions, the same for its threads (index.ts) and its workflows (functions/composio-tool.ts).
-// Pi loads this file from source and the workflow host from dist/, so it imports nothing.
+// The policy of an agent's Composio sessions, the same for its threads and its workflows.
 
 // agentx's defaults for a session's policy: the agent may ask a person to connect accounts but may not delete one, and gets no remote sandbox,
 // because it has its own shell and workspace. No `toolkits`: Composio then allows every toolkit, and a new agent's template names a few.

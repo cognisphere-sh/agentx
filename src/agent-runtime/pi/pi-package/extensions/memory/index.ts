@@ -51,7 +51,7 @@ export default function (pi: ExtensionAPI) {
 			if (file) opened(ctx).updateSession(file, ctx.sessionManager.getEntries());
 		} catch (error) {
 			// A failure, such as an index that another process keeps locked, leaves the episode to the thread's next run, which indexes from the same point.
-			// Said, so that one that keeps failing is seen: `agentx run` logs it, and `agentx chat` shows it.
+			// Said, so that one that keeps failing is seen: the agent's process logs it.
 			ctx.ui.notify(`The memory index could not be updated, and the thread's next run tries again: ${error instanceof Error ? error.message : String(error)}`, "warning");
 		}
 	});

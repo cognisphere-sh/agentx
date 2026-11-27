@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startFakeModel } from "./fake-model.mjs";
-import { agentx, createAgent, projectRoot } from "./project.mjs";
+import { createAgent, projectRoot, work } from "./project.mjs";
 
 const command = fileURLToPath(new URL("../dist/agent-runtime/browser/browser-command.js", import.meta.url));
 
@@ -37,7 +37,6 @@ test("agentx-browser runs agentx's agent-browser in the agent's processes only, 
 test("the model's bash runs agentx-browser as the agent", async () => {
 	const project = createAgent(model.port);
 	const guide = join(project.agent, "storage", "workspace", "guide.md");
-	const chat = await agentx(project, ["chat", "-p", `[bash ${process.execPath} ${command} skills get core > ${guide}]`]);
-	assert.equal(chat.status, 0, chat.stderr);
+	assert.equal((await work(project, `[bash ${process.execPath} ${command} skills get core > ${guide}]`)).status, "done");
 	assert.match(readFileSync(guide, "utf8"), /^---\nname: core\n/);
 });

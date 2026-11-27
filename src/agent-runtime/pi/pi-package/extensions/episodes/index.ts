@@ -8,8 +8,6 @@ import { endOf, endType, episodesIn, size, tokensOf } from "./episodes.js";
 /** Ends each episode with its end message. */
 export default function (pi: ExtensionAPI) {
 	pi.on("agent_before_settle", (event, ctx) => {
-		// A one-shot run, such as `agentx chat -p`, gets none: Pi's print mode answers with the last message only when it is the model's.
-		if (ctx.mode === "print" || ctx.mode === "json") return;
 		// The episode in progress is all after the last end message.
 		const branch = ctx.sessionManager.getBranch();
 		const after = branch.slice(branch.findLastIndex((entry) => endOf(entry) !== undefined) + 1);

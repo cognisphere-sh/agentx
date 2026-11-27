@@ -27,7 +27,7 @@ The templates ship `gitignore`, `agent-x/env` and the agent's `env`, which `init
 
 ## Packages
 
-`web/` and `agent-x/` are separate packages ([D14](#d14)): each installs and deploys alone. The app is the Next.js server; the agents run under `agentx serve` or `agentx run`.
+`web/` and `agent-x/` are separate packages ([D14](#d14)): each installs and deploys alone. The app is the Next.js server; the agents run under `agentx serve`.
 
 `agent-x/` depends on `@cognisphere-sh/agentx` as a normal dependency, so a production install keeps it. Agents are plain folders, not packages.
 

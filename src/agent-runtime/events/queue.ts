@@ -1,5 +1,5 @@
 // The event queue of one agent: a SQLite file in the agent's storage/. Only its router loop adds events; the processes that run its threads take and settle them.
-// Loaded twice: compiled, by the CLI and `agentx run`, and from source, by the event queue extension in pi/pi-package, which Pi loads as source. The two copies share only the file.
+// Loaded twice: compiled, by the CLI and the agent's process, and from source, by the event queue extension in pi/pi-package, which Pi loads as source. The two copies share only the file.
 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ export interface NewEvent {
 }
 
 /** `queued`: waiting. `in_flight`: taken by the session or the workflow that runs the thread. `passed`: its thread is `pass`, so nothing runs it. The others are final too. */
-export type Status = "queued" | "in_flight" | "done" | "failed" | "cancelled" | "passed";
+export type Status = "queued" | "in_flight" | "done" | "failed" | "passed";
 
 /** An event on the queue. */
 export interface Event extends Required<Omit<NewEvent, "threadId" | "key">> {
@@ -58,7 +58,7 @@ const maxAttempts = 3;
 // Pi's rule for session ids, which thread ids are, capped at 200 characters because Pi puts the id in a file name.
 const threadIdRule = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
 // How long a thread stays with a process that stopped renewing its lease. Long, so that only a holder paused or blocked for minutes loses it:
-// `agentx run` takes a thread from its own dead Pi process without waiting (abandon), so the wait falls only on threads whose holder died unseen.
+// The agent's process takes a thread from its own dead Pi process without waiting (abandon), so the wait falls only on threads whose holder died unseen.
 const leaseMs = 120_000;
 // How old a lease gets before its holder writes it again. The holder checks it every second; writing it only now and then keeps the writes of
 // a session that holds its thread to one every 10 s. A holder that stops thus keeps its thread for 110 to 120 s.
@@ -341,15 +341,14 @@ export class Queue {
 	}
 
 	/**
-	 * Settles the thread's events when their run has ended. `done`: the run completed, for the events Pi saved.
-	 * An `error`: the run failed, and the events Pi saved go back to the queue, or become `failed` after the last attempt.
-	 * `cancelled`: the run was aborted, for every event in flight, also those Pi was still holding for that run.
+	 * Settles the thread's events when their run has ended. Without an `error` the run completed, and the events Pi saved are `done`.
+	 * With one the run failed, and the events Pi saved go back to the queue, or become `failed` after the last attempt.
 	 */
-	settle(threadId: string, result: "done" | "cancelled" | { error: string }): void {
-		if (typeof result === "object") return this.endAttempt(threadId, result.error, "AND entry_id IS NOT NULL");
+	settle(threadId: string, error?: string): void {
+		if (error !== undefined) return this.endAttempt(threadId, error, "AND entry_id IS NOT NULL");
 		this.db
-			.prepare(`UPDATE events SET status = ?, updated_at = ? WHERE thread_id = ? AND status = 'in_flight' AND ${held} ${result === "done" ? "AND entry_id IS NOT NULL" : ""}`)
-			.run(result, Date.now(), threadId, owner);
+			.prepare(`UPDATE events SET status = 'done', updated_at = ? WHERE thread_id = ? AND status = 'in_flight' AND ${held} AND entry_id IS NOT NULL`)
+			.run(Date.now(), threadId, owner);
 	}
 
 	/** Ends a workflow's run of one event: `done` without an error, `failed` with one. */

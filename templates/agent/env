@@ -1,5 +1,3 @@
-# Keys of this agent. Only its own processes read this file: Pi, its router, its workflows and its browser. Gitignored; a variable already in the
-# environment wins. Uncomment a line and set its value.
-
-# Composio's scoped key for the agent's sessions (Composio's dashboard: Settings, API Keys).
-# COMPOSIO_API_KEY=your-composio-api-key
+# Variables of this agent's own processes: Pi, its router, its workflows and its browser. Gitignored; a variable already in the environment wins.
+# The agent can read what is here, so no secret belongs in it: a service's key goes into agent-x/.env, or a person submits it when the agent asks,
+# and the agent calls the service through agentx serve.

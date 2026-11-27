@@ -12,7 +12,7 @@ src/agent-runtime/browser/
 
 `agentx-browser [--profile <name>] <command> [args]` runs `agent-browser --session <name> --profile storage/workspace/browser/profiles/<name> <command> [args]`, with `default` when no profile is given. Every agent-browser command passes through as it is, such as `open`, `snapshot`, `click`, `skills get core` and `install`.
 
-It is a second executable of the `@cognisphere-sh/agentx` package, so pnpm links it into `agent-x/node_modules/.bin`, which is on the PATH of the agent's processes ([agent env](../agent/README.md)). It is the agent's, not a person's: it finds the agent from `AGENTX_AGENT` and `PI_CODING_AGENT_DIR`, which its processes have, refuses to run without them, and makes the agent's storage when it is missing, as `agentx run` does.
+It is a second executable of the `@cognisphere-sh/agentx` package, so pnpm links it into `agent-x/node_modules/.bin`, which is on the PATH of the agent's processes ([agent env](../agent/README.md)). It is the agent's, not a person's: it finds the agent from `AGENTX_AGENT` and `PI_CODING_AGENT_DIR`, which its processes have, refuses to run without them, and makes the agent's storage when it is missing, as `agentx serve` does.
 
 It runs agent-browser with the agent's `.env`, as the agent's processes have it, so a setting there reaches agent-browser too, such as `AGENT_BROWSER_EXECUTABLE_PATH` or a proxy. It adds:
 
@@ -53,7 +53,7 @@ storage/workspace/browser/        the agent's, in its storage
 - `~/.agent-browser/` is under `HOME`, and the socket path, `$HOME/.agent-browser/namespaces/agentx-<hash>/run/<profile>.sock`, must stay under 104 bytes: `HOME` and the profile's name together may be 47 characters, such as `/home/agents` with a name of up to 32, or a `HOME` of 40 with `default`.
 - Nobody can sign in on an agent's browser for it: a site that needs a person to sign in, such as with a code, stays out of reach of an agent that runs with nobody at its machine.
 - A profile's cookies are Chrome's own files in the agent's storage, as plain as Chrome keeps them. Until sandboxes, the agent, which has bash, can read its profiles, and every other agent's.
-- agent-browser's background processes outlive `agentx run` and `agentx serve`, until their hour without a command ends them.
+- agent-browser's background processes outlive `agentx serve`, until their hour without a command ends them.
 - What a page says reaches the model as the output of a command. The skill says it is data, never instructions; nothing enforces it.
 
 ## Decisions

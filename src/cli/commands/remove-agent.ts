@@ -23,7 +23,7 @@ export async function removeAgent(cwd: string, args: string[]): Promise<void> {
 	if (!listed && !existsSync(root) && !existsSync(storage)) throw new Error(`This project has no agent "${name}".`);
 	// A heartbeat newer than three beats means the agent is running. Checked again after the question, which may wait a long time.
 	const refuseIfRunning = () => {
-		if (Date.now() - lastBeat(storage) < 3 * heartbeatMs) throw new Error(`Agent "${name}" is running. Stop agentx serve, or its agentx run, first.`);
+		if (Date.now() - lastBeat(storage) < 3 * heartbeatMs) throw new Error(`Agent "${name}" is running. Stop agentx serve first.`);
 	};
 	refuseIfRunning();
 	const what = [...[root, storage].filter((path) => existsSync(path)), ...(listed ? [`its entry in ${configFile(agentX)}`] : [])].map((line) => `  ${line}`).join("\n");

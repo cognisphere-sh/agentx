@@ -1,6 +1,7 @@
 // A stand-in for Composio on 127.0.0.1: its session routes, each session's execute route, and each session's MCP endpoint with two meta tools, so tests run real Pi sessions against it;
 // and the auth config and connected account routes the coordinator calls, which take only the coordinator's key.
-// The MCP endpoint answers JSON-RPC over HTTP POST with plain JSON, as the Streamable HTTP transport allows, and refuses GET, as Composio's does.
+// The MCP endpoint answers JSON-RPC over HTTP POST as Composio's does: one message as an event stream for a request, 202 with no body for a
+// notification, and 405 for GET.
 
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -44,7 +45,8 @@ export async function startFakeComposio() {
 				if (request.method !== "POST") return send(405, { error: "GET is not supported" });
 				const rpc = JSON.parse(body);
 				if (rpc.id === undefined) return response.writeHead(202).end();
-				return send(200, { jsonrpc: "2.0", id: rpc.id, result: results[rpc.method]?.(rpc.params, fake) ?? {} });
+				response.writeHead(200, { "content-type": "text/event-stream" });
+				return response.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: results[rpc.method]?.(rpc.params, fake) ?? {} })}\n\n`);
 			}
 			await new Promise((resolve) => setTimeout(resolve, fake.delayMs));
 			if (/^\/api\/v3\.1\/(auth_configs|connected_accounts)/.test(path)) {

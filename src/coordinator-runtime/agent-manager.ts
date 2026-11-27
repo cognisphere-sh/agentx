@@ -1,4 +1,4 @@
-// AgentManager: runs one agent's process for the coordinator, which runs the agent as `agentx run` does, in its directory, and keeps it running.
+// AgentManager: runs one agent's process for the coordinator, which runs the agent in its directory, and keeps it running.
 // It starts the process again after it exits, with a backoff, gives up after repeated restarts, and kills a process whose heartbeat stops.
 // The process is where the agent's sandbox will be: the sandbox step changes how it is started, not the coordinator.
 
@@ -60,6 +60,8 @@ export class AgentManager {
 	private killedFor: string | undefined;
 	private timer: NodeJS.Timeout | undefined;
 	private watch: NodeJS.Timeout | undefined;
+	/** Whether the variable `name` of the coordinator's environment is kept from the agent's process: the coordinator says which are its secrets. */
+	hidden: (name: string) => boolean = () => false;
 	private stopped: Promise<void> = Promise.resolve();
 	private resolveStopped: () => void = () => {};
 
@@ -89,8 +91,10 @@ export class AgentManager {
 		this.startedAt = Date.now();
 		this.killedFor = undefined;
 		// A process group of its own, so a terminal's Ctrl-C reaches only the coordinator, which decides what it means.
-		// The IPC channel is the agent's lifeline: `agentx run` ends at once when it closes, as when the coordinator is killed.
-		const child = spawn(process.execPath, this.args, { cwd: this.root, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+		// The IPC channel is the agent's lifeline: the agent's process ends at once when it closes, as when the coordinator is killed.
+		// Without the coordinator's own secrets, which a deployment may set in its environment: an agent's processes hold none of them.
+		const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !this.hidden(name)));
+		const child = spawn(process.execPath, this.args, { cwd: this.root, env, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
 		this.child = child;
 		this.set("starting");
 		createInterface({ input: child.stdout! }).on("line", (line) => console.log(`${this.agent}: ${line}`));
@@ -108,7 +112,7 @@ export class AgentManager {
 			this.finish();
 			return this.stopped;
 		}
-		// `agentx run` takes a first SIGTERM as a drain and a second as a stop.
+		// The agent's process takes a first SIGTERM as a drain and a second as a stop.
 		if (this.state !== "stopping") this.child.kill("SIGTERM");
 		if (force) this.child.kill("SIGTERM");
 		this.set("stopping");

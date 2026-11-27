@@ -38,7 +38,7 @@ What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0. Pat
 
 - `--session-id <id>` opens the session with exactly that id among those stored for the working directory, or creates it. It cannot be combined with `--session`, `-c` or `-r`. Given twice, the last one counts (`createSessionManager` in `src/main.ts`).
 - A session id must match `^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$` (`assertValidSessionId` in `src/core/session-manager.ts`). The id is part of the file name, `<time>_<id>.jsonl`, which limits its length.
-- Pi finds a session by its id, or the latest one, among those stored for the working directory, and compares the directory as text (`findById`, `continueRecent` in `src/core/session-manager.ts`). A path through a symlink does not match the resolved path. The CLI always uses the resolved path as its working directory, so `agentx chat` and the Pi runner, which both start the CLI, find the same session file.
+- Pi finds a session by its id, or the latest one, among those stored for the working directory, and compares the directory as text (`findById`, `continueRecent` in `src/core/session-manager.ts`). A path through a symlink does not match the resolved path. The CLI always uses the resolved path as its working directory, so every Pi process the Pi runner starts for a thread finds the same session file.
 - Pi writes the session file when the first message is added. A session that never got a message leaves no file.
 - The file is JSON lines: the header, then one entry per line. Pi writes each new entry whole, as one line, when it adds it (`_persist` in `src/core/session-manager.ts`), and skips a line it cannot parse. `ctx.sessionManager.getEntries()` gives the session's entries, without the header, in the order they were written, as the file holds them; the [memory index](../pi-package/memory/README.md#the-index) takes them from there.
 - Nothing locks a session file. Two processes that open the same session each append from their own last entry, which forks the conversation. A reader takes the last line as the current end.
@@ -47,7 +47,7 @@ What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0. Pat
 
 ## Tools
 
-- The `bash` tool runs a command with `PI_SESSION_FILE`, the file of the session that runs it, and `PI_SESSION_ID` in its environment, removing ones it inherited. A command a person types with `!` gets none (`resolveSpawnContext` in `src/core/tools/bash.ts`). So `agentx event send`, run by the model, knows its thread, the file's folder ([sending](../../events/README.md#sending-and-delivering)). The rest of the command's environment is Pi's own (`getShellEnv` in `src/utils/shell.ts`), so `AGENTX_AGENT`, which agentx gives Pi, reaches every command, a person's `!` command too.
+- The `bash` tool runs a command in Pi's own environment (`getShellEnv` in `src/utils/shell.ts`), so `AGENTX_AGENT`, which agentx gives Pi, reaches every command.
 - Pi saves the model's answer to the session before it runs the answer's tool calls: the agent awaits each listener, and the session appends the message at `message_end` (`processEvents` in pi-agent-core's `src/agent.ts`, `runLoop` in its `src/agent-loop.ts`). So while a tool runs, the branch's last assistant message is the answer that called it, with all its tool calls.
 
 ## Delivering messages
@@ -115,7 +115,7 @@ Sources: `docs/extensions.md`, `docs/compaction.md`, `docs/session-format.md`, `
 Sources: `docs/mcp.md`, `docs/extensions.md`, `dist/extensions/mcp/` and pi-mcp's `output-limit.js`.
 
 - `pi.registerMcpServer(name, config)` takes the shape of an `mcpServers` entry in `mcp.json`. Registered during `session_start`, a server connects at once. A registration is not saved, so an extension registers again on every load. A server of the same name in `mcp.json` takes precedence.
-- `env` and `headers` values can name environment variables as `${NAME}`. Pi fills them in when it connects, also for a registered server.
+- `env` and `headers` values can name environment variables as `${NAME}`. Pi fills them in from its process's environment when it connects, also for a registered server. The Composio extension relies on it: it sets `AGENTX_COORDINATOR_TOKEN` in the Pi process and registers its server with `authorization: Bearer ${AGENTX_COORDINATOR_TOKEN}`, so the agent's token is not in the server's config.
 - `exposure` decides how tools reach the model. `codemode`, the default: not declared; scripts in the `codemode` tool call them. `deferred`: found and loaded with `tool_search`. `direct`: declared like a built-in tool. Pi lists a server's instructions and `description` in the system prompt only for servers whose tools are not declared.
 - The first prompt waits up to 10 seconds for servers with `direct` tools, so their tools are in its request.
 - An MCP tool is an extension tool, named `mcp__<server>__<tool>` (`pi.registerTool` in `index.js`), so `tool_result` handlers get its result and can replace it; the session file keeps the result as they leave it. Its `content` is the server's content blocks, and text over 20 KB is already cut in the middle, with the whole text in a temp file named by `details.fullOutputPath` (`convertMcpResult` in `tools.js`). Replacing `content` drops `structuredContent`, the whole `CallToolResult`, which codemode scripts get.

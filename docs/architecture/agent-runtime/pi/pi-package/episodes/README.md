@@ -14,12 +14,11 @@ Pi runs each `agent_before_settle` handler with the entries the handlers before 
 
 An episode is one of Pi's runs: the message that starts it, any events steered into it, and all the model did, up to its end message ([D86](#d86)).
 
-- **It starts** at the first user message after the end message of the episode before it, or at the session's first user message. Every event reaches Pi as a user message, and so does what a person types in `agentx chat`.
+- **It starts** at the first user message after the end message of the episode before it, or at the session's first user message. Every event reaches Pi as a user message.
 - **It ends** with its end message, a custom message the model sees with the next episode: `Episode t3Kq9Zp0LmXa ended. It used about 12K tokens of your context.` Its `details` hold the same, `{ id, tokens }`. It starts no model call by itself.
 - **Its id** is its own, made like an event's id when it ends. Each attempt at an event is an episode of its own: each run ends, failed or not, with its end message.
 - Where an episode starts and ends comes from the session's entries as they were written, not from what the model sees: a fold or a compaction can take its first message or its end message out of the context.
 - What comes between an end message and the next user message belongs to no episode: a fold nudge and its turn, and the system messages that carry the prompt's sections.
-- An episode of a one-shot run, such as `agentx chat -p`, gets no end message: Pi's print mode answers with the last message only when it is the model's.
 
 <a id="tokens"></a>
 
@@ -35,8 +34,7 @@ Answers without usage, such as failed ones, do not count. With none, the whole e
 
 ## Known limits
 
-- A run cut off before its end message has no end, and the next episode on that thread takes it in: one a crash or a kill ended, and one aborted, as with Esc in `agentx chat`, for which Pi sends no `agent_before_settle`.
-- A one-shot run's episode has no end either, so the next episode on that thread takes it in.
+- A run cut off before its end message has no end, and the next episode on that thread takes it in: one a crash or a kill ended, and one aborted, as when its session is told to close, for which Pi sends no `agent_before_settle`.
 - In a session written before end messages had `details`, the old end messages end nothing: everything up to the first new end message is one episode, under its id. The ids that old fold summaries name are not found, so `fold` refuses in that thread. Removing the thread, or a new session, starts clean.
 - Each end message is a user-role message before the next episode's first message, so two user messages follow each other. The fake model of the tests takes that; real providers are not tested yet.
 
@@ -48,7 +46,7 @@ Answers without usage, such as failed ones, do not count. With none, the whole e
 - **Problem.** The agent needs names for what it folds and searches, where each part starts and ends, and what folding each would save. Events steered into a run share it.
 - **Decision.** An episode, one of Pi's runs, is the unit. It starts at the first user message after the previous episode's end, and ends with a message that gives its id, its own, and the tokens it added to the context, in its text and its `details`.
 - **Why.** One marker bounds both ends: the next user message after it is where the next episode starts, also the session's first. The end message shows the agent each episode's name and size, and a size per episode is all a fold needs; unlike a running total, it never goes stale. An id of its own makes each attempt at an event an episode of its own, and leaves event ids to the queue and the inbox. The session file keeps the end messages, where folds and indexing find the bounds, also when a fold or a compaction took them out of the context.
-- **Rejected.** A message of its own before an episode's first message: on a session's first run it would come before the run's system message, which providers then send as an update, not as the system prompt. An episode line in the event's metadata block: what a person types in `agentx chat` has no such block, so episodes would start in two ways.
+- **Rejected.** A message of its own before an episode's first message: on a session's first run it would come before the run's system message, which providers then send as an update, not as the system prompt. An episode line in the event's metadata block: one run takes several events, each with a block, so an episode would be named once per event.
 - **Rejected.** A line with the context's size on every tool result and event: the total is wrong after the next fold. A tag with an id on every message, as billion-context does: it costs tokens on every message for good.
 
 <a id="d95"></a>

@@ -4,36 +4,27 @@ The extension in every Pi session that hands a Pi thread's [events](../../../eve
 
 ## The event queue extension
 
-It claims the thread's events, sends them to Pi, records the session entry each became, and settles them when the run ends, at its first settle. The thread is the session's folder, `storage/sessions/<thread>/`. It works the same under `agentx chat` and `agentx run` ([D23](../../README.md#d23)), apart from [workers](#workers).
+It claims the thread's events, sends them to Pi, records the session entry each became, and settles them when the run ends, at its first settle. The thread is the session's folder, `storage/sessions/<thread>/`. Every session is one the [Pi runner](../../README.md#the-pi-runner) started for a thread with events, which nobody watches ([D32](#d32)).
 
 | When | What it does |
 |---|---|
-| `session_start` | Reads the agent's time zone, opens the queue, takes the thread's lease. Refuses a workflow's thread. |
+| `session_start` | Reads the agent's time zone, opens the queue, takes the thread's lease. Without the lease, it tells its host that another process runs the thread, and ends the session. |
 | `resources_discover` | Starts a one-second timer, once every extension has started ([D44](#d44)). |
-| every second | Checks the lease. If Pi is idle, claims the queued events and sends them as one user message, which starts a run. A worker with no work left ends the session. |
+| every second | Checks the lease. If Pi is idle, claims the queued events and sends them as one user message, which starts a run. With no work left on the thread, it ends the session. |
 | `context` (before every model call) | Writes the session entry id of each new user message to the events it holds. |
 | `turn_end` | Claims the events that may be steered and sends them as a steer, which Pi adds before the next model call. |
-| `agent_before_settle`, `agent_settled` | Settles the run's events at its first `agent_before_settle`, done or failed as Pi judged the run, before any turn that another extension adds after it, such as the [context extension's](../context/README.md#fold-nudges) turn to fold; `turn_end` steers nothing into that turn. An aborted run, which has no `agent_before_settle`, is settled at `agent_settled`. |
-| `input` | Refuses input in a session without the lease. |
+| `agent_before_settle`, `agent_settled` | Settles the run's events at its first `agent_before_settle`, done or failed as Pi judged the run, before any turn that another extension adds after it, such as the [context extension's](../context/README.md#fold-nudges) turn to fold; `turn_end` steers nothing into that turn. An aborted run has no `agent_before_settle`: at `agent_settled` its events get another attempt, since only an ending process aborts a run. |
 | `session_shutdown` | Stops the timer, gives up the lease, closes the queue. |
 | the process's `exit`, without `session_shutdown` | Gives the run's events in flight another attempt, gives up the lease, closes the queue ([D113](#d113)). |
 
-A session whose lease went to another process aborts its run and takes no more input or events.
+A session whose lease went to another process aborts its run, takes no more events, and ends.
 
 How this fits Pi ([Pi](../../pi-reference/README.md#delivering-messages)):
 
 - Pi has no event for "an event arrived" while idle, so the extension polls.
-- A one-shot run takes nothing from the queue ([D28](#d28)), nor does a session that is not saved (`--no-session`).
-- Pi does not say whether it took a message. So before a run, the extension checks that Pi has a model and a login. If not, a worker's events fail with the reason; in a person's session they wait, not taken, and the session says why once, since the person can still choose a model or log in. An event still in flight a minute after Pi went idle gets another attempt.
-- What goes wrong while the session is idle, such as a queue file that stays locked, is said once, in the session's UI or on its error output, which `agentx run` logs; the session tries again each second.
-- A session Pi picked itself (`-c`, `-r`, `/resume`) can lack the lease when another process runs that thread. The extension says so, and writes nothing to the session.
-
-### Workers
-
-The Pi runner starts Pi with `--agentx-worker`, a flag this extension registers, for a session nobody watches ([D32](#d32)):
-
-- A worker ends its session when its thread has no work left, or when it does not hold its thread. The Pi runner starts a new one when events arrive.
-- A worker's aborted run gets another attempt, since only an ending process aborts it. In a person's session, an abort is a choice, and the events become `cancelled`.
+- Pi does not say whether it took a message. So before a run, the extension checks that Pi has a model and a login. If not, the events fail with the reason, since nobody is there to choose a model or log in. An event still in flight a minute after Pi went idle gets another attempt.
+- What goes wrong while the session is idle, such as a queue file that stays locked, is said once to the session's host, the agent's process, which logs it; the session tries again each second.
+- The session ends itself when its thread has no work left. The Pi runner starts a new one when events arrive.
 
 ## What the model sees
 
@@ -60,8 +51,7 @@ A delivered event starts with `<`, so Pi never reads it as a slash command. The 
 
 ## Known limits
 
-- Only senders are checked for `<agentX-metadata`. Typed input that holds a block's opening tag with an event's id could mark that event delivered.
-- Aborting, closing or switching a terminal session during a run cancels its queued events, also those waiting inside Pi to be steered in. Pi may still put such an event into the session's next run.
+- Only senders are checked for `<agentX-metadata`. A user message an extension of the agent sends, with a block's opening tag and an event's id, could mark that event delivered.
 - An agent's extension that drops a block's opening tag from user messages makes delivered events look undelivered, so they are retried and fail.
 
 ## Decisions
@@ -79,18 +69,11 @@ A delivered event starts with `<`, so Pi never reads it as a slash command. The 
 - **Why.** No sender can fake a block, and the id links an event to its session entry.
 - **Rejected.** A Pi custom message: Pi keeps it apart from user messages and skips their input handling.
 
-<a id="d28"></a>
-### D28. Only a session that stays open takes events from the queue
-
-- **Decision.** One-shot runs (`-p`, `--mode json`) take nothing from the queue, though they hold their thread while they run.
-- **Why.** A one-shot run prints its last answer, and a steered event would replace the answer to the prompt that was asked.
-- **Consequence.** `agentx chat -p` does not drain a thread's queue.
-
 <a id="d32"></a>
-### D32. The Pi runner's sessions are workers, marked with `--agentx-worker`
+### D32. A session ends itself when its thread has no work, and an aborted run gets another attempt
 
-- **Decision.** The extension registers `--agentx-worker`, and the Pi runner passes it. A worker ends its session when its thread has no work, and its aborted runs get another attempt instead of `cancelled`.
-- **Why.** Only the extension takes a thread's events, so only it can tell without a race that nothing is left. Unlike an environment variable, a flag is visible and not inherited by the commands the agent runs.
+- **Decision.** The extension ends its session when its thread has no work left, or when it does not hold the thread. A run that is aborted ends the attempt of its events, which go back to the queue.
+- **Why.** Only the extension takes a thread's events, so only it can tell without a race that nothing is left. Nobody watches a session ([D124](../../../agent/README.md#d124)), so only a process that ends aborts a run, and its events are still owed.
 
 <a id="d44"></a>
 ### D44. The session takes events only once every extension has started
@@ -102,7 +85,7 @@ A delivered event starts with `<`, so Pi never reads it as a slash command. The 
 <a id="d113"></a>
 ### D113. A session that ends without closing gives its events back as its process exits
 
-- **Problem.** In RPC mode, Pi exits at once, without closing its session, when a write to its output fails ([Pi](../../pi-reference/README.md#rpc-mode)). When `agentx run` dies, each Pi process it started writes to a pipe nobody reads and exits this way. Unless closing the session on its input's end has settled the run first, which on Linux it often has not, the run's events stay in flight, and the thread stays held, until the lease runs out two minutes later.
+- **Problem.** In RPC mode, Pi exits at once, without closing its session, when a write to its output fails ([Pi](../../pi-reference/README.md#rpc-mode)). When the agent's process dies, each Pi process it started writes to a pipe nobody reads and exits this way. Unless closing the session on its input's end has settled the run first, which on Linux it often has not, the run's events stay in flight, and the thread stays held, until the lease runs out two minutes later.
 - **Decision.** Once the session holds its thread, the extension listens for its process's `exit`, until `session_shutdown`. If the process exits first, the run's events in flight get another attempt, as when the session closes during a run, and the lease is given up.
 - **Why.** Node runs `exit` listeners on `process.exit()` and on an uncaught exception, which are how Pi ends then. The queue is synchronous, as an `exit` listener needs, and the extension is the one code in that process that knows the thread and its events.
 - **Rejected.** Ignoring the failed write: Pi exits on it anyway. The next runner checking whether the lease's process is alive: a process id can be reused, and in a sandbox another process's id means nothing.

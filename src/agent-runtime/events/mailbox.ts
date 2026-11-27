@@ -1,6 +1,5 @@
-// An agent's inbox and outbox: a folder per event, kept, and an empty marker per event that waits. Every event reaches an agent through its inbox,
-// and every event it sends leaves through its outbox, which the coordinator takes. Plain files, each written once, so any number of processes
-// can write one mailbox without a lock, across a sandbox's boundary too.
+// An agent's inbox: a folder per event, kept, and an empty marker per event that waits. Every event reaches an agent through its inbox, which only
+// the host writes. Plain files, each written once, so any number of processes can write one mailbox without a lock, across a sandbox's boundary too.
 
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -16,25 +15,18 @@ export interface Mail {
 	event: NewEvent & { key: string };
 	/** The harness's `agentX-` lines. */
 	facts: Record<string, string>;
-	/** In an outbox: the agent it is for. */
-	to?: string;
-	/** In an outbox: the thread that sent it, with the workflow when one did. The agent that sent it is the outbox's own, which it does not name. */
-	from?: { thread: string; workflow?: string };
 }
 
 /** The agent's inbox folder, from its storage folder: `storageOf` inside the agent, `centralStorage` in the coordinator. */
 export const inbox = (storage: string) => join(storage, "workspace", "inbox");
 
-/** The agent's outbox folder, from its storage folder. */
-export const outbox = (storage: string) => join(storage, "workspace", "outbox");
-
 /**
- * The mailbox `box` (`inbox` or `outbox`) of the agent's central storage folder `storage`, as the host reaches it. Throws when a folder on the way is a
- * link: the agent owns its storage, and could point its mailbox at another folder of the host, such as another agent's inbox.
+ * The inbox of the agent's central storage folder `storage`, as the host reaches it. Throws when a folder on the way is a link: the agent owns its
+ * storage, and could point its inbox at another folder of the host, such as another agent's inbox.
  */
-export function hostBox(box: (storage: string) => string, storage: string): string {
+export function hostInbox(storage: string): string {
 	let path = storage;
-	for (const name of ["", ...relative(storage, box(storage)).split(sep)]) {
+	for (const name of ["", ...relative(storage, inbox(storage)).split(sep)]) {
 		path = join(path, name);
 		if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${path} is a link, which the host does not follow in an agent's storage.`);
 	}
@@ -53,8 +45,8 @@ const eventFile = "event.json";
 // What a file of an event may be called: a plain name, with no folder in it, nothing hidden, and not the harness's file.
 const isFileName = (name: string) => name !== "" && name === basename(name) && !name.startsWith(".") && name !== eventFile;
 
-/** The id of the event with `key` for the agent `receiver`: sending again gets the same id, and the same key sent to two agents gets two. */
-export const mailId = (receiver: string, key: string) => createHash("sha256").update(`${receiver}\0${key}`).digest("base64url").slice(0, 12).replace(/^-/, "_");
+// The id of the event with `key` for the agent `receiver`: sending again gets the same id, and the same key sent to two agents gets two.
+const mailId = (receiver: string, key: string) => createHash("sha256").update(`${receiver}\0${key}`).digest("base64url").slice(0, 12).replace(/^-/, "_");
 
 /**
  * A new event for the agent `receiver`, checked, with `files`, sent at `sentAt`. Its id is made from the receiver and its key, a random one when it has none.
@@ -159,19 +151,6 @@ export function read(box: string, id: string): Mail | undefined {
 	const mail: unknown = JSON.parse(readFileSync(file, "utf8"));
 	if (typeof mail !== "object" || mail === null || Array.isArray(mail) || (mail as Mail).id !== id) throw new Error(`${file} is not this event.`);
 	return mail as Mail;
-}
-
-/** The paths of the event's own files in its folder `id` of `box`, whatever its event.json says; throws on one that is not a plain file, such as a link. */
-export function filesIn(box: string, id: string): string[] {
-	const folder = join(box, id);
-	// By name, so the line that names them reads the same each time.
-	return readdirSync(folder)
-		.sort()
-		.filter((name) => name !== eventFile)
-		.map((name) => {
-			if (!lstatSync(join(folder, name)).isFile()) throw new Error(`\`${name}\` in its folder is not a plain file.`);
-			return join(folder, name);
-		});
 }
 
 /** Ends the wait of an event: deletes its marker. */

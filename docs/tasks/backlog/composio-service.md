@@ -1,18 +1,18 @@
 ---
 name: composio-service
 title: Make each agent's Composio triggers
-description: The Composio service, which already takes Composio's webhook, makes the triggers declared for each agent, with a key of its own that is never passed to the agent.
+description: The Composio service, which already takes Composio's webhook and is the agents' way to Composio's tools, makes the triggers declared for each agent, with the project's key, which no agent holds.
 type: feature
 priority: none
 status: idea
 modules: [coordinator-runtime/services/composio, agent-runtime/agent, agent-runtime/pi/pi-package/composio]
 created: 2026-11-13
-updated: 2026-11-15
+updated: 2026-11-27
 ---
 
 # Make each agent's Composio triggers
 
-Part 2 of the [Composio service](../../architecture/coordinator-runtime/services/composio/README.md), whose webhook is built ([part 1](../done/5-composio-webhook.md)).
+Part 2 of the [Composio service](../../architecture/coordinator-runtime/services/composio/README.md). Built of the service: its webhook ([part 1](../done/5-composio-webhook.md)), and the agents' sessions, tools and MCP requests through it, with the project's key ([agent-secrets](agent-secrets.md), [D122](../../architecture/coordinator-runtime/services/composio/README.md#d122)). What remains is the triggers.
 
 ## The triggers
 
@@ -31,8 +31,8 @@ The same check, with a full project key and Gmail's `GMAIL_NEW_GMAIL_MESSAGE`:
 
 A Composio key belongs to the whole Composio project, and no key can be limited to one user id. A trigger call names any user id, or only a trigger id, and the key accepts it. All agents of a project share one Composio project, each with its own user id. So a key that can make triggers can make, change or delete any agent's triggers, or send their events elsewhere with `egress_url`.
 
-- The agents' key, `COMPOSIO_API_KEY`, is a scoped key for sessions only ([Composio](../../architecture/agent-runtime/pi/pi-package/composio/README.md)), so it cannot touch triggers. It must stay that way: a full project key there would give every agent every trigger and the webhook's secret, and a sandbox would not help.
-- Pick: **the coordinator's key gets Triggers**. `COMPOSIO_COORDINATOR_API_KEY`, in `agent-x/.env`, which no agent reads, already exists: the [Telegram service](../../architecture/coordinator-runtime/services/telegram/README.md#d77) connects bots with it, with Auth configs and Connected accounts. The Composio service names it in its `secrets` too, and always sends the agent's own user id.
+- No agent holds a Composio key: `COMPOSIO_API_KEY` is the coordinator's, in `agent-x/.env`, and the Composio service adds it to the agents' calls ([D122](../../architecture/coordinator-runtime/services/composio/README.md#d122)).
+- Pick: **that key, with Triggers added to its permissions**. The Composio service always sends the agent's own user id.
 - Rejected: tools in agentx's Pi package that call the trigger API with that key. The key would be in the agent's process by design, so even sandboxes could not keep it from the agent. agentx would also own tools over Composio's REST API, which [D40](../../architecture/agent-runtime/pi/pi-package/composio/README.md#d40) avoids.
 - Rejected: a command the developer runs to make triggers. The key would move to laptops, and nothing would turn triggers back on after a person reconnects an account.
 
@@ -60,13 +60,13 @@ The coordinator makes Composio match a list of triggers for each agent. The list
    - An agent with no declarations keeps the triggers its user id has. An empty list turns them all off.
    - When Composio refuses one of the agent's declarations, the coordinator adds an event for the agent with the name and Composio's answer, so the agent learns of it.
    - The coordinator keeps each trigger id it got back, with its agent, name and connected account, in memory. An event whose trigger id it does not know is added as the webhook adds any event, without waiting. After the answer, the coordinator matches that agent once more, once per unknown id.
-   - Without `COMPOSIO_COORDINATOR_API_KEY`, or with Composio out of reach, `serve` logs it and starts anyway. Events are still delivered, and the next match tries again.
+   - Without the coordinator's Composio key, or with Composio out of reach, `serve` logs it and starts anyway. Events are still delivered, and the next match tries again.
 3. **Events of declared triggers** carry `trigger-name: <name>` in their metadata, so a router can tell them apart. The trigger id also finds the agent when an event's `user_id` is null.
 4. **Composio's other events.** The subscription also sends `composio.trigger.disabled` (Composio turned a trigger off, for example because the account's login expired), `composio.connected_account.expired` and `composio.connected_account.activated`, all V3 only. Their `data` names a trigger or an account by `data.id`, and the user id in the two account events is one Composio marks as going away. So the coordinator finds the agent by the trigger ids and connected accounts it knows from matches and from earlier events, and adds the first two as events for that agent, so its router can tell a person. The third starts a match, which turns triggers back on once a person has reconnected the account: Composio does not.
 5. **Tests.** The fake Composio gets the trigger routes. For an agent that declares a trigger: `serve` upserts it with the agent's user id; another active trigger of that user id is turned off, but not when an upsert fails, and a trigger of another user id is left alone; a changed config turns the old trigger off; a declaration the agent adds to its file is upserted; an event of the declared trigger carries its name; an `expired` event for its account reaches the agent; an `activated` event upserts again. An agent without declarations keeps its triggers. A change of triggers keeps each thread's Composio session, since it is not in the settings.
 6. **Check against Composio by hand**, through `serve`, with a scoped key that has only Triggers read and write: a Gmail trigger declared in an agent's knowledge, and an email that reaches its router. It settles what the 2026-11-13 check left open: whether such a key can upsert, list, turn off and delete; whether `user_ids` filters the list (two user ids, each with triggers); whether reconnecting an account keeps its id; what the three lifecycle events carry; and whether Composio's dashboard can choose the subscription's events.
 7. **Docs.** The agent doc's knowledge table and [customize an agent](../../user_guides/customize_an_agent.md); a triggers section and decisions in the Composio doc; the coordinator's doc; the harness prompt (the agent's declarations); the server guide. The guide says:
-   - Create the coordinator's key in Composio's dashboard (Settings, API Keys, with Triggers read and write; the docs give no other way), and keep `COMPOSIO_API_KEY` the scoped session key.
+   - Create the coordinator's key in Composio's dashboard (Settings, API Keys; the docs give no other way): `COMPOSIO_API_KEY` with Triggers read and write beside its session permissions.
    - Add the three events to the webhook subscription. If the dashboard cannot choose events, that takes one `PATCH /api/v3.1/webhook_subscriptions/{id}` with all four in `enabled_events`, made by hand with a key that has Webhooks write.
    - A trigger the coordinator logs as `poll` keeps polling until it is deleted by hand once; the next match then makes it again, realtime where Composio can.
 

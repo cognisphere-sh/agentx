@@ -36,16 +36,16 @@ The memory extension's `episode_read` gives a folded episode back ([memory](../m
 
 ## Fold nudges
 
-When an episode ends, outside a one-shot run, and the episodes since the last fold nudge added more than `foldNudgeEvery` tokens, as their end messages give ([episodes](../episodes/README.md#tokens)), the extension adds a fold nudge after the end message and asks Pi for one more turn (`continue: true` from `agent_before_settle`) ([D89](#d89)).
+When an episode ends, and the episodes since the last fold nudge added more than `foldNudgeEvery` tokens, as their end messages give ([episodes](../episodes/README.md#tokens)), the extension adds a fold nudge after the end message and asks Pi for one more turn (`continue: true` from `agent_before_settle`) ([D89](#d89)).
 
 - A fold nudge needs an episode besides the newest, which stays, and comes only after an episode that succeeded.
 - It gives the context's size, as Pi estimates it, of the window, and the instructions to fold: what to fold first and what never, how to give the ranges, the rules for a summary, and to say only that when nothing should be folded. They leave the context with it, so they cost tokens only during its turn.
-- When that turn ends, at the next `agent_before_settle`, the fold nudge and everything after it leave the context: the agent's calls, their results and its answer. A message a person types into the turn, in `agentx chat`, stays, with what follows it. A turn cut off by an abort leaves the fold nudge until the end of the next episode.
+- When that turn ends, at the next `agent_before_settle`, the fold nudge and everything after it leave the context: the agent's calls, their results and its answer. A turn cut off by an abort leaves the fold nudge until the end of the next episode.
 - The event queue settles an episode's events at the run's first settle, before the turn to fold, so that turn, failed or cut off, does not touch them, and it steers nothing into the turn: an event that arrives meanwhile starts the next episode ([event queue](../event-queue/README.md#the-event-queue-extension)).
 
 ## Compaction
 
-Pi compacts by itself when the context passes the window less `compaction.reserveTokens`, after the model refused a context as too long, and when a person types `/compact`, with its own cut and summary. Its cut can fall inside an episode. A fold of that episode puts its summary on the first message the model still sees of it.
+Pi compacts by itself when the context passes the window less `compaction.reserveTokens`, and after the model refused a context as too long, with its own cut and summary. Its cut can fall inside an episode. A fold of that episode puts its summary on the first message the model still sees of it.
 
 ## The prompt cache
 

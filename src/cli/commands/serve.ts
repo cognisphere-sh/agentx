@@ -28,7 +28,7 @@ export async function serve(cwd: string, args: string[]): Promise<void> {
 	// The services say why they are off; nothing else says an agent cannot reach its model until it runs. One at a time: they share the project's login.
 	for (const { agent, root } of coordinator.agents) {
 		const provider = modelProvider(root);
-		if (provider !== undefined && !(await hasModelLogin(root, provider))) console.error(`Agent "${agent}" has no ${provider} login, so it cannot think: log in with agentx chat auth login ${provider} in its folder.`);
+		if (provider !== undefined && !(await hasModelLogin(root, provider))) console.error(`Agent "${agent}" has no ${provider} login, so it cannot think: log in with agentx login ${provider}.`);
 	}
 	await done;
 }

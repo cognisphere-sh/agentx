@@ -2,7 +2,6 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { agentEnvFile } from "../../agent-runtime/agent-env.js";
 import { nameRule } from "../../agent-runtime/events/queue.js";
 import { configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { ensureStorage } from "../../agent-runtime/storage.js";
@@ -33,6 +32,6 @@ export function initAgent(name: string, cwd: string): void {
 
 Next:
   describe it in ${configFile(agentX)}, for the other agents
-  put its keys, such as COMPOSIO_API_KEY, in ${agentEnvFile(root)}
-  cd ${root} && agentx chat    # talk to the agent; agentx run runs it on its own`);
+  agentx dev    # runs it with the project's other agents and the web app
+  agentx event deliver --agent ${name} "<text>"    # gives it an event`);
 }

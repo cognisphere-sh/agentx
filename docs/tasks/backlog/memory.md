@@ -40,7 +40,7 @@ All three are MIT, so copied code keeps its source's MIT notice. billion-context
 
 ## Shared choices
 
-- **Where it runs.** Extensions in agentx's Pi package, so the agent is the same under `agentx chat` and `agentx run`. Skills and episodic memory are always on. A part with something to set has a key under `agentx.memory` in the agent's `.pi/settings.json` (`compaction`, `dream`), and can be turned off there.
+- **Where it runs.** Extensions in agentx's Pi package, so every session of every agent has them. Skills and episodic memory are always on. A part with something to set has a key under `agentx.memory` in the agent's `.pi/settings.json` (`compaction`, `dream`), and can be turned off there.
 - **Where state lives.** What lasts is in the agent's knowledge, `.pi/knowledge/`, checked in; what can be built again is state, in `storage/`:
   - the skills the agent writes, in `.pi/knowledge/skills/`, the folder a new agent's settings already list;
   - the index and dream's state in `storage/memory/`.
@@ -165,7 +165,7 @@ An OpenAI-compatible `/v1/embeddings` endpoint, whose URL and model are in the p
   ```
 
   A new agent's template has this schedule. The developer changes its cron, or removes it.
-- The event goes through the queue and the Pi runner like any other. `agentx chat --thread-id dream` shows the thread.
+- The event goes through the queue and the Pi runner like any other. Its session is in `storage/sessions/dream/`.
 - When no episode is new since its last mark, dream ends at once, with one short model call.
 - The scheduler is a coordinator service, so dream runs only under `agentx serve`.
 
@@ -251,7 +251,7 @@ Sub-agents (step 5) keep neither.
 - At the end of each run, the extension sends the sub-agent's final message to the parent as an event, from the sub-agent's thread.
   - Its prompt says to put all its findings in that message: what it found and did, with paths, ids and sources.
   - When it needs an answer, its final message asks. The parent answers with a follow-up.
-- Tools that reach people directly, such as Composio's Telegram tools, are the parent's to give. The harness prompt tells it not to.
+- Tools that reach people directly, such as the Telegram service's, are the parent's to give. The harness prompt tells it not to.
 
 ### Memory
 

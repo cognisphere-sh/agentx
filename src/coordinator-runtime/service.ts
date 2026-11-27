@@ -1,5 +1,5 @@
 // A coordinator service: a part of `agentx serve` besides running the agents, such as the relay between agents or the scheduler. Each one is set up in
-// onStart, polls with `context.every`, declares its API in `routes`, served under /services/<name>/, and stops in onStop, after the agents have stopped.
+// onStart, polls with `context.every`, declares its API in `routes`, served under /services/<name>/, and stops in onStop, after the agents have stopped. A service whose secret a person submits while it runs is stopped, made anew and started with it.
 
 import type { EventFile } from "../agent-runtime/events/mailbox.js";
 import type { NewEvent } from "../agent-runtime/events/queue.js";
@@ -22,6 +22,8 @@ export interface ServiceContext {
 	secrets: Record<string, string>;
 	/** The agents the coordinator runs. */
 	agents: ServiceAgent[];
+	/** The project's central storage folder, `agent-x/storage/`, where a service keeps what is the project's, in a file whose name starts with a dot. */
+	storage: string;
 	/** The project's public address, `publicUrl` in agentx.json, for a service that tells an external service where to send. */
 	publicUrl?: string;
 	/** Whether the coordinator is stopping: the agents drain, and the services still run. */
@@ -51,7 +53,7 @@ export interface ServiceDefinition {
 	routes?: Route[];
 	/** Sets it up; a throw leaves it off. */
 	onStart?(context: ServiceContext): void | Promise<void>;
-	/** Runs after the agents have stopped and its polling has ended. */
+	/** Runs once its polling has ended: after the agents have stopped, or before it starts again with a secret a person submitted. */
 	onStop?(): void | Promise<void>;
 }
 
@@ -69,7 +71,7 @@ export abstract class Service implements ServiceDefinition {
 	/** Sets the service up: checks its config and secrets, and starts its polling. A throw leaves it off; the coordinator goes on. */
 	onStart(_context: ServiceContext): void | Promise<void> {}
 
-	/** Runs after the agents have stopped and the service's polling has ended. */
+	/** Runs once the service's polling has ended: after the agents have stopped, or before it starts again with a secret a person submitted. */
 	onStop(): void | Promise<void> {}
 }
 

@@ -40,7 +40,7 @@ export const pinsAgentx = (dir: string) => agentxDependency(dir) !== undefined;
 /** Runs the agentx CLI `cli` with `args` in this terminal, and resolves to its exit status. */
 export async function runCli(cli: string, args: string[]): Promise<number> {
 	const copy = spawn(process.execPath, [cli, ...args], { stdio: "inherit" });
-	// A terminal's Ctrl-C reaches the copy too, which decides what it means, as `agentx run` lets running work finish.
+	// A terminal's Ctrl-C reaches the copy too, which decides what it means, as the agent's process lets running work finish.
 	// Ignored here, this process waits for that copy instead of ending first.
 	process.on("SIGINT", () => {});
 	// A SIGTERM sent to this process alone, as by `kill` or a process manager, is passed on, so the copy never runs on by itself.

@@ -86,7 +86,7 @@ test("a silent event starts no run and a do-not-steer event enters none", () => 
 	queue.close();
 });
 
-test("settling: done for what Pi saved, three attempts before failed, and an abort cancels everything in flight", () => {
+test("settling: done for what Pi saved, and three attempts before failed", () => {
 	const root = agentRoot();
 	const queue = new Queue(root);
 	queue.acquire("main");
@@ -95,12 +95,12 @@ test("settling: done for what Pi saved, three attempts before failed, and an abo
 
 	queue.claim("main");
 	queue.delivered("main", [saved], "entry-1");
-	queue.settle("main", "done");
+	queue.settle("main");
 	assert.deepEqual([message(saved).status, message(saved).entryId], ["done", "entry-1"]);
 	assert.equal(message(unsaved).status, "in_flight", "a message Pi has not saved is not done");
 
 	queue.delivered("main", [failing], "entry-2");
-	queue.settle("main", { error: "model down" });
+	queue.settle("main", "model down");
 	assert.deepEqual([message(failing).status, message(failing).error], ["queued", "model down"]);
 	assert.equal(message(unsaved).status, "in_flight", "a failed run settles only what it was given");
 	queue.fail("main", "not taken");
@@ -112,12 +112,6 @@ test("settling: done for what Pi saved, three attempts before failed, and an abo
 	}
 	assert.equal(message(failing).status, "failed");
 	assert.equal(queue.hasWork("main"), false);
-
-	const [given, held] = ["given", "held by Pi"].map((content) => queue.enqueue({ threadId: "main", content }));
-	queue.claim("main");
-	queue.delivered("main", [given], "entry-3");
-	queue.settle("main", "cancelled");
-	assert.deepEqual([message(given).status, message(held).status], ["cancelled", "cancelled"]);
 	queue.close();
 });
 

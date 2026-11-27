@@ -1,4 +1,4 @@
-// WorkflowRunner: one of the three loops of `agentx run`. It runs the events of workflow threads, `workflow.<name>`: each in a child process
+// WorkflowRunner: one of the three loops of the agent's process. It runs the events of workflow threads, `workflow.<name>`: each in a child process
 // of its own, one event at a time per workflow, a few workflows at once. A run is never retried, because it may have done part of its work.
 // When one fails, the agent hears of it: an event on the workflow's babysitter thread says why and where the log is.
 
@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Call, callFunction } from "../functions/function-call.js";
 import { type Event, Queue, withoutBlockTag, workflowName, workflowPrefix } from "../events/queue.js";
-import { sendEvent } from "../events/send-event.js";
+import { callService } from "../coordinator-call.js";
 import { babysitterThread, loadWorkflows } from "./workflows.js";
 
 // How often the queue is checked for workflow events.
@@ -67,7 +67,7 @@ export class WorkflowRunner {
 		const cutOff = this.queue.inFlightIds(thread);
 		// A run is never repeated, so events left in flight fail instead of going back to the queue.
 		if (!this.queue.acquire(thread, false)) return;
-		for (const id of cutOff) this.report(name, id, "cut off: agentx run stopped during the run, so the workflow may still have been running");
+		for (const id of cutOff) this.report(name, id, "cut off: the agent's process stopped during the run, so the workflow may still have been running");
 		const event = this.queue.claimOldest(thread);
 		const workflow = loadWorkflows(this.agentRoot).get(name);
 		if (event === undefined || workflow === undefined) {
@@ -119,11 +119,9 @@ export class WorkflowRunner {
 			"",
 			`Its log: \`${runLog(name, eventId)}\`.`,
 		].join("\n");
-		try {
-			// Sent as the workflow's own events are, from its babysitter thread, through the agent's outbox; the coordinator delivers it.
-			sendEvent(this.agentRoot, { threadId: thread, content, key: `failed:${eventId}`, metadata: { source: `workflow.${name}` } }, { thread, workflow: name });
-		} catch (error) {
-			console.error(`${workflowPrefix}${name}: the failure of ${eventId} could not be reported to ${thread}: ${(error as Error).message}`);
-		}
+		// Sent as the workflow's own events are, from its babysitter thread, through the coordinator's relay.
+		callService(this.agentRoot, "relay", "send", { event: { threadId: thread, content, key: `failed:${eventId}`, metadata: { source: `workflow.${name}` } } }, { thread, workflow: name }).catch((error: Error) =>
+			console.error(`${workflowPrefix}${name}: the failure of ${eventId} could not be reported to ${thread}: ${error.message}`),
+		);
 	}
 }
