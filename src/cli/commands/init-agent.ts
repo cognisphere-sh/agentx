@@ -41,6 +41,6 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 
 Next:
   describe it in ${configFile(agentX)}, for the other agents
-  set its values in ${join(agentX, ".env")}, such as its Telegram bot's token, or give them when agentx dev asks
+  set its values in ${join(agentX, ".env")}, such as its Telegram bot's token
   agentx dev    # runs it with the project's other agents and the web app`);
 }

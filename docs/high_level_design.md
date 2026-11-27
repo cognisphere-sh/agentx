@@ -49,14 +49,12 @@ The agentx repository itself is laid out in [README.md](../README.md#repository-
 
 ```mermaid
 flowchart TD
-  CLI["cli/"] --> COORD["coordinator-runtime/coordinator"] & LAUNCH["pi/pi-launch"] & MEMDB["pi-package memory/index-db"]
-  CLI --> DEP["cli/deploy"] --> COORD & BR
-  CLI & DEP --> ML["pi/model-login"]
+  CLI["cli/"] --> COORD["coordinator-runtime/coordinator"] & LAUNCH["pi/pi-launch"] & MEMDB["pi-package memory/index-db"] & ML["pi/model-login"] & BR
   COORD --> MGR["agent-manager"] & SVC["service"] & DELY["services/relay"] & SCHED["services/scheduler"] & CMP["services/composio"] & TG["services/telegram"] & WH["services/webhooks"] & API["services/api"]
   DELY & SCHED & CMP & TG & WH & API --> SVC
   DELY & SCHED & CMP & TG & WH & API --> DELIV["coordinator-runtime/deliver-event"]
   API & WH --> STORE["secret-store"] & PAGE["secret-page"]
-  COORD & DEP --> CV["config-values"]
+  COORD & CLI --> CV["config-values"]
   API & WH --> AUTH
   DELY & TG --> AF["agent-file"]
   COORD --> CALL
@@ -85,8 +83,7 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 
 | Module | Files | Responsibility | Depends on | Doc |
 |---|---|---|---|---|
-| CLI | `src/cli/` | Parses commands and hands each to a runtime: creates and upgrades projects and agents, removes a thread with its episodes, logs the project in to a model provider, runs every agent. Runs the agentx the project pins | coordinator, supervisor (stop signals), queue, agent, storage, project config, pi-launch, the model login check, the memory index's file | [cli](architecture/cli/README.md) |
-| Deploy | `src/cli/deploy/` | `agentx dev`, a project on a laptop with an ngrok tunnel, and `agentx server`, on an Ubuntu server with Caddy and systemd user services; the logins and keys both ask for, and the web app's builds beside the running one | coordinator, project config, the model login check, browser | [cli](architecture/cli/README.md#running-a-project) |
+| CLI | `src/cli/` | The developer's commands | coordinator, supervisor (stop signals), queue, agent, storage, project config, pi-launch, the model login check, the memory index's file, browser | [cli](architecture/cli/README.md) |
 | Project | `templates/` | The generated repo: `web/` and `agentx/` | | [cli](architecture/cli/README.md#the-project) |
 | Agent | `agent-env.ts`, `storage.ts`, `project-config.ts`, `time-zone.ts`, `coordinator-call.ts` | An agent's directory, its storage and the link to it, the environment of its processes, its time zone and times as it reads them, the project's agents and canSendTo, and its calls to the coordinator's services, with its own token | queue (for name rules) | [agent](architecture/agent-runtime/agent/README.md) |
 | Supervisor | `src/agent-runtime/supervisor/` | The agent's process: the three loops, restarting a loop that crashes, the heartbeat, stopping | event router, Pi runner, workflow runner, storage | [supervisor](architecture/agent-runtime/supervisor/README.md) |
@@ -112,7 +109,7 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 
 ## Lifecycles
 
-**A project.** `agentx init-project my-project` copies the template, pins `@cognisphere-sh/agentx`, and runs `git init`. `agentx init-agent main` creates `agentx/agents/main`, its storage and the link to it, lists it in `agentx.json` with its Telegram bot, and adds a line to `agentx/.env` for each variable `agentx.json` names that the file lacks. `agentx remove-thread <id>`, in an agent, deletes one thread's sessions and its episodes in the agent's memory, the same way; not while the thread runs or has events waiting. `agentx upgrade-project` moves the project to the latest agentx, then adds the settings, keys and ignored files of its templates that the project and its agents lack. `agentx dev` runs the project on a laptop: it asks for the logins and keys it lacks, runs `deploy/check.sh`, opens an ngrok tunnel, and runs the agents and `next dev`. On an Ubuntu server, `agentx server setup` makes the server ready, with Caddy for HTTPS, and `agentx server start` builds the web app beside the running one and runs both as systemd user services.
+**A project.** The developer makes, upgrades and runs a project with the [CLI](architecture/cli/README.md).
 
 **The coordinator** (`agentx serve`). It starts, reads `agentx.json` once, and starts its services, each with its config there and the values of the variables it names: agentx's, always on, the relay, the scheduler, Composio, Telegram, webhooks and api, then the project's own in `agentx/services/` that it lists. One that fails to load or start is off; the rest go on. Then it starts its API server, with its own routes, which report, start and stop the agents with the API token, and the services' routes under `/services/<name>/`, writes each listed agent with a folder its address and a token of the agent's own, and starts an AgentManager per agent, whose process gets the coordinator's environment without the variables `agentx.json` names. Each second the scheduler fires the schedules that are due; the relay delivers each event an agent sends as the agent's call asks. The first SIGINT or SIGTERM lets the agents finish their running work, the second stops it, while the services go on, except the scheduler, which fires nothing during a stop. Then the services stop, the last started first, and the server closes.
 
@@ -144,7 +141,7 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 
 | Built | Planned |
 |---|---|
-| CLI: `init-project`, `init-agent`, `upgrade-project`, `serve`, `dev`, `server`, `login`, `remove-thread` | Sandboxes |
+| The [CLI](architecture/cli/README.md) | Sandboxes |
 | The agent's process: router loop, Pi runner, workflows, with the coordinator's services as their one way out, heartbeat | |
 | `agentx serve`: agent processes, restarts, the API server with the API token and agent controls, services: the relay, the scheduler, Composio with each agent's triggers and its webhook, Telegram, the agents' webhooks with their checks and answers and each machine's URLs, outside APIs, with the agents' own, whose secrets people submit, and the project's own in `agentx/services/`; the routes agents call, each agent with a token of its own | The web app's use of the API: agent controls, events from people, answers back |
 | Pi package: harness prompt, event queue, Composio, the `service` tool with the list of routes, skills as sections with versions, and skills for the browser, Telegram, routers, workflows, schedules and webhooks | Memory: episodic search by meaning, then dream, task logs and sub-agents; hints later |
@@ -152,4 +149,4 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 | The agent's browser: `agentx-browser` and its profiles | |
 | The agent's context: episodes and the tokens each added, folds of episodes, fold nudges | |
 | Episodic memory: every thread's episodes, searched by keyword and read back | |
-| A project on a laptop (`agentx dev`, with an ngrok tunnel) and on an Ubuntu server (`agentx server`, with Caddy and systemd), asking for the logins and keys it lacks | Other server targets, such as AWS or GCP |
+| | Other server targets, such as AWS or GCP |

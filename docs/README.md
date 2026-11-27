@@ -40,7 +40,7 @@ New here: [quick start](user_guides/quick_start.md).
 
 ## Decisions
 
-Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D135**.
+Each decision is in the "Decisions" section of the module it affects; the CLI has none. Numbers are not used again; the next free number is **D135**.
 
 | # | Decision | Module |
 |---|---|---|
@@ -49,11 +49,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D4](architecture/agent-runtime/agent/README.md#d4) | Starting an agent changes nothing that is checked in | agent-runtime/agent |
 | [D5](architecture/agent-runtime/agent/README.md#d5) | The system prompt comes from an extension | agent-runtime/agent |
 | [D6](architecture/agent-runtime/agent/README.md#d6) | Every Pi session starts with `-nc` and `--approve` | agent-runtime/agent |
-| [D7](architecture/cli/README.md#d7) | `init-project` runs `git init`, which bounds Pi's search for skills | cli |
 | [D11](architecture/agent-runtime/pi/pi-package/README.md#d11) | agentx's Pi package ships in the agentx package | agent-runtime/pi/pi-package |
-| [D12](architecture/cli/README.md#d12) | npm package `@cognisphere-sh/agentx`; the command is `agentx` | cli |
-| [D14](architecture/cli/README.md#d14) | `web/` and `agentx/` are independent packages | cli |
-| [D15](architecture/cli/README.md#d15) | Any `agentx` hands over to the copy the project pins | cli |
 | [D16](architecture/agent-runtime/pi/pi-package/README.md#d16) | Whoever starts Pi passes agentx's part of the config | agent-runtime/pi/pi-package |
 | [D17](architecture/agent-runtime/agent/README.md#d17) | One Pi agent directory per project, `agentx/.pi` | agent-runtime/agent |
 | [D19](architecture/agent-runtime/events/README.md#d19) | SQLite through Node's built-in `node:sqlite` | agent-runtime/events |
@@ -74,7 +70,6 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D42](architecture/agent-runtime/pi/pi-package/README.md#d42) | The package's manifest lists its extensions in the order they load | agent-runtime/pi/pi-package |
 | [D43](architecture/agent-runtime/agent/README.md#d43) | Each agent's own variables go in its gitignored `.env`, which holds no secret; the environment wins | agent-runtime/agent |
 | [D44](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d44) | The session takes events only once every extension has started | agent-runtime/pi/pi-package/event-queue |
-| [D45](architecture/cli/README.md#d45) | Every command is the developer's and runs in the project; none gives an agent an event | cli |
 | [D46](architecture/agent-runtime/supervisor/README.md#d46) | An agent runs in one process: a supervisor with three loops | agent-runtime/supervisor |
 | [D47](architecture/agent-runtime/events/README.md#d47) | What reaches an agent is an event, and its thread decides who takes it | agent-runtime/events |
 | [D48](architecture/agent-runtime/events/README.md#d48) | Only the agent sends, with a call to the relay; only the coordinator delivers, with `deliverEvent` | agent-runtime/events |
@@ -117,23 +112,15 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D91](architecture/agent-runtime/pi/pi-package/memory/README.md#d91) | Each session indexes only its own episodes, when a run settles, from the last end message it indexed | agent-runtime/pi/pi-package/memory |
 | [D92](architecture/agent-runtime/pi/pi-package/memory/README.md#d92) | A search matches any of its words, each a phrase of its own, with one hit per episode | agent-runtime/pi/pi-package/memory |
 | [D93](architecture/coordinator-runtime/services/telegram/README.md#d93) | An album is one event, gathered after each part is answered | coordinator-runtime/services/telegram |
-| [D94](architecture/cli/README.md#d94) | A person removes a thread with `agentx remove-thread`, which takes its episodes out of the memory index too, and only while the thread is idle | cli |
 | [D95](architecture/agent-runtime/pi/pi-package/episodes/README.md#d95) | An episode's tokens come from the model's usage: what its last answer used, less what its first answer read, plus its event | agent-runtime/pi/pi-package/episodes |
 | [D96](architecture/agent-runtime/events/README.md#d96) | The thread `pass` drops an event, which stays on the queue as `passed` | agent-runtime/events |
 | [D97](architecture/agent-runtime/pi/pi-package/composio/README.md#d97) | The Composio extension trims a search's answer by removing the fields it names | agent-runtime/pi/pi-package/composio |
 | [D98](architecture/agent-runtime/agent/README.md#d98) | Every time the agent sees is in its time zone: its processes run with `TZ`, and the harness writes its times in it | agent-runtime/agent |
-| [D99](architecture/cli/README.md#d99) | `agentx upgrade-project` installs the latest agentx, and the new copy brings the files up to its own templates | cli |
-| [D100](architecture/cli/README.md#d100) | An upgrade adds what the templates have and the files lack, and changes no value | cli |
 | [D101](architecture/coordinator-runtime/services/webhooks/README.md#d101) | An agent's webhook is a URL with a random token, which the agent makes and keeps through the webhooks service, and each request runs one of its workflows | coordinator-runtime/services/webhooks |
 | [D102](architecture/coordinator-runtime/services/webhooks/README.md#d102) | The URL's token is every webhook's check, and the workflow confirms what a request says through Composio | coordinator-runtime/services/webhooks |
 | [D103](architecture/coordinator-runtime/services/webhooks/README.md#d103) | A webhook answers once the event is in the inbox, and never with an answer the agent computes | coordinator-runtime/services/webhooks |
 | [D104](architecture/agent-runtime/pi/pi-package/README.md#d104) | How to write a router, a workflow, a schedule or a webhook is a skill of the package, and the harness's rules name it | agent-runtime/pi/pi-package |
-| [D105](architecture/cli/README.md#d105) | Running a project on a laptop or a server is agentx's, and a project adds only its own scripts | cli |
-| [D106](architecture/cli/README.md#d106) | A server is Ubuntu, with Caddy for HTTPS and systemd user services | cli |
-| [D107](architecture/cli/README.md#d107) | The web app builds beside the running one, in two folders in turn | cli |
-| [D108](architecture/cli/README.md#d108) | The commands a person types start nothing without each agent's login, and ask for keys; `agentx serve` only logs a missing login | cli |
 | [D109](architecture/coordinator-runtime/README.md#d109) | `AGENTX_PUBLIC_URL` gives one run its own public address | coordinator-runtime |
-| [D111](architecture/cli/README.md#d111) | `agentx/` tells pnpm which install scripts to skip | cli |
 | [D112](architecture/agent-runtime/pi/pi-package/context/README.md#d112) | A summary of independent tasks has a part per task, which starts with its episodes' ids | agent-runtime/pi/pi-package/context |
 | [D113](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d113) | A session that ends without closing gives its events back as its process exits | agent-runtime/pi/pi-package/event-queue |
 | [D114](architecture/coordinator-runtime/README.md#d114) | A service gives agents routes of their own, and the coordinator makes each agent a token at every start | coordinator-runtime |

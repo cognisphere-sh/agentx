@@ -44,7 +44,7 @@ Turn it on in `agentx/agentx.json`, with its config, `{}` when it has none. A se
 "services": { "github": { "agent": "main", "secret": "$GITHUB_WEBHOOK_SECRET" } }
 ```
 
-Put its value in `agentx/.env`, which no agent reads, as `GITHUB_WEBHOOK_SECRET=...`, and start `agentx serve` again; `agentx dev` and `agentx server` ask for it while it has none. GitHub then sends to `<publicUrl>/services/github/webhook`.
+Put its value in `agentx/.env`, which no agent reads, as `GITHUB_WEBHOOK_SECRET=...`, and start `agentx serve` again. GitHub then sends to `<publicUrl>/services/github/webhook`.
 
 Config for one agent goes under `agents`, by the agent's name, as Telegram's does: `"agents": { "main": { "token": "$GITHUB_TOKEN_MAIN" } }`. Take an agent's entry out when you [remove the agent](customize_an_agent.md#removing-an-agent).
 

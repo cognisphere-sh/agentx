@@ -14,11 +14,11 @@ updated: 2026-11-24
 
 ## Notes while building
 
-Built, with its docs ([cli](../../architecture/cli/README.md#running-a-project), D105 to D109): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
+Built, with its docs ([cli](../../architecture/cli/README.md#running-a-project)): `agentx dev`, `agentx server`, the checks for logins, and the template's `deploy/` stubs. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, and what `agentx server` writes.
 
 Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
 
-Migration: a project made before these commands has no `deploy/` stubs, which it may add from the template, and needs `distDir: process.env.AGENTX_WEB_DIST_DIR ?? ".next"` in `web/next.config.ts` and the types folders of `.next-a` and `.next-b` in `web/tsconfig.json`'s `include`, as the template has them; `upgrade-project` adds the three lines of `.gitignore`. lps also replaces its `start.sh`, `server.sh` and `setup-server.sh` with the commands and a `deploy/check.sh` of its own.
+Migration: a project made before these commands has no `deploy/` stubs, which it may add from the template. lps also replaces its `start.sh`, `server.sh` and `setup-server.sh` with the commands and a `deploy/check.sh` of its own.
 
 Where the build differs from the plan below:
 
@@ -27,7 +27,10 @@ Where the build differs from the plan below:
 - **ngrok's address** comes from the log of the ngrok `agentx dev` starts, not its local API, which another ngrok may hold.
 - **Chrome:** agent-browser's docs say `install --with-deps` uses sudo itself for a user who is not root, so Chrome lands in that user's home.
 - **The units** put the folder of the Node that runs agentx first on their PATH, so the agents' commands use the same Node, with NodeSource or not.
-- **A build's check:** a `BUILD_ID` older than the build fails it, as the folder may hold the build before last.
+- **The web app's build** goes into `web/.next`, which the running app serves: no second build folder, so pages may fail during a build.
+- **No questions for keys, no DNS resolvers, no pnpm check:** the coordinator logs each missing value, and DNS and pnpm are the server's owner's.
+- **No `restart`:** `start` builds and starts both again.
+- **The domain's DNS** is not checked before Caddy asks for the certificate; the wait for the certificate fails when it is wrong.
 
 A project has two processes, the web app (`next`) and the agents (`agentx serve`), and today each project writes its own scripts to run them. lps has three (`start.sh`, `setup-server.sh`, `server.sh` in `projects-x/lps`): most of each is not specific to lps, and a copy in every project would never get a fix. These become agentx commands, which a project gets, and gets again with each new version, by pinning agentx. What only one project needs goes into the project's own scripts, which the commands call.
 
@@ -110,7 +113,7 @@ The commands a person types (`dev`, `server setup`, `server start` and `restart`
 - `deploy/check.sh` runs before `dev` and `server start` and `restart`, for the project's own keys and checks, such as lps's `LPS_SUPABASE_REF`. A non-zero exit stops the command.
 - `deploy/setup.sh` runs at the end of `server setup`, for what else the project needs on the server.
 
-A missing file is skipped, as in a project made before these commands: `upgrade-project` adds no files ([D100](../../architecture/cli/README.md#d100)).
+A missing file is skipped, as in a project made before these commands: `upgrade-project` adds no files ([cli](../../architecture/cli/README.md#design)).
 
 ## To decide while building
 

@@ -31,18 +31,7 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 
 ## Commands
 
-| Where | Command | What it does |
-|---|---|---|
-| Anywhere | `agentx init-project [name]` | Creates a project with `web/` (Next.js) and `agentx/` |
-| In a project | `agentx init-agent <name>` | Creates `agentx/agents/<name>` |
-| | `agentx serve` | Runs every agent until stopped |
-| | `agentx dev` | Runs the agents and the web app on this machine, with an ngrok tunnel |
-| | `agentx server setup\|start\|stop\|…` | Sets up an Ubuntu server and runs the project on it |
-| | `agentx upgrade-project` | Moves the project to the latest agentx |
-| | `agentx login [<provider>]` | Logs the project in to a model provider |
-| | `agentx remove-thread <thread-id> --agent <name>` | Deletes a thread of an agent |
-
-`agentx` with no command prints every option.
+Every command is in the [CLI doc](docs/architecture/cli/README.md#commands). `agentx` with no command prints every option.
 
 ## A project
 
@@ -69,7 +58,7 @@ docs/                     High-level design, one folder per module as in src/, u
 src/
   index.ts                The package's types, for the routers, workflows and services a project writes.
   cli/                    The agentx command: entry point, the hand-over to the pinned copy, one file per command, and what the upgrade adds from the templates.
-    deploy/               agentx dev and agentx server: the logins and keys they ask for, the tunnel, the server's setup, units and Caddy config, the web app's builds.
+    deploy/               agentx dev and agentx server: the model logins they check, the tunnel, the server's setup, units and Caddy config.
   agent-runtime/          Everything that runs one agent.
     supervisor/           The agent's process, which the coordinator starts: three loops, their limits, stopping.
     events/               The queue (SQLite), the inbox, sending, and the router loop.
@@ -79,7 +68,7 @@ src/
     browser/              The agent's browser: agentx-browser, agent-browser on its profiles.
   coordinator-runtime/    agentx serve: every agent of a project, the API server, with the routes agents call, and the services, agentx's and the project's own, each with its config from agentx.json and the values its "$NAME"s name.
     services/             One folder per service: relay/ (the events agents send), scheduler/ (schedules), composio/ (the agents' Composio sessions, tools and triggers, and Composio's webhook), telegram/ (Telegram bots), webhooks/ (each agent's webhooks, with their signing secrets), api/ (outside APIs that need a secret, with the agents' own).
-test/                     The queue, and end to end the agent's process, agentx serve, agentx dev, Composio and the upgrade, against a fake model and a fake Composio; what agentx server writes and builds.
+test/                     The queue, and end to end the agent's process, agentx serve, agentx dev, Composio and the upgrade, against a fake model and a fake Composio; what agentx server writes.
 templates/                project/ for init-project, agent/ for init-agent.
 ```
 

@@ -19,7 +19,7 @@ in a project's root, agentx/ or agentx/agents/:
   agentx init-agent <name>     create agentx/agents/<name>
   agentx upgrade-project       move agentx to the latest agentx, then add the settings and keys of its templates that the project and its agents lack
   agentx serve [--port <port>] run every agent of the project until stopped, and deliver events between them
-  agentx dev                   run the project on this machine: ask for the logins and keys it lacks, open an ngrok tunnel to the agents,
+  agentx dev                   run the project on this machine: log in the agents that lack a model login, open an ngrok tunnel to the agents,
                                and run the agents and the web app (next dev) until stopped
   agentx login [<provider>] [--api-key] [--no-browser]
                                log the project in to a model provider, or to each one its agents name; every agent uses the login

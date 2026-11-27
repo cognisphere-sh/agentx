@@ -77,7 +77,7 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 | `timezone` | The agent's time zone: its processes run in it, every time the harness shows the agent is in it, and so are its schedules ([D98](#d98)). `null` means the machine's; an IANA name such as `Asia/Kolkata` fixes it. |
 | `memory` | `compaction`: folds, fold nudges and summaries ([context](../pi/pi-package/context/README.md#settings)). |
 
-- A later agentx may add settings. `agentx upgrade-project` adds each `agentx` setting the agent lacks, with the template's value, and moves the packages the template pins to their new versions ([D100](../../cli/README.md#d100)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
+- A later agentx may add settings. `agentx upgrade-project` adds them ([CLI](../../cli/README.md#commands)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
 
 ## System prompt
 

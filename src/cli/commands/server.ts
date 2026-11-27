@@ -1,6 +1,7 @@
 // `agentx server setup|start|stop|status|logs`: runs a project on an Ubuntu server. Its two processes, the agents (agentx serve) and the web app
 // (next start), run as systemd user services, so they start at boot, restart after a crash and log to the journal; Caddy brings HTTPS to them.
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,14 +10,13 @@ import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
-import { agentsUnit, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
+import { agentsUnit, nextCli, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
 import { caddyConfig, setUpServer } from "../deploy/server-setup.js";
 import { run } from "../deploy/system.js";
-import { buildWeb } from "../deploy/web-build.js";
 
 const usage = `usage, on the server, in the project's root, agentx/ or agentx/agents/:
-  agentx server setup      set this Ubuntu server up: DNS, Caddy with HTTPS for publicUrl, Chrome, the logins and keys, then deploy/setup.sh
-  agentx server start      build the web app beside the running one, then start it and the agents, again when they run, and at every boot from now on
+  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, the model logins, then deploy/setup.sh
+  agentx server start      build the web app, then start it and the agents, again when they run, and at every boot from now on
   agentx server stop       stop both, the agents once their running work is done, and keep them stopped
   agentx server status     whether each runs, with its latest log lines
   agentx server logs [journalctl options]
@@ -40,7 +40,7 @@ export async function server(cwd: string, args: string[]): Promise<void> {
 	else run("journalctl", ["--user", `--unit=${web}`, `--unit=${agents}`, "--follow", "--lines=100", ...rest]);
 }
 
-// Builds the web app beside the running one, writes the units `agents` and `web` when they changed, and starts both, again when they run.
+// Builds the web app, writes the units `agents` and `web` when they changed, and starts both, again when they run.
 async function start(agentX: string, agents: string, web: string): Promise<void> {
 	const root = dirname(agentX);
 	const domain = serverDomain(publicUrl(agentX));
@@ -49,7 +49,9 @@ async function start(agentX: string, agents: string, web: string): Promise<void>
 	}
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "check");
-	buildWeb(root);
+	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");
+	// Into web/.next, which the running app serves: its pages may fail until it starts again on the new build.
+	if (spawnSync(nextCli(root), ["build"], { cwd: join(root, "web"), stdio: "inherit" }).status !== 0) throw new Error("The web app's build failed: nothing was started again.");
 	const folder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd", "user");
 	mkdirSync(folder, { recursive: true });
 	let changed = false;
@@ -64,7 +66,6 @@ async function start(agentX: string, agents: string, web: string): Promise<void>
 	}
 	if (changed) systemctl("daemon-reload");
 	systemctl("enable", "--quiet", web, agents);
-	// The web app starts again on its new build. Its downtime is next start's own start, not the build.
 	systemctl("restart", web);
 	console.log("Starting the agents, once their running work is done when they run (up to 10 minutes).");
 	systemctl("restart", agents);

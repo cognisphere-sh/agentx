@@ -32,13 +32,13 @@ agentx server setup     # once, and again when the domain changes
 agentx server start
 ```
 
-Without a global `agentx`, use `pnpm agentx server ...` in the project root. `setup` asks for the sudo password. It makes DNS answer quickly, keeps the project's services running after you log out, installs Caddy for HTTPS on the domain with a certificate it renews itself, installs Chrome for the agents' browser, logs you in to each model provider the agents lack a login for, asks for the keys the project lacks, and runs `deploy/setup.sh`. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 <server>`, so it completes by itself.
+Without a global `agentx`, use `pnpm agentx server ...` in the project root. `setup` asks for the sudo password. It keeps the project's services running after you log out, installs Caddy for HTTPS on the domain with a certificate it renews itself, installs Chrome for the agents' browser, logs you in to each model provider the agents lack a login for, and runs `deploy/setup.sh`. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 <server>`, so it completes by itself.
 
-`start` asks for anything still missing, and starts nothing while an agent has no model login, runs `deploy/check.sh`, builds the web app, and runs both as systemd user services, which start at boot and restart after a crash. Caddy sends `/services/*` to the agents and the rest to the web app; the agents' own routes stay off the internet.
+`start` starts nothing while an agent has no model login, runs `deploy/check.sh`, builds the web app, and runs both as systemd user services, which start at boot and restart after a crash. Caddy sends `/services/*` to the agents and the rest to the web app; the agents' own routes stay off the internet.
 
 | Command | Does |
 |---|---|
-| `agentx server start` | Also after a change: builds the web app beside the running one, then starts both again, the agents once their running work is done. A deploy is `git pull`, `pnpm install`, `agentx server start`. |
+| `agentx server start` | Also after a change: builds the web app, whose pages may fail meanwhile, then starts both again, the agents once their running work is done. A deploy is `git pull`, `pnpm install`, `agentx server start`. |
 | `agentx server stop` | Stops both and keeps them stopped after a reboot. |
 | `agentx server status` | Whether each runs, with its latest log lines. |
 | `agentx server logs` | Follows both logs; `journalctl` options may follow, such as `--since today`. |
@@ -95,7 +95,7 @@ What an agent learns goes into its `.pi/knowledge/`, which is checked in ([custo
 
 Each machine sets the values in its own `agentx/.env`, gitignored, which no agent reads: your laptop's for `agentx dev`, a test server's and the production server's. A new project's has a commented-out line for each, with what it is for, and `init-agent` adds the lines of each new agent, such as its bot's token. A variable set in the environment `agentx serve` starts in wins over the file. These are yours alone: no agent sets one.
 
-`agentx dev` and `agentx server` ask for each value the services' config names that has none, and write it into `agentx/.env`; they make `AGENTX_API_TOKEN` themselves. An empty answer is kept, so it is not asked again.
+`agentx serve` logs each value the config names that has none. `agentx dev` and `agentx server` make `AGENTX_API_TOKEN` themselves.
 
 Each agent gets the environment `agentx serve` was started with, plus its own `agentx/agents/<name>/.env`; a variable in the environment wins. An agent's `.env` holds variables of its own, such as a bucket's name, and no secret. `agentx serve` leaves every variable `agentx.json` names out of the agents' environment.
 

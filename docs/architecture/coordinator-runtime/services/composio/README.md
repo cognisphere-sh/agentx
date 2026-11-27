@@ -30,7 +30,7 @@ src/coordinator-runtime/services/composio/
   }
   ```
 
-- **`apiKey`**, the Composio project's key, in the coordinator's environment or `agentx/.env`. `agentx dev` and `agentx server` ask for it. Without it the agent routes answer 503 and say so, and the agents have no Composio tools. It needs **Session management** (read, write) and **Session tool execution** (write), Composio's permissions on **webhook subscriptions** (read, write), and, for agents that make triggers, its **Triggers** permissions.
+- **`apiKey`**, the Composio project's key, in the coordinator's environment or `agentx/.env`. Without it the agent routes answer 503 and say so, and the agents have no Composio tools. It needs **Session management** (read, write) and **Session tool execution** (write), Composio's permissions on **webhook subscriptions** (read, write), and, for agents that make triggers, its **Triggers** permissions.
 - **`publicUrl`**, the project's, where Composio sends the project's trigger events ([the project's webhook](#the-projects-webhook)). Without it the webhook answers 404.
 - **`COMPOSIO_BASE_URL`**, in the coordinator's process environment, points the service at another address than Composio's, as the tests do.
 

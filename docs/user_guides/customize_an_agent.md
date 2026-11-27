@@ -68,7 +68,7 @@ Every agent can use [Composio](https://docs.composio.dev)'s tools to work in ext
 COMPOSIO_API_KEY=...
 ```
 
-It is the variable `services.composio.apiKey` names in `agentx/agentx.json`. The key is the project's, and no agent holds it: `agentx serve` makes each agent's sessions with it and adds it to the agents' calls. `agentx dev` and `agentx server` ask for it. On a server, you can set the key in the environment of the process that runs agentx instead; a variable there wins over the file.
+It is the variable `services.composio.apiKey` names in `agentx/agentx.json`. The key is the project's, and no agent holds it: `agentx serve` makes each agent's sessions with it and adds it to the agents' calls. On a server, you can set the key in the environment of the process that runs agentx instead; a variable there wins over the file.
 
 Each agent's Composio is its entry under `services.composio.agents` in `agentx/agentx.json`, which `init-agent` writes:
 

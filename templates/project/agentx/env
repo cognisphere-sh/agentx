@@ -1,8 +1,8 @@
 # The values agentx.json names with "$NAME": what differs from one deployment to the next, such as the project's address, and the secrets of the
 # coordinator (agentx serve) and its services. agentx.json is the same everywhere; each machine, a laptop with agentx dev, a test server or the
 # production server, has its own copy of this file. Only agentx serve reads it; no agent does, and each calls the services through agentx serve.
-# Gitignored; a variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx dev and agentx
-# server ask for each value of the services that is still commented out. init-agent adds the lines of each new agent, such as its Telegram bot's
+# Gitignored; a variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx serve logs each
+# value that is missing when it starts. init-agent adds the lines of each new agent, such as its Telegram bot's
 # token, from @BotFather.
 
 # Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and

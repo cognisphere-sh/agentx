@@ -1,4 +1,4 @@
-// Tests of `agentx dev`, which runs a project on a laptop, and of what it asks for: the values the services' config names, and model logins. A fake
+// Tests of `agentx dev`, which runs a project on a laptop, and of what it settles first: model logins and the API token. A fake
 // ngrok on the PATH and a stand-in `next` in the project's web/ take the places of the real ones. `agentx dev` listens on agentx serve's port, 3100.
 
 import assert from "node:assert/strict";
@@ -48,7 +48,7 @@ function fakeNext(root) {
 	stub(join(bin, "next"), staying(join(root, "next.pid"), ["next dev"]));
 }
 
-test("agentx dev opens a tunnel, lists what is missing without a terminal, makes the API token, runs the project's check, the agents and next dev, and Ctrl-C stops them all", async (t) => {
+test("agentx dev opens a tunnel, makes the API token, runs the project's check, the agents and next dev, and Ctrl-C stops them all", async (t) => {
 	if (!(await portFree())) return t.skip("port 3100 is in use, as by another agentx serve");
 	const project = createAgent(9);
 	const root = projectRoot(project);
@@ -65,12 +65,12 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	assert.match(output, /Tunnel: https:\/\/dev-tunnel\.ngrok\.app -> http:\/\/127\.0\.0\.1:3100\./);
 	assert.match(output, /Made AGENTX_API_TOKEN/);
 	assert.match(readFileSync(join(root, "agentx", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
-	// The Composio key is the project's, asked for once, not each agent's.
-	assert.match(output, /COMPOSIO_API_KEY is not set in agentx\/\.env: Composio: the Composio project's API key/);
+	// A missing value is logged by the coordinator, and asked of nobody.
+	assert.match(output, /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set/);
 	assert.doesNotMatch(output, /agents\/(main|b)\/\.env/);
 	assert.doesNotMatch(output, /has no \w+ login/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
-	assert.match(output, /TELEGRAM_BOT_TOKEN_B is not set in agentx\/\.env: The value of services\.telegram\.agents\.b\.botToken in agentx\.json\./);
+	assert.match(output, /services\.telegram\.agents\.b\.botToken in agentx\.json has no value: TELEGRAM_BOT_TOKEN_B is not set/);
 	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100 with services relay, scheduler, composio, telegram, webhooks, api\./);
 	assert.equal((await fetch("http://127.0.0.1:3100/health")).status, 200);
 

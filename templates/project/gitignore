@@ -1,8 +1,5 @@
 node_modules/
 web/.next/
-web/.next-a/
-web/.next-b/
-web/.agentx-web.env
 web/next-env.d.ts
 agentx/.pi/
 agentx/.env

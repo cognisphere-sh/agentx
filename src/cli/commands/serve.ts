@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { hasModelLogin, modelProvider } from "../../agent-runtime/pi/model-login.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
-import { agentsPort } from "../deploy/ports.js";
+import { agentsPort } from "../deploy/server-files.js";
 import { onStopSignals } from "../../agent-runtime/supervisor/stop-signals.js";
 
 /**

@@ -1,6 +1,5 @@
-// What a project lacks to run, which `agentx dev` and `agentx server` get from a person before they start it: each agent's model login, without which
-// they start nothing, and the values the services' config in agentx.json names as "$NAME", such as a key. The coordinator's API token is made. Without
-// a terminal, a missing login stops them, and the missing keys are listed.
+// What a project lacks to run, which `agentx dev` and `agentx server` settle before they start it: each agent's model login, without which they start
+// nothing, and the coordinator's API token, which they make. Without a terminal, a missing login stops them.
 
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,18 +7,10 @@ import { dirname, join, relative } from "node:path";
 import { readEnvFile } from "../../agent-runtime/agent-env.js";
 import { hasModelLogin, logInToModel, modelProvider } from "../../agent-runtime/pi/model-login.js";
 import { projectConfig } from "../../agent-runtime/project-config.js";
-import { configVariables, variableOf } from "../../coordinator-runtime/config-values.js";
+import { variableOf } from "../../coordinator-runtime/config-values.js";
 import type { Coordinator } from "../../coordinator-runtime/coordinator.js";
-import { answer } from "../confirmed.js";
-import { templateText, variables } from "../templates.js";
 
-// A value agentx/.env lacks, and what it is for.
-interface Key {
-	variable: string;
-	why: string;
-}
-
-/** Logs the project in `agentX` in for each agent `coordinator` runs that lacks a login, else throws, and asks for each key the services' config lacks, which it writes into agentx/.env. */
+/** Logs the project in `agentX` in for each agent `coordinator` runs that lacks a login, else throws, and makes the API token in agentx/.env when it has none. */
 export async function askSetup(agentX: string, coordinator: Coordinator): Promise<void> {
 	const terminal = process.stdin.isTTY === true;
 	const shown = (file: string) => relative(dirname(agentX), file);
@@ -44,38 +35,6 @@ export async function askSetup(agentX: string, coordinator: Coordinator): Promis
 		setEnv(projectEnv, token, randomBytes(32).toString("hex"));
 		console.log(`Made ${token}, the token of agentx serve's API, in ${shown(projectEnv)}.`);
 	}
-
-	for (const { variable, why } of missingKeys(agentX, projectEnv)) {
-		if (!terminal) {
-			console.error(`${variable} is not set in ${shown(projectEnv)}: ${why}`);
-			continue;
-		}
-		console.log(`\n${why}`);
-		const value = await answer(`${variable}, for ${shown(projectEnv)} (empty to skip): `);
-		if (value === undefined) throw new Error("Stopped: nothing was started.");
-		setEnv(projectEnv, variable, value);
-	}
-}
-
-// The values the services' config in agentx.json names that neither the environment nor the env file `file` answers. A value answered empty, as when
-// a person skipped it, is not asked again; a commented-out line is no answer.
-function missingKeys(agentX: string, file: string): Key[] {
-	const template = templateText("project/agentx/env");
-	return configVariables(projectConfig(agentX))
-		.filter(({ name, at }) => at.startsWith("services.") && !process.env[name] && !Object.hasOwn(readEnvFile(file), name))
-		.map(({ name, at }) => ({ variable: name, why: explanation(template, name) ?? `The value of ${at} in agentx.json.` }));
-}
-
-// What the env template `template` says of the variable `variable`: the comment of its paragraph, without the commented-out line that names it.
-function explanation(template: string, variable: string): string | undefined {
-	const paragraph = template.split(/\n\s*\n/).find((text) => variables(text).has(variable));
-	if (paragraph === undefined) return undefined;
-	return paragraph
-		.split("\n")
-		.filter((line) => variables(line).size === 0)
-		.map((line) => line.replace(/^#\s?/, "").trim())
-		.filter(Boolean)
-		.join(" ");
 }
 
 // Sets `variable` to `value` in the env file `file`: on the line that sets it or names it in a comment, else on a new line at the end.

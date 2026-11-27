@@ -18,7 +18,7 @@ Builds on [agent-service-routes](agent-service-routes.md).
 
 Built, with its docs (D118 to D121, D127 to D130; D101 to D103 rewritten): a store per service for the secrets people submit (`secret-store.ts`) and one page and one way to ask (`secret-page.ts`); the api service's `request`, `list` and `delete`, an agent's own API scoped to a base URL, paths and methods, and calls with a body and files; the webhooks service's agent routes with `verify`, `respond` and `secret`, each webhook's token per machine in storage, and an event on `main` when a webhook's URL is new or changed. `agentx webhook` is gone, and the webhooks skill is version 8. `test/coordinator.test.mjs` covers each: a link opened twice and used once, another webhook's secret, a path or a method out of scope, a form signed over its bytes, another agent's secret, an agent's secret named as an API of `agentx.json`, and a new address telling of each webhook's URL.
 
-Built after that, with its docs (D45, D48, D60 and D68 rewritten): sending as a plain call to the relay's `send` route, with `agentx event send` gone and the calling thread on every agent call (`agentx-thread`, `request.thread`). The workflows skill is version 6. The project's secrets stay in `agentx/.env` ([D121](../../architecture/coordinator-runtime/README.md#d121), [config-values](../done/16-config-values.md)).
+Built after that, with its docs (D48, D60 and D68 rewritten): sending as a plain call to the relay's `send` route, with `agentx event send` gone and the calling thread on every agent call (`agentx-thread`, `request.thread`). The workflows skill is version 6. The project's secrets stay in `agentx/.env` ([D121](../../architecture/coordinator-runtime/README.md#d121), [config-values](../done/16-config-values.md)).
 
 Also built: a call says what is missing. An agent's call to a service that is off answers why. A secret of the project's own services is the developer's, in `agentx/.env`: no agent asks for one.
 
@@ -26,7 +26,7 @@ Built last, with its docs (D122, D123; D39, D40, D41 and D43 rewritten, D82 gone
 
 Built after that, with its docs (D124, D125; D28 gone): the model's `service` tool and the `agentx-services` section of its prompt, in the Pi package's services extension, with no `agentx service` command: the CLI is the developer's, and no process of an agent runs it; and no `agentx chat`: every Pi session is the Pi runner's, a person tests with `agentx dev`, and logs in with `agentx login`.
 
-Built after that, with its docs (D45 and D46 rewritten): the CLI as the developer's alone. No `agentx run`: an agent runs only as the process the coordinator starts. `agentx login`, `agentx event deliver` and `agentx remove-thread` run in the project root, `agentx/` or `agentx/agents/`, the last two with `--agent <name>`. The package exports `callService`, for a script an agent runs.
+Built after that, with its docs (D46 rewritten): the CLI as the developer's alone. No `agentx run`: an agent runs only as the process the coordinator starts. `agentx login`, `agentx event deliver` and `agentx remove-thread` run in the project root, `agentx/` or `agentx/agents/`, the last two with `--agent <name>`. The package exports `callService`, for a script an agent runs.
 
 Left before done: a live run of an agent's Composio tools through the coordinator, and a live run with a real service's signed webhook and a real API's key, each submitted through its link, and a webhook's URL set again through an API of the agent's after a new address.
 

@@ -11,7 +11,7 @@ agentx init-agent main
 pnpm dev                                # agentx dev: the agents, and the app on http://localhost:3000
 ```
 
-`pnpm dev` runs `agentx dev`. It asks for the keys the project lacks, such as the project's Composio key (press Enter to skip one), and, when the agent's model provider has no login, logs you in to it: it starts nothing without one. With [ngrok](https://ngrok.com/download) installed and logged in, it opens a tunnel, so Telegram and webhooks reach the agents. Ctrl-C lets the agents finish their running work. On a server, see [run on a server](run_on_a_server.md).
+`pnpm dev` runs `agentx dev`. When the agent's model provider has no login, it logs you in to it: it starts nothing without one. It logs each key the project lacks, such as the project's Composio key, which you set in `agentx/.env`. With [ngrok](https://ngrok.com/download) installed and logged in, it opens a tunnel, so Telegram and webhooks reach the agents. Ctrl-C lets the agents finish their running work. On a server, see [run on a server](run_on_a_server.md).
 
 Nobody watches an agent's session, and no command gives it an event: it works on the events that reach it, and answers on the channel an event came on. To give it a first one, set up its [Telegram bot](run_on_a_server.md#telegram) and write to it, or give it a [schedule](customize_an_agent.md#schedules). See [events](send_events.md).
 

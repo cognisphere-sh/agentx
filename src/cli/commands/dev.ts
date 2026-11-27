@@ -1,4 +1,4 @@
-// `agentx dev`: runs a project on a laptop. It asks for what the project lacks, runs its deploy/check.sh, opens an ngrok tunnel so outside services
+// `agentx dev`: runs a project on a laptop. It logs in each agent that lacks a model login, runs the project's deploy/check.sh, opens an ngrok tunnel so outside services
 // reach the agents, and runs the agents, as agentx serve does, and the web app, with next dev. The first Ctrl-C lets running work finish.
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -8,10 +8,9 @@ import { publicUrlVariable } from "../../agent-runtime/project-config.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
-import { agentsPort } from "../deploy/ports.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
 import { openTunnel } from "../deploy/tunnel.js";
-import { nextCli } from "../deploy/web-build.js";
+import { agentsPort, nextCli } from "../deploy/server-files.js";
 import { runCoordinator } from "./serve.js";
 
 /** Runs the project whose root, agentx/ or agentx/agents/ is `cwd` until it is stopped. */
