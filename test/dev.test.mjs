@@ -52,8 +52,7 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	if (!(await portFree())) return t.skip("port 3100 is in use, as by another agentx serve");
 	const project = createAgent(9);
 	const root = projectRoot(project);
-	// An agent whose provider has no login.
-	editSettings(addAgent(project, "b"), (settings) => ({ ...settings, defaultProvider: "openai" }));
+	addAgent(project, "b");
 	mkdirSync(join(root, "deploy"), { recursive: true });
 	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran in $PWD"');
 	fakeNext(root);
@@ -69,8 +68,7 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	// The Composio key is the project's, asked for once, not each agent's.
 	assert.match(output, /COMPOSIO_API_KEY is not set in agentx\/\.env: Composio: the Composio project's API key/);
 	assert.doesNotMatch(output, /agents\/(main|b)\/\.env/);
-	assert.match(output, /Agent "b" has no openai login, so it cannot think\. Log in with: agentx login openai/);
-	assert.doesNotMatch(output, /Agent "main" has no/);
+	assert.doesNotMatch(output, /has no \w+ login/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
 	assert.match(output, /TELEGRAM_BOT_TOKEN_B is not set in agentx\/\.env: The value of services\.telegram\.agents\.b\.botToken in agentx\.json\./);
 	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler, composio, telegram, webhooks, api\./);
@@ -80,6 +78,22 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	process.kill(-dev.child.pid, "SIGINT");
 	assert.equal(await dev.exited, 0);
 	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))) && !alive(Number(readFileSync(join(root, "next.pid"), "utf8"))));
+});
+
+test("agentx dev stops before anything starts when an agent has no model login and no terminal to log in from, and the tunnel ends with it", async (t) => {
+	const project = createAgent(9);
+	const root = projectRoot(project);
+	editSettings(project.agent, (settings) => ({ ...settings, defaultProvider: "openai" }));
+	mkdirSync(join(root, "deploy"), { recursive: true });
+	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran"');
+	const bin = fakeNgrok(['t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:3100 url=https://dev-tunnel.ngrok.app']);
+
+	const dev = background(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, ["dev"]);
+	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
+	assert.equal(await dev.exited, 1);
+	assert.match(dev.output(), /Agent "main" has no openai login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
+	assert.doesNotMatch(dev.output(), /check ran|Agents main on/);
+	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))));
 });
 
 test("agentx dev goes on without a tunnel when ngrok stops, and a failing deploy/check.sh stops it before anything starts", async (t) => {

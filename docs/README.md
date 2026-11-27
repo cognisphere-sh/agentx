@@ -134,7 +134,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D105](architecture/cli/deploy/README.md#d105) | Running a project on a laptop or a server is agentx's, and a project adds only its own scripts | cli/deploy |
 | [D106](architecture/cli/deploy/README.md#d106) | A server is Ubuntu, with Caddy for HTTPS and systemd user services | cli/deploy |
 | [D107](architecture/cli/deploy/README.md#d107) | The web app builds beside the running one, in two folders in turn | cli/deploy |
-| [D108](architecture/cli/deploy/README.md#d108) | The commands a person types ask for logins and keys; `agentx serve` only logs a missing login | cli/deploy |
+| [D108](architecture/cli/deploy/README.md#d108) | The commands a person types start nothing without each agent's login, and ask for keys; `agentx serve` only logs a missing login | cli/deploy |
 | [D109](architecture/coordinator-runtime/README.md#d109) | `AGENTX_PUBLIC_URL` gives one run its own public address | coordinator-runtime |
 | [D111](architecture/cli/project/README.md#d111) | `agentx/` tells pnpm which install scripts to skip | cli/project |
 | [D112](architecture/agent-runtime/pi/pi-package/context/README.md#d112) | A summary of independent tasks has a part per task, which starts with its episodes' ids | agent-runtime/pi/pi-package/context |

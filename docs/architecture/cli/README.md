@@ -8,7 +8,7 @@ The `agentx` command, from the npm package `@cognisphere-sh/agentx` ([D12](#d12)
 | `copy-template.ts` | Copies `templates/<name>` into a missing or empty directory, naming each `env` and `gitignore` file with a dot. Writes the JSON files the CLI changes, indented with tabs. |
 | `pinned-cli.ts` | Finds the CLI the project pins, and runs it ([D15](#d15)); `upgrade-project` runs the copy it installed the same way ([D99](#d99)). |
 | `agent-root.ts` | Finds the project's `agentx/` a command runs in. |
-| `confirmed.ts` | Asks a person a question: to confirm what `remove-agent` and `remove-thread` delete, or for a login or a key. |
+| `confirmed.ts` | Asks a person a question: to confirm what `remove-agent` and `remove-thread` delete, or for a key. |
 | `template-sync.ts` | Adds what a template has and a project's or agent's file lacks, for `upgrade-project` and `upgrade-agent` ([D100](#d100)), and a line in `agentx/.env` for each variable `agentx.json` names, for `init-agent` and `upgrade-project`. |
 | `commands/<name>.ts` | One file per command. |
 | `deploy/` | What `dev` and `server` share and do: the questions for logins and keys, the tunnel, the server's setup, files and web builds ([deploy](deploy/README.md)). |

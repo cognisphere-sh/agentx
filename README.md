@@ -21,7 +21,7 @@ agentx init-agent main
 pnpm dev                                # the agents, and the app on http://localhost:3000
 ```
 
-`pnpm dev` runs `agentx dev`, which asks for the model login the project lacks. In a second terminal, give the agent an event:
+`pnpm dev` runs `agentx dev`, which logs you in to the model provider when the project has no login. In a second terminal, give the agent an event:
 
 ```sh
 cd my-project

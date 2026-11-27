@@ -1,6 +1,6 @@
-// What a project lacks to run, which `agentx dev` and `agentx server` ask a person for before they start it: each agent's model login and the
-// values the services' config in agentx.json names as "$NAME", such as a key. The coordinator's API token is made. Without a terminal, it lists what
-// is missing and goes on.
+// What a project lacks to run, which `agentx dev` and `agentx server` get from a person before they start it: each agent's model login, without which
+// they start nothing, and the values the services' config in agentx.json names as "$NAME", such as a key. The coordinator's API token is made. Without
+// a terminal, a missing login stops them, and the missing keys are listed.
 
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { hasModelLogin, logInToModel, modelProvider } from "../../agent-runtime/
 import { projectConfig } from "../../agent-runtime/project-config.js";
 import { configVariables, variableOf } from "../../coordinator-runtime/config-values.js";
 import type { Coordinator } from "../../coordinator-runtime/coordinator.js";
-import { answer, confirmed } from "../confirmed.js";
+import { answer } from "../confirmed.js";
 import { templateText, variables } from "../template-sync.js";
 
 // A value agentx/.env lacks, and what it is for.
@@ -19,7 +19,7 @@ interface Key {
 	why: string;
 }
 
-/** Asks for each login and key the project in `agentX` lacks, for the agents `coordinator` runs and the services' config, and writes each key into agentx/.env. */
+/** Logs the project in `agentX` in for each agent `coordinator` runs that lacks a login, else throws, and asks for each key the services' config lacks, which it writes into agentx/.env. */
 export async function askSetup(agentX: string, coordinator: Coordinator): Promise<void> {
 	const terminal = process.stdin.isTTY === true;
 	const shown = (file: string) => relative(dirname(agentX), file);
@@ -28,11 +28,12 @@ export async function askSetup(agentX: string, coordinator: Coordinator): Promis
 		if (provider === undefined) console.error(`Agent "${agent}" names no model provider (defaultProvider in its .pi/settings.json), so its login is not checked.`);
 		else if (!(await hasModelLogin(root, provider))) {
 			const missing = `Agent "${agent}" has no ${provider} login, so it cannot think.`;
-			if (!terminal) console.error(`${missing} Log in with: agentx login ${provider}`);
 			// Agents share the project's login, so the next agent with this provider is ready once this one logs in. Over SSH, no browser opens here.
-			else if (await confirmed(`${missing} Log in now? (y/n) `)) {
+			if (terminal) {
+				console.log(`${missing} Log in:`);
 				logInToModel(agentX, provider, process.env.SSH_CONNECTION ? ["--no-browser"] : []);
 			}
+			if (!terminal || !(await hasModelLogin(root, provider))) throw new Error(`${missing} Log in with agentx login ${provider}. Stopped: nothing was started.`);
 		}
 	}
 

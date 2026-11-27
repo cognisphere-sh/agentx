@@ -4,7 +4,7 @@ How a project runs outside a single agent's terminal: `agentx dev` on a laptop, 
 
 | File | Role |
 |---|---|
-| `ask-setup.ts` | Asks for what the project lacks to run: each agent's model login and the values the services' config names; makes the API token ([D108](#d108)) |
+| `ask-setup.ts` | Gets what the project lacks to run: each agent's model login, without which nothing starts, and the values the services' config names; makes the API token ([D108](#d108)) |
 | `project-scripts.ts` | Runs the project's own `deploy/check.sh` and `deploy/setup.sh` |
 | `ports.ts` | The two ports: the agents' 3100 and the web app's 3000, on 127.0.0.1 |
 | `tunnel.ts` | The ngrok tunnel of `agentx dev` |
@@ -19,7 +19,7 @@ In the project's root, `agentx/` or `agentx/agents/`; the template's root `dev` 
 
 1. Opens an ngrok tunnel to port 3100 on the ngrok account's domain, and reads its address from ngrok's log. Without ngrok, or when ngrok stops, such as without its login, it goes on with no tunnel and says why.
 2. Sets `AGENTX_PUBLIC_URL` to the tunnel's address, or to nothing, in its own environment, which the coordinator reads before `publicUrl` in `agentx.json` ([D109](../../coordinator-runtime/README.md#d109)). It is the one variable `agentx dev` sets; every other value comes from `agentx.json` and `agentx/.env`.
-3. Asks for logins and keys ([below](#logins-and-keys)), then runs `deploy/check.sh`; a failing check stops it before anything starts.
+3. Asks for logins and keys ([below](#logins-and-keys)), then runs `deploy/check.sh`; a missing login or a failing check stops it before anything starts.
 4. Runs the coordinator in its own process, on `127.0.0.1:3100`, and `next dev` in `web/`, which warns and is skipped when `web/` is not installed.
 
 The first Ctrl-C lets the agents finish their running work, as with `agentx serve`; ngrok and `next dev` stop at once, and with the process however it ends. Telegram sends a bot's messages to one address, so `agentx dev` takes each bot it starts away from the server: a laptop's `agentx/.env` holds bots of its own. A Composio project sends its trigger events to one address too, which the Composio service points at the tunnel, so a laptop's `agentx/.env` holds the key of a Composio project of its own.
@@ -49,7 +49,7 @@ Caddy sends `/services/*` to agentx serve and everything else to the web app, wi
 
 | Action | Does |
 |---|---|
-| `start` | Refuses until Caddy serves `publicUrl`. Asks for logins and keys, runs `deploy/check.sh`, builds the web app, writes the units when they changed (then `daemon-reload`), enables both, restarts the web app on its new build and starts the agents. |
+| `start` | Refuses until Caddy serves `publicUrl`. Asks for logins and keys, and stops while an agent lacks its login, runs `deploy/check.sh`, builds the web app, writes the units when they changed (then `daemon-reload`), enables both, restarts the web app on its new build and starts the agents. |
 | `restart` | As `start`, but restarts the agents too, which first finish their running work. |
 | `stop` | Disables and stops both, so they stay stopped after a reboot. The agents finish their running work first. |
 | `status` | `systemctl --user status` of both, with their latest log lines. |
@@ -73,11 +73,11 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
 `agentx dev`, `agentx server setup`, `start` and `restart` check, before they start anything ([D108](#d108)):
 
-- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login` once the person says yes, with `--no-browser` over SSH, as `agentx login` does; without a terminal, the line names that command. An agent that names no provider is said, and not checked.
+- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login`, with `--no-browser` over SSH, as `agentx login` does, and the check runs again: while it fails, as after a cancelled login or without a terminal, the command stops before anything starts, with a line that names `agentx login`. An agent that names no provider is said, and not checked.
 - **The API token**, the variable `apiToken` in `agentx.json` names, `AGENTX_API_TOKEN` in a new project: made in `agentx/.env`, at random, when missing or empty.
 - **The services' values**: each variable that `services` in `agentx.json` names as `"$NAME"` and that has no value ([values](../../coordinator-runtime/README.md#config-and-values)), such as `COMPOSIO_API_KEY` or an agent's `TELEGRAM_BOT_TOKEN_MAIN`.
 
-A key is missing when nothing gives it a value and `agentx/.env` does not answer it: a commented-out line, `# NAME=`, is no answer. The question shows what the env template says of the key, else where `agentx.json` names it, and writes the answer into the file, on the line that names it in a comment, else at the end. An empty answer writes `NAME=`, which answers it, so it is not asked again; Ctrl-C at a question stops the command before anything starts. Without a terminal, each missing login and key is listed, and the command goes on.
+A key is missing when nothing gives it a value and `agentx/.env` does not answer it: a commented-out line, `# NAME=`, is no answer. The question shows what the env template says of the key, else where `agentx.json` names it, and writes the answer into the file, on the line that names it in a comment, else at the end. An empty answer writes `NAME=`, which answers it, so it is not asked again; Ctrl-C at a question stops the command before anything starts. Without a terminal, each missing key is listed, and the command goes on.
 
 `agentx serve` asks nothing: under systemd it has no terminal. After it starts, it logs each agent with no login for its provider, which nothing else reports before the agent runs; the services say why they are off themselves.
 
@@ -120,9 +120,9 @@ A key is missing when nothing gives it a value and `agentx/.env` does not answer
 - **Rejected.** Stopping the app for the build, which takes minutes. Building into a fresh folder and renaming it: Next records its build folder in the build, such as in `required-server-files.json`.
 
 <a id="d108"></a>
-### D108. The commands a person types ask for logins and keys; `agentx serve` only logs a missing login
+### D108. The commands a person types start nothing without each agent's login, and ask for keys; `agentx serve` only logs a missing login
 
 - **Problem.** A project that lacks a model login or a key starts and fails later, in an agent's run or a service's start.
-- **Decision.** `agentx dev`, `agentx server setup`, `start` and `restart` ask for each missing login and key and write it, and make the API token. `agentx serve` logs each agent with no login. A skipped key is written empty, and not asked again.
-- **Why.** Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys are the variables the services' config names, and the project template's text says what each is for; the keys of an agent's own processes are its `deploy/check.sh`'s.
+- **Decision.** `agentx dev`, `agentx server setup`, `start` and `restart` run the login of each agent that lacks one and stop when it still lacks it, ask for each missing key and write it, and make the API token. `agentx serve` logs each agent with no login. A skipped key is written empty, and not asked again.
+- **Why.** An agent with no login fails every event that needs its model, while a service without its key is off alone and the rest runs. Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys are the variables the services' config names, and the project template's text says what each is for; the keys of an agent's own processes are its `deploy/check.sh`'s.
 - **Rejected.** Every variable `agentx/.env` names in a comment: the file keeps lines for values that no service reads any more.

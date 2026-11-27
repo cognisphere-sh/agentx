@@ -16,7 +16,7 @@ updated: 2026-11-24
 
 Built, with its docs ([cli/deploy](../../architecture/cli/deploy/README.md), D105 to D109): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
 
-Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login prompt's yes path.
+Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
 
 Migration: a project made before these commands has no `deploy/` stubs, which it may add from the template, and needs `distDir: process.env.AGENTX_WEB_DIST_DIR ?? ".next"` in `web/next.config.ts` and the types folders of `.next-a` and `.next-b` in `web/tsconfig.json`'s `include`, as the template has them; `upgrade-project` adds the three lines of `.gitignore`. lps also replaces its `start.sh`, `server.sh` and `setup-server.sh` with the commands and a `deploy/check.sh` of its own.
 
@@ -101,7 +101,7 @@ One check, in the coordinator runtime so that `serve` can use it, finds what is 
 
 A key counts as missing when neither its `.env` nor the environment sets it, and the check says what is off without it. A project's own agent keys, such as lps's `LPS_SUPABASE_REF`, are its `deploy/check.sh`'s.
 
-The commands a person types (`dev`, `server setup`, `server start` and `restart`) ask for each: a missing login runs Pi's `auth login` (with `--no-browser` over SSH), and a key is written into its `.env`; an empty answer skips it. `serve` only logs what is missing, since under systemd it has no terminal, and under `dev` its questions would mix with Next's output.
+The commands a person types (`dev`, `server setup`, `server start` and `restart`) ask for each: a missing login runs Pi's `auth login` (with `--no-browser` over SSH), and nothing starts while it is still missing; a key is written into its `.env`, and an empty answer skips it. `serve` only logs what is missing, since under systemd it has no terminal, and under `dev` its questions would mix with Next's output.
 
 ## The project's own scripts
 
