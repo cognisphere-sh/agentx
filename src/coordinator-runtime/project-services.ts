@@ -25,8 +25,10 @@ export async function loadProjectService(agentX: string, name: string): Promise<
 }
 
 // What is wrong with the service's shape, if anything. TypeScript is not checked when Node runs it.
-function shapeProblem({ secrets, routes, onStart, onStop }: ServiceDefinition): string | undefined {
-	if (secrets !== undefined && !(Array.isArray(secrets) && secrets.every((name) => typeof name === "string"))) return "secrets must be a list of variable names.";
+function shapeProblem(service: ServiceDefinition): string | undefined {
+	const { routes, onStart, onStop } = service;
+	// A service gets its secrets through its config, so one that lists them would start without them.
+	if ("secrets" in service) return 'it lists "secrets": name each one in its config in agentx.json as "$NAME" instead, and read it from context.config.';
 	if (routes !== undefined && !(Array.isArray(routes) && routes.every(isRoute))) return 'each route needs a method, "GET" or "POST", a path, a summary and handle.';
 	if (![onStart, onStop].every((hook) => hook === undefined || typeof hook === "function")) return "onStart and onStop must be methods.";
 	return undefined;

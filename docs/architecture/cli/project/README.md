@@ -15,9 +15,11 @@ my-project/
   agentx/              agentx's part of the project; its own package
     package.json        depends on @cognisphere-sh/agentx, at an exact version; `"type": "module"`, for the routers, workflows and services, which are `.ts` (D74)
     pnpm-workspace.yaml pnpm's settings for this package: the dependencies whose install scripts it does not run (allowBuilds), which pnpm 11 otherwise refuses (D111)
-    agentx.json         the project's agents: description and canSendTo (coordinator D63); the coordinator's services' config under `services`, and `publicUrl` (D68)
+    agentx.json         all of the project's config, the same on every machine (coordinator D68): the agents, with description and canSendTo (D63);
+                        publicUrl and apiToken; each service's config under `services`; each machine's values and every secret as "$NAME"
     .pi/                Pi's agent directory, shared by all agents; gitignored
-    .env                the coordinator's API token and its services' secrets, which no agent reads; gitignored; starts with each secret the services use, commented out
+    .env                the values of the variables agentx.json names, this machine's own, which no agent reads; gitignored; starts with each
+                        of the template's commented out, with what it is for
     agents/<name>/      one folder per agent, with its keys in its own .env (agent D43)
     services/           the project's own coordinator services, a folder each (coordinator D75); empty
     storage/<name>/     each agent's runtime state; gitignored

@@ -128,13 +128,13 @@ test("when Composio refuses the key, the event still runs, without Composio tool
 	assert.ok(!existsSync(join(project.agent, "..", "..", "storage", ".composio-sessions.json")));
 });
 
-test("without COMPOSIO_API_KEY in the coordinator an agent has no Composio tools, the system prompt says why, and the conversation stays clean however often it starts; nor without agentx serve", async (t) => {
+test("without a Composio API key in the coordinator an agent has no Composio tools, the system prompt says why, and the conversation stays clean however often it starts; nor without agentx serve", async (t) => {
 	const project = await setup(t, false);
 	for (const prompt of ["hello", "again", "once more"]) {
 		const before = model.requests.length;
 		assert.equal((await work(project, prompt)).status, "done");
 		assert.deepEqual(composioTools(before), []);
-		assert.equal(unavailable(before), "Composio tools are unavailable in this session: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it.");
+		assert.equal(unavailable(before), "Composio tools are unavailable in this session: the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names.");
 	}
 	// The conversation holds the events, and nothing about Composio.
 	assert.deepEqual(onlySession(project).contents, ["hello", "again", "once more"]);
@@ -179,7 +179,7 @@ test("the agent's own .env gives its processes its variables, the project's agen
 	// A key of the agent's own is not used: only the coordinator's service reaches Composio, and it has none here.
 	const before = model.requests.length;
 	assert.equal((await work(project, "hello")).status, "done");
-	assert.equal(unavailable(before), "Composio tools are unavailable in this session: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it.");
+	assert.equal(unavailable(before), "Composio tools are unavailable in this session: the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names.");
 	assert.equal(composio.created.length, 0);
 });
 
@@ -317,10 +317,10 @@ const results = [first, ...(await Promise.all([tool("COMPOSIO_SEARCH_TOOLS"), to
 	assert.deepEqual([sessionOf("GMAIL_SEND_EMAIL"), sessionOf("FAILING_TOOL")], [kept(project, "watch-mail"), kept(project, "watch-failing")]);
 });
 
-test("without COMPOSIO_API_KEY in the coordinator, a workflow's Composio tool fails the run and says why", async (t) => {
+test("without a Composio API key in the coordinator, a workflow's Composio tool fails the run and says why", async (t) => {
 	const project = await setup(t, false);
 	const [run] = await runWorkflows(t, project, { mail: `await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: {} });` });
-	assert.deepEqual([run.status, run.error], ["failed", "Composio is not available: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it."]);
+	assert.deepEqual([run.status, run.error], ["failed", "Composio is not available: the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names."]);
 	assert.equal(composio.created.length, 0);
 });
 

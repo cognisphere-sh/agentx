@@ -4,7 +4,7 @@ How a project runs outside a single agent's terminal: `agentx dev` on a laptop, 
 
 | File | Role |
 |---|---|
-| `ask-setup.ts` | Asks for what the project lacks to run: each agent's model login and the services' secrets; makes the API token ([D108](#d108)) |
+| `ask-setup.ts` | Asks for what the project lacks to run: each agent's model login and the values the services' config names; makes the API token ([D108](#d108)) |
 | `project-scripts.ts` | Runs the project's own `deploy/check.sh` and `deploy/setup.sh` |
 | `ports.ts` | The two ports: the agents' 3100 and the web app's 3000, on 127.0.0.1 |
 | `tunnel.ts` | The ngrok tunnel of `agentx dev` |
@@ -18,7 +18,7 @@ How a project runs outside a single agent's terminal: `agentx dev` on a laptop, 
 In the project's root, `agentx/` or `agentx/agents/`; the template's root `dev` script runs it, so `pnpm dev` does too.
 
 1. Opens an ngrok tunnel to port 3100 on the ngrok account's domain, and reads its address from ngrok's log. Without ngrok, or when ngrok stops, such as without its login, it goes on with no tunnel and says why.
-2. Sets `AGENTX_PUBLIC_URL` to the tunnel's address, or to nothing, in its own environment, which the coordinator and the agents' processes read before `publicUrl` in `agentx.json` ([D109](../../coordinator-runtime/README.md#d109)). The file keeps the server's address.
+2. Sets `AGENTX_PUBLIC_URL` to the tunnel's address, or to nothing, in its own environment, which the coordinator reads before `publicUrl` in `agentx.json` ([D109](../../coordinator-runtime/README.md#d109)). It is the one variable `agentx dev` sets; every other value comes from `agentx.json` and `agentx/.env`.
 3. Asks for logins and keys ([below](#logins-and-keys)), then runs `deploy/check.sh`; a failing check stops it before anything starts.
 4. Runs the coordinator in its own process, on `127.0.0.1:3100`, and `next dev` in `web/`, which warns and is skipped when `web/` is not installed.
 
@@ -28,7 +28,7 @@ The first Ctrl-C lets the agents finish their running work, as with `agentx serv
 
 On the server, as the user who runs the project, in the project's root, `agentx/` or `agentx/agents/`. It refuses on another system than Linux and as root; it runs `sudo` itself for what needs root, which asks for the password in the terminal ([D106](#d106)).
 
-Before it, once per server: Node 24 from NodeSource's apt repository, pnpm from `npm -g`, the project cloned and installed, `publicUrl` in `agentx/agentx.json` set to `https://<domain>`, and the domain's DNS records pointing at the server. The [server guide](../../../user_guides/run_on_a_server.md) has the commands.
+Before it, once per server: Node 24 from NodeSource's apt repository, pnpm from `npm -g`, the project cloned and installed, the project's `publicUrl` set to `https://<domain>`, in `agentx/.env` as `AGENTX_PUBLIC_URL`, the variable a new project's `agentx.json` names, and the domain's DNS records pointing at the server. The [server guide](../../../user_guides/run_on_a_server.md) has the commands.
 
 ### `setup`
 
@@ -37,7 +37,7 @@ Each step does only what is missing, so it runs again any time, such as after th
 1. Stops with the install commands when pnpm is missing.
 2. DNS: `systemd-resolved` also asks 1.1.1.1 and 8.8.8.8 (`/etc/systemd/resolved.conf.d/public-dns.conf`), as a hosting provider's resolvers can be slow or not answer, which times out logins and API calls.
 3. Lingering (`loginctl enable-linger`), so the user's services start at boot and outlive the login.
-4. Checks that `publicUrl` is `https://<domain>`, with no port, path or query, and that the domain resolves to this server's addresses only, as Let's Encrypt checks it by connecting; a tunnel's domain does not.
+4. Checks that `publicUrl`, with its value from the environment or `agentx/.env`, is `https://<domain>`, with no port, path or query, and that the domain resolves to this server's addresses only, as Let's Encrypt checks it by connecting; a tunnel's domain does not.
 5. Installs Caddy from its apt repository when it is missing, writes `/etc/caddy/Caddyfile` once `caddy validate` takes it, opens 80 and 443 when ufw is on, reloads Caddy, and waits up to two minutes for the certificate. A Caddyfile agentx did not write is kept as `Caddyfile.before-agentx`.
 6. Chrome for the agents' browser: the pinned agent-browser's `install --with-deps`, which puts Chrome in the user's `~/.agent-browser/` and installs its libraries through sudo. When it fails, setup says so and goes on.
 7. Logins and keys.
@@ -74,10 +74,10 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 `agentx dev`, `agentx server setup`, `start` and `restart` check, before they start anything ([D108](#d108)):
 
 - **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login` once the person says yes, with `--no-browser` over SSH, as `agentx login` does; without a terminal, the line names that command. An agent that names no provider is said, and not checked.
-- **The API token**, `AGENTX_API_TOKEN` in `agentx/.env`: made, at random, when missing or empty.
-- **The services' secrets**: those that the services `agentx.json` would start declare and do not mark optional ([D110](../../coordinator-runtime/README.md#d110)), in `agentx/.env`; one that is one per agent (`PREFIX_*`) once for each agent the service lists under `agents` in its config, else for every agent.
+- **The API token**, the variable `apiToken` in `agentx.json` names, `AGENTX_API_TOKEN` in a new project: made in `agentx/.env`, at random, when missing or empty.
+- **The services' values**: each variable that `services` in `agentx.json` names as `"$NAME"` and that has no value ([values](../../coordinator-runtime/README.md#config-and-values)), such as `COMPOSIO_API_KEY` or an agent's `TELEGRAM_BOT_TOKEN_MAIN`.
 
-A key is missing when the environment does not set it and its file does not answer it. The question shows what the template says of the key, or which service needs it, and writes the answer into the file, on the line that names it in a comment, else at the end. An empty answer writes `NAME=`, which answers it, so it is not asked again; Ctrl-C at a question stops the command before anything starts. Without a terminal, each missing login and key is listed, and the command goes on.
+A key is missing when nothing gives it a value and `agentx/.env` does not answer it: a commented-out line, `# NAME=`, is no answer. The question shows what the env template says of the key, else where `agentx.json` names it, and writes the answer into the file, on the line that names it in a comment, else at the end. An empty answer writes `NAME=`, which answers it, so it is not asked again; Ctrl-C at a question stops the command before anything starts. Without a terminal, each missing login and key is listed, and the command goes on.
 
 `agentx serve` asks nothing: under systemd it has no terminal. After it starts, it logs each agent with no login for its provider, which nothing else reports before the agent runs; the services say why they are off themselves.
 
@@ -124,5 +124,5 @@ A key is missing when the environment does not set it and its file does not answ
 
 - **Problem.** A project that lacks a model login or a key starts and fails later, in an agent's run or a service's start.
 - **Decision.** `agentx dev`, `agentx server setup`, `start` and `restart` ask for each missing login and key and write it, and make the API token. `agentx serve` logs each agent with no login. A skipped key is written empty, and not asked again.
-- **Why.** Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys are what the services declare, and the project template's text says what each is for, and a project's own keys are its `deploy/check.sh`'s.
-- **Rejected.** Every variable a template names in a comment: the template's `TELEGRAM_BOT_TOKEN_MAIN` is not the token of an agent with another name, and keys of services that are off would be asked for.
+- **Why.** Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys are the variables the services' config names, and the project template's text says what each is for; the keys of an agent's own processes are its `deploy/check.sh`'s.
+- **Rejected.** Every variable `agentx/.env` names in a comment: the file keeps lines for values that no service reads any more.

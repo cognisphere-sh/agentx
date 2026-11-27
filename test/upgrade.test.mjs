@@ -33,6 +33,10 @@ test("upgrade-project adds what the templates have and the project and its agent
 	}));
 	rmSync(join(project.agent, ".env"));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token");
+	// An agentx.json of an older agentx: its secrets by their variables' names alone, and no Composio or API token.
+	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "API_SECRET_SHOP" }, agents: { main: { paths: ["x"] } } };
+	const services = { telegram: { agents: { main: { chats: [1] } } }, api: { shop } };
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main: { description: "" } }, services, publicUrl: "https://agents.example.com" }));
 	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.env\n", "");
 	writeFileSync(join(root, ".gitignore"), oldGitignore);
 
@@ -41,6 +45,14 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.match(first.stdout, /^agentx is pinned as link:/);
 	assert.match(first.stdout, /^\.gitignore: added agentx\/agents\/\*\/\.env$/m);
 	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
+	assert.match(first.stdout, /^agentx\/agentx\.json: named the variable of services\.telegram\.agents\.main\.botToken with "\$"$/m);
+
+	const config = JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8"));
+	assert.deepEqual(config.services.telegram.agents.main, { chats: [1], botToken: "$TELEGRAM_BOT_TOKEN_MAIN" });
+	assert.equal(config.services.api.shop.auth.secret, "$API_SECRET_SHOP");
+	assert.deepEqual(config.services.composio, JSON.parse(template("project/agentx/agentx.json")).services.composio);
+	assert.equal(config.apiToken, "$AGENTX_API_TOKEN");
+	assert.equal(config.publicUrl, "https://agents.example.com");
 
 	const settings = settingsOf(project.agent);
 	assert.deepEqual(settings.agentx.memory, defaults.memory);
@@ -51,8 +63,9 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.deepEqual(settings.packages, [packages.find((source) => source.startsWith("npm:pi-web-access@")), "npm:@someone/pi-tools@1.0.0"]);
 	assert.equal(readFileSync(join(project.agent, ".env"), "utf8"), template("agent/env"));
 	const env = readFileSync(join(agentX, ".env"), "utf8");
-	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Composio: the Composio project's API key/);
-	for (const name of ["COMPOSIO_API_KEY", "COMPOSIO_WEBHOOK_SECRET", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_EXAMPLE"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
+	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Deployment: the project's address from outside/);
+	for (const name of ["AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "COMPOSIO_WEBHOOK_SECRET", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
+	assert.match(env, /\n# The value of services\.api\.shop\.auth\.secret in agentx\.json\.\n# API_SECRET_SHOP=\n/);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
 	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.env\n`);
 
@@ -89,15 +102,15 @@ if (args[0] === "add") {
 `,
 	);
 	chmodSync(join(bin, "pnpm"), 0o755);
-	// An env file from before the template named the API's secret.
+	// An env file from before the template named the Composio webhook's secret.
 	const envFile = join(root, "agentx", ".env");
-	writeFileSync(envFile, readFileSync(envFile, "utf8").replace(/\n# The api service:[^]*$/, ""));
+	writeFileSync(envFile, readFileSync(envFile, "utf8").replace(/\n# Composio's webhook:.*\n# COMPOSIO_WEBHOOK_SECRET=\n/, ""));
 
 	const result = run(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, "upgrade-project");
 	assert.equal(result.status, 0, result.stderr);
 	const { version } = JSON.parse(readFileSync(join(checkout, "package.json"), "utf8"));
 	// Each copy prints its own lines.
-	assert.deepEqual(result.stdout.trimEnd().split("\n").sort(), [`Upgrading agentx ${version} to 9.9.9.`, "agentx 9.9.9 is the latest.", "agentx/.env: added API_SECRET_EXAMPLE"].sort());
+	assert.deepEqual(result.stdout.trimEnd().split("\n").sort(), [`Upgrading agentx ${version} to 9.9.9.`, "agentx 9.9.9 is the latest.", "agentx/.env: added COMPOSIO_WEBHOOK_SECRET"].sort());
 	// The second copy looked the latest up again, and installed nothing.
 	assert.equal(readFileSync(log, "utf8"), "view @cognisphere-sh/agentx@latest version\nadd --save-exact @cognisphere-sh/agentx@9.9.9\nview @cognisphere-sh/agentx@latest version\n");
 	assert.equal(JSON.parse(readFileSync(join(root, "agentx", "package.json"), "utf8")).dependencies["@cognisphere-sh/agentx"], "9.9.9");

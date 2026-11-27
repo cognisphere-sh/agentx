@@ -154,8 +154,8 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	assert.match(server.output(), /Serving agents b, main of project on http:\/\/127\.0\.0\.1:\d+ /);
 	assert.match(server.output(), /agents\/stray is not listed in \S+agentx\.json; it is not run\./);
 	// Without its webhook's secret, Composio's service takes no events, and says so: its webhook answers 404. Without its key, the agents have no Composio tools.
-	assert.match(server.output(), /composio: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agentx\/\.env, so Composio's events are not taken\./);
-	assert.match(server.output(), /composio: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env, so the agents have no Composio tools\./);
+	assert.match(server.output(), /services\.composio\.webhookSecret in agentx\.json has no value: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agentx\/\.env\./);
+	assert.match(server.output(), /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env\./);
 	assert.equal((await fetch(`${server.address}/services/composio/webhook`, { method: "POST" })).status, 404);
 	const tick = await until(() => events(project.agent).find((found) => found.metadata["agentX-Schedule"] === "tick"));
 	assert.deepEqual([tick.threadId, tick.content, tick.metadata.source], ["ticks", "tick", "schedule"]);
@@ -200,8 +200,10 @@ test("an agent's processes have none of the coordinator's secrets, even when its
 		`import { writeFileSync } from "node:fs";
 export default async function () { writeFileSync("storage/workspace/env.json", JSON.stringify(process.env)); }`,
 	);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api: {}, telegram: { apiUrl: "http://127.0.0.1:1", agents: { main: { chats: [1] } } } } }));
-	// As a deployment sets them, in the environment agentx serve starts in.
+	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: [] } } } };
+	const telegram = { apiUrl: "http://127.0.0.1:1", agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram } }));
+	// As a deployment sets them, in the environment agentx serve starts in: every variable agentx.json names stays the coordinator's.
 	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", COMPOSIO_WEBHOOK_SECRET: "a-signing-secret", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
 	await serve(t, { ...project, env: { ...project.env, ...secrets, NOT_A_SECRET: "kept" } });
 	await send(project, "--thread-id", "workflow.env", "{}");
@@ -375,19 +377,20 @@ test("killing agentx serve ends the agents' processes", async (t) => {
 	await until(() => !alive(pid), 10_000);
 });
 
-test("services start with their config, the public URL and only their own secrets, poll without overlap, serve their routes under /services/<name>/, private with the API token or public, and stop last; one that fails to start is off", async (t) => {
+test("services start with their config, with the value of each \"$NAME\" in it and without one that has none, and the public URL, poll without overlap, serve their routes under /services/<name>/, private with the API token or public, and stop last; one that fails to start is off", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-services-"));
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, publicUrl: "https://agents.example.com", services: { probe: { greeting: "hi" }, broken: {}, missing: {} } }));
-	writeFileSync(join(agentX, ".env"), "PROBE_KEY=from-file\nOTHER_KEY=not-its-own\nAGENTX_API_TOKEN=the-token\n");
+	const probe = { greeting: "hi", key: "$PROBE_KEY", env: "$PROBE_ENV", missing: "$PROBE_MISSING" };
+	const config = { agents: {}, publicUrl: "https://agents.example.com", apiToken: "$AGENTX_API_TOKEN", services: { probe, broken: {}, missing: {} } };
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify(config));
+	writeFileSync(join(agentX, ".env"), "PROBE_KEY=from-file\nPROBE_MISSING=\nAGENTX_API_TOKEN=the-token\n");
 	process.env.PROBE_ENV = "from-env";
 	const log = [];
 	let running = 0;
 	let runs = 0;
 	class Probe extends Service {
-		secrets = ["PROBE_KEY", "PROBE_ENV", "PROBE_MISSING"];
 		onStart(context) {
-			log.push(["start", context.config, context.secrets, context.publicUrl, context.stopping()]);
+			log.push(["start", context.config, context.publicUrl, context.stopping()]);
 			// A run slower than its interval, which must never overlap itself, and one that always throws.
 			context.every(5, async () => {
 				running += 1;
@@ -417,12 +420,12 @@ test("services start with their config, the public URL and only their own secret
 			throw new Error("no token");
 		}
 	}
-	// `unlisted` is not in agentx.json, so it is not started.
-	const coordinator = new Coordinator(agentX, { probe: Probe, broken: Broken, unlisted: Probe });
+	// The services agentx would have, here these two.
+	const coordinator = new Coordinator(agentX, { probe: Probe, broken: Broken });
 	const address = await coordinator.start("127.0.0.1", 0);
 	t.after(() => coordinator.stop(true));
-	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "probe"]);
-	assert.deepEqual(log[0], ["start", { greeting: "hi" }, { PROBE_KEY: "from-file", PROBE_ENV: "from-env" }, "https://agents.example.com", false]);
+	assert.deepEqual(coordinator.servicesOn(), ["probe"]);
+	assert.deepEqual(log[0], ["start", { greeting: "hi", key: "from-file", env: "from-env" }, "https://agents.example.com", false]);
 
 	const call = (method, path, options) => request(address, method, path, options);
 	const post = (path, body) => call("POST", path, { body });
@@ -438,7 +441,6 @@ test("services start with their config, the public URL and only their own secret
 	assert.equal(routes.find((route) => route.path === "/health").access, "public");
 	assert.equal((await post("/services/probe/hook/a", Buffer.alloc(1024 * 1024 + 1))).status, 413);
 	assert.equal((await post("/services/broken/hook", "")).status, 404);
-	assert.equal((await post("/services/unlisted/hook", "")).status, 404);
 	assert.equal((await post("/health", "")).status, 405);
 	// A request the service fails on answers 500, and the coordinator goes on.
 	assert.equal((await post("/services/probe/throws", "")).status, 500);
@@ -492,7 +494,7 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "escape")));
 });
 
-test("the project's own services, in agentx/services/<name>/index.ts, run when agentx.json lists them, with their config, only their secrets and their routes; one that cannot load is off alone", async (t) => {
+test("the project's own services, in agentx/services/<name>/index.ts, run when agentx.json lists them, with their config and its values, and their routes; one that cannot load, or lists secrets, is off alone", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const project = createAgent(model.port);
 	const agentX = join(projectRoot(project), "agentx");
@@ -507,7 +509,6 @@ test("the project's own services, in agentx/services/<name>/index.ts, run when a
 import { started } from "./started.ts";
 
 export default class Echo implements ServiceDefinition {
-	secrets = ["ECHO_KEY"];
 	routes = [
 		{ method: "POST" as const, path: "in", access: "public" as const, summary: "Delivers the body to main.", handle: (request: ApiRequest) => this.receive(request) },
 		{ method: "POST" as const, path: "who", access: "agent" as const, summary: "Says which agent calls.", handle: ({ agent, body }: ApiRequest) => ({ status: 200, body: { agent: agent?.name, said: JSON.parse(body.toString("utf8")) } }) },
@@ -516,7 +517,7 @@ export default class Echo implements ServiceDefinition {
 
 	onStart(context: ServiceContext): void {
 		this.context = context;
-		started.push({ config: context.config, secrets: context.secrets });
+		started.push(context.config);
 	}
 
 	private receive({ body }: ApiRequest): ApiResponse {
@@ -531,15 +532,16 @@ export default class Echo implements ServiceDefinition {
 	service("throws", 'throw new Error("it broke on import");\n');
 	service("noclass", "export default 42;\n");
 	service("badshape", 'export default class BadShape { routes = "not a list"; }\n');
+	service("secretive", 'export default class Secretive { secrets = ["ECHO_KEY"]; }\n');
 	service("relay", "export default class Relay {}\n");
-	editConfig(project, (config) => ({ ...config, services: { echo: { greeting: "hi" }, throws: {}, noclass: {}, badshape: {} } }));
+	editConfig(project, (config) => ({ ...config, services: { echo: { greeting: "hi", key: "$ECHO_KEY" }, throws: {}, noclass: {}, badshape: {}, secretive: {} } }));
 	writeFileSync(join(agentX, ".env"), "ECHO_KEY=the-key\nOTHER_KEY=not-its-own\nAGENTX_API_TOKEN=the-token\n");
 
 	const coordinator = new Coordinator(agentX);
 	t.after(() => coordinator.stop(true));
 	const address = await coordinator.start("127.0.0.1", 0);
-	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "echo"]);
-	assert.deepEqual(globalThis.echoStarted, [{ config: { greeting: "hi" }, secrets: { ECHO_KEY: "the-key" } }]);
+	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "telegram", "api", "echo"]);
+	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key" }]);
 	const response = await request(address, "POST", "/services/echo/in", { body: "hello from a webhook" });
 	assert.equal(response.status, 200);
 	const mail = read(join(project.agent, "storage", "workspace", "inbox"), JSON.parse(response.body).event);
@@ -555,6 +557,7 @@ export default class Echo implements ServiceDefinition {
 	assert.ok(said.includes('Service "throws" is off: it broke on import'));
 	assert.ok(said.includes('Service "noclass" is off: services/noclass/index.ts has no default export class.'));
 	assert.ok(said.some((line) => line.startsWith('Service "badshape" is off: services/badshape/index.ts: each route needs')));
+	assert.ok(said.includes('Service "secretive" is off: services/secretive/index.ts: it lists "secrets": name each one in its config in agentx.json as "$NAME" instead, and read it from context.config.'));
 	assert.ok(said.includes("agentx/services/relay has the name of one of agentx's services; it is not run."));
 	assert.ok(said.some((line) => line.startsWith("agentx/services/unlisted is not listed under \"services\"")));
 });
@@ -623,9 +626,9 @@ test("Composio's webhook delivers a signed trigger event to the agent whose Comp
 	assert.equal(events(b).filter((found) => found.metadata.source === "composio").length, 1);
 });
 
-/** Asks for the secret `name` of the agent with `use`, as the agent, and submits `value` on the page of the link as a person would. */
-async function submitSecret(server, project, agent, name, use, value) {
-	const asked = await serviceCall({ ...project, agent }, "secrets", "request", JSON.stringify({ name, description: `The key of ${name}.`, use }));
+/** Asks, as the agent, for a secret with the route `route` of `service` and `body`, and submits `value` on the page of its link as a person would. */
+async function submitSecret(server, project, agent, service, route, body, value) {
+	const asked = await serviceCall({ ...project, agent }, service, route, JSON.stringify(body));
 	assert.equal(asked.status, 0, asked.stderr);
 	const path = new URL(JSON.parse(asked.stdout).url).pathname;
 	const response = await fetch(`${server.address}${path}`, { method: "POST", body: new URLSearchParams({ value }) });
@@ -648,7 +651,7 @@ export default async function (event) {
 	writeFileSync(\`storage/workspace/\${body.call_id}.json\`, JSON.stringify({ body, provider: headers["x-provider"], metadata: event.metadata }));
 }`,
 	);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { webhooks: {} } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/" }));
 	const server = await serve(t, project);
 	const webhooks = (route, body = {}) => serviceCall(project, "webhooks", route, JSON.stringify(body));
 	const calls = { name: "calls", workflow: "call-ended", description: "Retell agent a1's webhook_url" };
@@ -680,11 +683,11 @@ export default async function (event) {
 	assert.equal(await call(`/services/webhooks/main/other/${"x".repeat(43)}`), 404);
 	assert.equal(await call(first.replace("/main/", "/nobody/")), 404);
 	assert.equal((await fetch(`${server.address}${first}`)).status, 404);
-	// A token shortened by hand never matches.
+	// Its token is this machine's, in the project's storage, never in the checked-in file.
 	const hooks = JSON.parse(readFileSync(join(knowledge, "webhooks", "webhooks.json"), "utf8"));
-	writeFileSync(join(knowledge, "webhooks", "webhooks.json"), JSON.stringify({ ...hooks, short: { workflow: "call-ended", description: "By hand.", token: "abc" } }));
-	assert.equal(await call("/services/webhooks/main/short/abc"), 404);
-	// Made again, such a webhook gets a token long enough, so a new URL.
+	assert.deepEqual(hooks, { calls: { workflow: "call-ended", description: "Retell agent a1's webhook_url" } });
+	const tokensFile = join(projectRoot(project), "agentx", "storage", ".webhook-tokens.json");
+	assert.equal(JSON.parse(readFileSync(tokensFile, "utf8")).main.calls.token, first.split("/").at(-1));
 	assert.match(JSON.parse((await webhooks("create", { name: "short", workflow: "call-ended", description: "By hand." })).stdout).note, /^Set this URL/);
 
 	// The list shows each webhook's URL, workflow, description and its log's last line, in the agent's time zone.
@@ -716,6 +719,20 @@ export default async function (event) {
 	await until(() => inboxEvents(project.agent).length === 0);
 	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "sms").length, 1);
 	assert.match(readFileSync(join(workspace, "webhook-logs", "sms.log"), "utf8"), /( 503 not delivered: Agent "main" has no workflow "call-ended"\.\n.*){2}$/);
+
+	// At start, main hears of each webhook whose URL is new on this machine, as with another address; a plain start tells of none.
+	const toldOf = (hook) => [...inboxEvents(project.agent).map((mail) => mail.event), ...events(project.agent)].filter((found) => found.content?.startsWith(`Webhook \`${hook}\` has a new URL`));
+	process.kill(-server.child.pid, "SIGKILL");
+	await sleep(200);
+	const restarted = await serve(t, project);
+	assert.equal(toldOf("short").length, 0);
+	process.kill(-restarted.child.pid, "SIGKILL");
+	await sleep(200);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://other.example.com" }));
+	await serve(t, project);
+	const [moved] = await until(() => toldOf("short").length > 0 && toldOf("short"));
+	assert.match(moved.content, /^Webhook `short` has a new URL on this machine: https:\/\/other\.example\.com\/services\/webhooks\/main\/short\/[\w-]{43}\. Set it where its service calls it, as its description says: "By hand\.", with that service's Composio tool or an API of yours/);
+	assert.equal(moved.threadId, "main");
 });
 
 test("a webhook checks each request with a secret a person submitted for it, and for no other webhook; it answers what its respond says, and echoes a handshake's value; a secret's link is good once, and opening it does not use it", async (t) => {
@@ -723,15 +740,15 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	const knowledge = join(project.agent, ".pi", "knowledge");
 	writeFileSync(join(knowledge, "workflows", "workflows.json"), JSON.stringify({ note: { description: "Does nothing.", script: "note.ts" } }));
 	writeFileSync(join(knowledge, "workflows", "note.ts"), "export default async function () {}\n");
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { webhooks: {}, secrets: {} } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com" }));
 	const server = await serve(t, project);
 	const call = async (service, route, body = {}) => {
 		const done = await serviceCall(project, service, route, JSON.stringify(body));
 		return done.status === 0 ? JSON.parse(done.stdout) : done.stderr;
 	};
-	const verify = { type: "hmac-sha256", header: "X-Sig", prefix: "sha256=", signed: "v0:{header.x-time}:{body}", secret: "hook-key" };
+	const verify = { type: "hmac-sha256", header: "X-Sig", prefix: "sha256=", signed: "v0:{header.x-time}:{body}" };
 	const made = await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify, respond: { status: 202, body: { ok: true } } });
-	assert.match(made.note, /Until a person submits the secret "hook-key" for \{ "webhook": "signed" \}, its requests get 503/);
+	assert.match(made.note, /Until a person submits its signing secret, its requests get 503: ask for it with this service's route secret\./);
 	const hook = new URL(made.url).pathname;
 	const post = (path, body, headers = {}) => fetch(`${server.address}${path}`, { method: "POST", body, headers });
 	const body = '{"order": 1}';
@@ -740,37 +757,38 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	// Without its secret, 503, and main hears why.
 	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
 	const report = await until(() => events(project.agent).find((found) => found.metadata.webhook === "signed"));
-	assert.match(report.content, /no person has submitted the secret "hook-key"/);
+	assert.match(report.content, /no person has submitted its signing secret/);
 
 	// The agent asks; the link's page names the agent, the secret and its use, with what the agent wrote as text. Opening it leaves it good.
-	assert.match(await call("secrets", "request", { name: "hook-key", description: "x", use: { webhook: "a b" } }), /^The secret was not asked for: .*"a b" is no webhook's name\.$/m);
-	const asked = await call("secrets", "request", { name: "hook-key", description: "The <b>signing</b> secret, in the shop's settings.", use: { webhook: "signed" }, thread: "ops" });
+	assert.match(await call("webhooks", "secret", { name: "a b", description: "x" }), /^The secret was not asked for: you have no webhook "a b"\.$/m);
+	const asked = await call("webhooks", "secret", { name: "signed", description: "The <b>signing</b> secret, in the shop's settings.", thread: "ops" });
 	const link = new URL(asked.url).pathname;
-	assert.match(link, /^\/services\/secrets\/submit\/[\w-]{43}$/);
+	assert.match(link, /^\/services\/webhooks\/submit\/[\w-]{43}$/);
 	for (const _ of [1, 2]) {
 		const page = await fetch(`${server.address}${link}`);
 		const html = await page.text();
 		assert.deepEqual([page.status, page.headers.get("content-type")], [200, "text/html; charset=utf-8"]);
-		assert.match(html, /The agent <b>main<\/b> asks for the secret <b>hook-key<\/b>/);
+		assert.match(html, /The agent <b>main<\/b> asks for the secret <b>signed<\/b>/);
 		assert.match(html, /The &#60;b&#62;signing&#60;\/b&#62; secret/);
 		assert.match(html, /only to check the requests that reach the agent's webhook <b>signed<\/b>/);
 	}
-	assert.deepEqual((await call("secrets", "list")).secrets, [{ name: "hook-key", description: "The <b>signing</b> secret, in the shop's settings.", use: { webhook: "signed" }, status: "waits for a person" }]);
+	const secretOf = async (name) => (await call("webhooks", "list")).webhooks.find((hook) => hook.name === name).secret;
+	assert.equal(await secretOf("signed"), "waits for a person");
 	assert.equal((await post(link, new URLSearchParams({ value: " " }))).status, 400);
 	assert.equal((await post(link, new URLSearchParams({ value: " k3y\n" }))).status, 200);
 	// Used once: the link is gone, for a page and for another value.
 	assert.equal((await fetch(`${server.address}${link}`)).status, 404);
 	assert.equal((await post(link, new URLSearchParams({ value: "other" }))).status, 404);
-	const told = await until(() => events(project.agent).find((found) => found.metadata.secret === "hook-key"));
-	assert.deepEqual([told.threadId, told.metadata["agentX-Service"]], ["ops", "secrets"]);
-	assert.match(told.content, /^A person submitted the secret `hook-key` .* Webhook `signed` checks its requests with it from now on\.$/);
+	const told = await until(() => events(project.agent).find((found) => found.metadata.secret === "signed"));
+	assert.deepEqual([told.threadId, told.metadata["agentX-Service"]], ["ops", "webhooks"]);
+	assert.match(told.content, /^A person submitted the secret `signed` .* Webhook `signed` checks its requests with it from now on\.$/);
 	// The agent sees that it is submitted, never its value; the store is the coordinator's, outside the agent's storage.
-	const listed = await serviceCall(project, "secrets", "list");
-	assert.equal(JSON.parse(listed.stdout).secrets[0].status, "submitted");
+	const listed = await serviceCall(project, "webhooks", "list");
+	assert.equal(await secretOf("signed"), "submitted");
 	assert.ok(!listed.stdout.includes("k3y"));
-	const store = join(projectRoot(project), "agentx", "storage", ".secrets.json");
+	const store = join(projectRoot(project), "agentx", "storage", ".webhooks-secrets.json");
 	assert.equal(statSync(store).mode & 0o777, 0o600);
-	assert.equal(JSON.parse(readFileSync(store, "utf8")).secrets.main["hook-key"].value, "k3y");
+	assert.equal(JSON.parse(readFileSync(store, "utf8")).secrets.main.signed.value, "k3y");
 
 	// Signed with the secret, over the text the hook says: the answer its respond gives. Another key, or another body: 401.
 	const ok = await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" });
@@ -780,8 +798,8 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	assert.equal((await post(hook, body)).status, 401);
 	assert.match(readFileSync(join(project.agent, "storage", "workspace", "webhook-logs", "signed.log"), "utf8"), / 202 event [\w-]{12}\n.* 401 not authenticated by its "verify"\n/);
 
-	// The secret is that webhook's alone: another that names it gets 503.
-	const other = await call("webhooks", "create", { name: "other", workflow: "note", description: "Another.", verify: { type: "header", header: "X-Key", secret: "hook-key" } });
+	// The secret is that webhook's alone: another one with a check has none until a person submits its own.
+	const other = await call("webhooks", "create", { name: "other", workflow: "note", description: "Another.", verify: { type: "header", header: "X-Key" } });
 	assert.equal((await post(new URL(other.url).pathname, body, { "x-key": "k3y" })).status, 503);
 
 	// A handshake: a field of the body or of the query comes back as text, with no event; any other request is an event.
@@ -797,10 +815,10 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	await until(() => inboxEvents(project.agent).length === 0);
 	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "shake").length, 1);
 
-	// Deleted, a secret is gone.
-	assert.deepEqual(await call("secrets", "delete", { name: "hook-key" }), { deleted: "hook-key" });
-	assert.match(await call("secrets", "delete", { name: "hook-key" }), /^You have no secret "hook-key"\.$/m);
-	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
+	// Deleted, a webhook's secret goes with it: made again, it waits for a new one.
+	assert.deepEqual(await call("webhooks", "delete", { name: "signed" }), { deleted: "signed", description: "A shop's order hook." });
+	const remade = new URL((await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify })).url).pathname;
+	assert.equal((await post(remade, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
 });
 
 /** A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. */
@@ -830,7 +848,7 @@ async function fakeTelegram(t, tokens) {
 test("Telegram: each listed agent's bot gets its webhook at start, and a message from a chat the agent lists goes into its inbox once, with its files; a request without the bot's secret token gets 401, a message from another chat 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	assert.match(server.output(), /with services relay, scheduler, composio, telegram/);
 	const [webhook] = telegram.calls;
@@ -889,7 +907,7 @@ test("Telegram: each listed agent's bot gets its webhook at start, and a message
 test("Telegram: an album, which comes as one message per photo, goes into the inbox as one event once no part has come for a while; a part sent again is not a second photo, a late part still arrives, and an album on its way in at a stop is delivered", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const secret = telegram.calls[0].params.secret_token;
 	const post = async (update) => (await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
@@ -926,7 +944,7 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 test("Telegram: a tap on an inline button goes into the agent's inbox as the button's text, and the service answers the tap and takes the message's buttons off, adding the choice to its text", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const secret = telegram.calls[0].params.secret_token;
 	const post = async (update) => (await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
@@ -956,18 +974,17 @@ test("Telegram: a tap on an inline button goes into the agent's inbox as the but
 	assert.equal(calls("editMessageText").length, 1);
 });
 
-test("Telegram is off without publicUrl, or without an agent's bot token, or when Telegram refuses the token, or when two agents have the same bot", async (t) => {
+test("Telegram is off without publicUrl for a bot, or when Telegram refuses the token, or when two agents have the same bot; an agent without its token has no bot, alone", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const telegram = await fakeTelegram(t, ["1:good"]);
 	const project = createAgent(model.port);
 	addAgent(project, "b");
 	const agentX = join(projectRoot(project), "agentx");
-	const main = { main: { chats: [1] } };
+	const main = { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
 	const cases = [
-		[{}, "", 'it needs "publicUrl" in agentx.json'],
-		[{ publicUrl: "https://agents.example.com" }, "", "TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent \"main\", is not set"],
+		[{}, "TELEGRAM_BOT_TOKEN_MAIN=1:good\n", "it needs publicUrl in agentx.json"],
 		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:bad\n", "Telegram's setWebhook: Unauthorized"],
-		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:good\nTELEGRAM_BOT_TOKEN_B=1:good\n", 'agents "main" and "b" have the same bot token', { ...main, b: { chats: [2] } }],
+		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:good\nTELEGRAM_BOT_TOKEN_B=1:good\n", 'agents "main" and "b" have the same bot token', { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } }],
 	];
 	for (const [config, secrets, why, bots = main] of cases) {
 		editConfig(project, (old) => ({ agents: old.agents, ...config, services: { telegram: { apiUrl: telegram.url, agents: bots } } }));
@@ -978,13 +995,25 @@ test("Telegram is off without publicUrl, or without an agent's bot token, or whe
 		assert.ok(!coordinator.servicesOn().includes("telegram"));
 		assert.ok(errors.calls.some((call) => String(call.arguments[0]).startsWith(`Service "telegram" is off: ${why}`)), why);
 	}
+
+	// Without main's token, b's bot is set all the same.
+	editConfig(project, (old) => ({ agents: old.agents, services: { telegram: { apiUrl: telegram.url, agents: { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } } } } }));
+	writeFileSync(join(agentX, ".env"), "AGENTX_PUBLIC_URL=https://agents.example.com\nTELEGRAM_BOT_TOKEN_B=1:good\n");
+	editConfig(project, (old) => ({ ...old, publicUrl: "$AGENTX_PUBLIC_URL" }));
+	const coordinator = new Coordinator(agentX);
+	await coordinator.start("127.0.0.1", 0);
+	const on = coordinator.servicesOn();
+	await coordinator.stop(true);
+	assert.ok(on.includes("telegram"));
+	assert.ok(errors.calls.some((call) => call.arguments[0] === "services.telegram.agents.main.botToken in agentx.json has no value: TELEGRAM_BOT_TOKEN_MAIN is not set, in the environment or agentx/.env."));
+	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/services/telegram/b");
 });
 
 test("Telegram: an agent calls the Bot API through the service as its own bot, in the chats it lists, with files of its own; not the methods that move the bot's updates, and not without its token", async (t) => {
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const call = (agent, ...args) => serviceCall({ ...project, agent }, "telegram", ...args);
 	const main = project.agent;
@@ -1017,7 +1046,7 @@ test("Telegram: an agent calls the Bot API through the service as its own bot, i
 	assert.match(list.stdout, /^telegram bot\/:method\n  Calls a method of Telegram's Bot API/m);
 });
 
-test("api: an agent calls an outside API by a path agentx.json lists for it, and the service adds the API's authentication; another path or another agent's API is refused; an agent's secret for an API is an API of its own, below the base URL a person saw", async (t) => {
+test("api: an agent calls an outside API by a path and a method agentx.json lists for it, with a body and files, and the service adds the API's authentication; another path, method or agent is refused; an agent's own API has the scope a person saw when they submitted its secret", async (t) => {
 	const seen = [];
 	const upstream = createServer(async (request, response) => {
 		const chunks = [];
@@ -1032,10 +1061,10 @@ test("api: an agent calls an outside API by a path agentx.json lists for it, and
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const api = {
-		shop: { baseUrl: `${base}/gateway/`, auth: { type: "hmac-sha256", header: "X-Signature", prefix: "sha256=", secret: "API_SECRET_SHOP" }, agents: { main: { paths: ["products", "/refuse"] } } },
-		plain: { baseUrl: base, auth: { type: "bearer", secret: "API_SECRET_PLAIN" }, agents: { b: { paths: ["x"] } } },
+		shop: { baseUrl: `${base}/gateway/`, auth: { type: "hmac-sha256", header: "X-Signature", prefix: "sha256=", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["products", "/refuse"], methods: ["GET", "POST"] } } },
+		plain: { baseUrl: base, auth: { type: "bearer", secret: "$API_SECRET_PLAIN" }, agents: { b: { paths: ["x"] } } },
 	};
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api, secrets: {} } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api } }));
 	const server = await serve(t, project, "API_SECRET_SHOP=s3cret\nAPI_SECRET_PLAIN=tok\n");
 	const call = (agent, name, body) => serviceCall({ ...project, agent }, "api", name, JSON.stringify(body));
 	const signed = (body) => `sha256=${createHmac("sha256", "s3cret").update(body).digest("hex")}`;
@@ -1050,45 +1079,68 @@ test("api: an agent calls an outside API by a path agentx.json lists for it, and
 	assert.equal((await call(b, "plain", { path: "x" })).status, 0);
 	assert.equal(seen[3].headers.authorization, "Bearer tok");
 
-	// A path the API does not list for the agent, and an API that lists another agent.
-	assert.match((await call(project.agent, "shop", { path: "orders" })).stderr, /^API "shop" was not called: this agent may call only "products", "refuse", by services\.api in agentx\.json\.$/m);
-	assert.match((await call(project.agent, "plain", { path: "x" })).stderr, /^You have no API "plain": services\.api in agentx\.json gives you none of that name, and no secret of that name was submitted for an API\.$/m);
+	// A path or a method the API does not list for the agent, and an API that lists another agent.
+	assert.match((await call(project.agent, "shop", { path: "orders" })).stderr, /^API "shop" was not called: this agent may call only "products", "refuse" below http:\/\/127\.0\.0\.1:\d+\/gateway\.$/m);
+	assert.match((await call(project.agent, "shop", { path: "products", method: "DELETE" })).stderr, /^API "shop" was not called: this agent may call it only with GET, POST\.$/m);
+	assert.match((await call(project.agent, "plain", { path: "x" })).stderr, /^You have no API "plain": services\.api in agentx\.json gives you none of that name, and no secret of that name was submitted for an API of yours\.$/m);
 	assert.equal(seen.length, 4);
 
-	// An API an agent adds: a person submits its secret for a base URL and a way to authenticate, and the agent calls any path below it.
-	const asked = (agent, name, use) => serviceCall({ ...project, agent }, "secrets", "request", JSON.stringify({ name, description: "A key.", use }));
+	// A body and files together: a form with each field and each file, from the agent's own folders, signed over the exact bytes sent.
+	writeFileSync(join(project.agent, "storage", "workspace", "photo.jpg"), "the photo's bytes");
+	assert.equal((await call(project.agent, "shop", { path: "products", body: { sku: "a1", tags: ["x"] }, files: { photo: "storage/workspace/photo.jpg" } })).status, 0);
+	const form = seen.at(-1);
+	assert.deepEqual([form.method, form.url], ["POST", "/gateway/products"]);
+	assert.match(form.headers["content-type"], /^multipart\/form-data; boundary=/);
+	for (const part of ['name="sku"\r\n\r\na1\r\n', 'name="tags"\r\n\r\n["x"]\r\n', 'name="photo"; filename="photo.jpg"', "the photo's bytes"]) assert.ok(form.body.includes(part), part);
+	assert.equal(form.headers["x-signature"], signed(form.body));
+	assert.match((await call(project.agent, "shop", { path: "products", files: { f: "/etc/hosts" } })).stderr, /is outside the agent's directory and storage/);
+	assert.match((await call(project.agent, "shop", { path: "products", body: [1], files: { photo: "storage/workspace/photo.jpg" } })).stderr, /with "files", "body" is an object/);
+
+	// An API an agent adds: a person submits its secret for a base URL, paths, methods and a way to authenticate, all of which the page shows.
+	const asked = (agent, name, scope) => serviceCall({ ...project, agent }, "api", "request", JSON.stringify({ name, description: "A key.", ...scope }));
 	for (const [address, why] of [["http://shop.example.com/v1", "is not an https address"], ["https://shop.example.com@evil.example.com/", "must have no user, query or fragment"], ["nowhere", "is not an https address"]]) {
-		assert.match((await asked(project.agent, "mine", { api: address, auth: { type: "bearer" } })).stderr, new RegExp(`^The secret was not asked for: "${address.replaceAll(".", "\\.")}" ${why}\\.$`, "m"));
+		assert.match((await asked(project.agent, "mine", { baseUrl: address, auth: { type: "bearer" } })).stderr, new RegExp(`^The secret was not asked for: "${address.replaceAll(".", "\\.")}" ${why}\\.$`, "m"));
 	}
-	assert.match((await asked(project.agent, "mine", { api: `${base}/v1`, auth: { type: "header" } })).stderr, /for "auth", type "header" needs "header", the header's name\.$/m);
-	await submitSecret(server, project, project.agent, "mine", { api: `${base}/v1/`, auth: { type: "header", header: "X-Key" } }, "kk");
-	const page = await (await fetch(`${server.address}${new URL(JSON.parse((await asked(b, "later", { api: `${base}/v1`, auth: { type: "bearer" } })).stdout).url).pathname}`)).text();
-	assert.ok(page.includes(`<p class="where">${base}/v1</p><p>as a bearer token, in the Authorization header.`), page);
+	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "header" } })).stderr, /for "auth", type "header" needs "header", the header's name\.$/m);
+	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "bearer" }, methods: ["TRACE"] })).stderr, /"methods" is "\*" or a list of GET, POST, PUT, PATCH, DELETE\.$/m);
+	assert.match((await asked(project.agent, "list", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete\.$/m);
+	const mine = { name: "mine", description: "The key of mine.", baseUrl: `${base}/v1/`, paths: ["items", "items/*"], methods: ["GET", "PUT", "DELETE"], auth: { type: "header", header: "X-Key" } };
+	await submitSecret(server, project, project.agent, "api", "request", mine, "kk");
+	const page = await (await fetch(`${server.address}${new URL(JSON.parse((await asked(b, "later", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stdout).url).pathname}`)).text();
+	assert.ok(page.includes(`<p class="where">${base}/v1</p><p>For every path below it, with every method, as a bearer token, in the Authorization header. Check`), page);
 	seen.length = 0;
 	assert.deepEqual(JSON.parse((await call(project.agent, "mine", { path: "/items?x=1" })).stdout), { status: 200, body: { ok: true } });
 	await call(project.agent, "mine", { path: "items/7", method: "DELETE" });
 	await call(project.agent, "mine", { path: "items/7", method: "PUT", body: { a: 2 } });
 	assert.deepEqual(seen.map((one) => [one.method, one.url, one.headers["x-key"], one.body]), [["GET", "/v1/items?x=1", "kk", ""], ["DELETE", "/v1/items/7", "kk", ""], ["PUT", "/v1/items/7", "kk", '{"a":2}']]);
-	// Not out of the base URL, however the path is spelled; not with a method there is not; not another agent's.
+	// Only its paths and methods; not out of the base URL or out of a path, however the path is spelled; not another agent's.
+	assert.match((await call(project.agent, "mine", { path: "orders" })).stderr, /^API "mine" was not called: this agent may call only "items", "items\/\*" below http:\/\/127\.0\.0\.1:\d+\/v1\.$/m);
+	assert.match((await call(project.agent, "mine", { path: "items/../orders" })).stderr, /this agent may call only "items"/m);
+	assert.match((await call(project.agent, "mine", { path: "items", body: {} })).stderr, /^API "mine" was not called: this agent may call it only with GET, PUT, DELETE\.$/m);
 	for (const path of ["../gateway/products", "%2e%2e/gateway/products", "items/../../gateway", "..\\gateway"]) {
 		assert.match((await call(project.agent, "mine", { path })).stderr, /^API "mine" was not called: ".*" is not a path below http:\/\/127\.0\.0\.1:\d+\/v1\.$/m);
 	}
 	assert.match((await call(project.agent, "mine", { path: "items", method: "TRACE" })).stderr, /"method" is one of GET, POST, PUT, PATCH, DELETE\.$/m);
 	assert.match((await call(b, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
-	// A secret for a webhook is no API.
-	await submitSecret(server, project, project.agent, "hook", { webhook: "calls" }, "hh");
-	assert.match((await call(project.agent, "hook", { path: "x" })).stderr, /^You have no API "hook"/m);
+	// Its list shows agentx.json's APIs and its own, with their scopes, never a secret.
+	const apis = JSON.parse((await serviceCall(project, "api", "list")).stdout);
+	assert.deepEqual(apis.listed, [{ name: "shop", baseUrl: `${base}/gateway`, paths: ["products", "refuse"], methods: ["GET", "POST"] }]);
+	assert.deepEqual(apis.own.map(({ name, status, use }) => [name, status, use.paths, use.methods]), [["mine", "submitted", ["items", "items/*"], ["GET", "PUT", "DELETE"]]]);
+	assert.ok(!JSON.stringify(apis).includes("kk"));
 	// An agent's secret named as an API of agentx.json that is not its own is its own API: it never gets that API's secret from agentx/.env.
-	await submitSecret(server, project, b, "shop", { api: `${base}/b`, auth: { type: "bearer" } }, "b-own");
+	await submitSecret(server, project, b, "api", "request", { name: "shop", description: "x", baseUrl: `${base}/b`, auth: { type: "bearer" } }, "b-own");
 	await call(b, "shop", { path: "products" });
 	assert.deepEqual([seen.length, seen[3].url, seen[3].headers.authorization, seen[3].headers["x-signature"]], [4, "/b/products", "Bearer b-own", undefined]);
-	// An API agentx.json lists for the agent wins over its secret of that name, with its own paths.
-	await submitSecret(server, project, project.agent, "shop", { api: `${base}/mine`, auth: { type: "bearer" } }, "m-own");
+	// An API agentx.json lists for the agent wins over its secret of that name, with its own scope.
+	await submitSecret(server, project, project.agent, "api", "request", { name: "shop", description: "x", baseUrl: `${base}/mine`, auth: { type: "bearer" } }, "m-own");
 	await call(project.agent, "shop", { path: "products" });
 	assert.deepEqual([seen[4].url, seen[4].headers.authorization, seen[4].headers["x-signature"]], ["/gateway/products", undefined, signed("")]);
+	// Deleted, an API of its own is gone.
+	assert.deepEqual(JSON.parse((await serviceCall(project, "api", "delete", JSON.stringify({ name: "mine" }))).stdout), { deleted: "mine" });
+	assert.match((await call(project.agent, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
 });
 
-test("a secret the project lacks is asked for like any other: a person submits it, it is kept in the project's store, and its service starts again with it; one the project has, or no service declares, is not asked for", async (t) => {
+test("a value that a service's config names comes from agentx/.env alone: without it an API is not called, an agent has no bot, and a service is off, each saying why", async (t) => {
 	const seen = [];
 	const upstream = createServer((request, response) => {
 		seen.push(request.headers.authorization);
@@ -1099,64 +1151,44 @@ test("a secret the project lacks is asked for like any other: a person submits i
 	const telegram = await fakeTelegram(t, ["1:good"]);
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	const api = { shop: { baseUrl: `http://127.0.0.1:${upstream.address().port}`, auth: { type: "bearer", secret: "API_SECRET_SHOP" }, agents: { main: { paths: ["products"] } } } };
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api, secrets: {}, telegram: { apiUrl: telegram.url, agents: { main: { chats: [1] } } } } }));
+	const api = { shop: { baseUrl: `http://127.0.0.1:${upstream.address().port}`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["products"] } } } };
+	const bots = { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	// A service of the project's own that is off without main's token.
+	const needy = join(projectRoot(project), "agentx", "services", "needy");
+	mkdirSync(needy, { recursive: true });
+	writeFileSync(
+		join(needy, "index.ts"),
+		`export default class Needy {
+	routes = [{ method: "POST", path: "ping", access: "agent", summary: "Pings.", handle: () => ({ status: 200, body: { pong: true } }) }];
+	onStart(context) {
+		if (!context.config.agents?.main?.token) throw new Error("no token.");
+	}
+}
+`,
+	);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api, telegram: bots, needy: { agents: { main: { token: "$NEEDY_TOKEN_MAIN" } } } } }));
 	const server = await serve(t, project);
 	const call = (service, route, body = {}) => serviceCall(project, service, route, JSON.stringify(body));
 
-	// An API without its secret is not called, and says how to ask for it; Telegram, without its bot's token, is off, and the list says what is missing.
-	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, API_SECRET_SHOP, is not set\. A person sets it in agentx\/\.env, or submits it when you ask: call the secrets service's request route with/m);
-	assert.deepEqual(JSON.parse((await call("secrets", "list")).stdout).missing, [
-		{ name: "COMPOSIO_API_KEY", service: "composio" },
-		{ name: "TELEGRAM_BOT_TOKEN_MAIN", service: "telegram" },
-	]);
-	// Only a secret a service declares and the project lacks; not one that checks every agent's events, and not another agent's.
-	const none = (name) => new RegExp(`without "use", "name" is a secret the project lacks that you may ask for, and "${name}" is none, or is set\\.$`, "m");
-	for (const name of ["AGENTX_API_TOKEN", "SOMETHING_ELSE", "COMPOSIO_WEBHOOK_SECRET", "TELEGRAM_BOT_TOKEN_B"]) assert.match((await call("secrets", "request", { name, description: "x" })).stderr, none(name));
-	const asB = await serviceCall({ ...project, agent: b }, "secrets", "request", JSON.stringify({ name: "TELEGRAM_BOT_TOKEN_MAIN", description: "x" }));
-	assert.match(asB.stderr, none("TELEGRAM_BOT_TOKEN_MAIN"));
-	const asked = await call("secrets", "request", { name: "API_SECRET_SHOP", description: "The shop's API key." });
-	const link = new URL(JSON.parse(asked.stdout).url).pathname;
-	assert.match(await (await fetch(`${server.address}${link}`)).text(), /It is a secret of the project itself\. Its service <b>api<\/b> uses it/);
-	assert.equal((await fetch(`${server.address}${link}`, { method: "POST", body: new URLSearchParams({ value: "shop-key" }) })).status, 200);
-	await until(() => /Service "api" starts again: its secret API_SECRET_SHOP was submitted\./.test(server.output()));
-	await until(async () => (await call("api", "shop", { path: "products" })).status === 0);
-	assert.equal(seen.at(-1), "Bearer shop-key");
-	const told = await until(() => events(project.agent).find((found) => found.metadata.secret === "API_SECRET_SHOP"));
-	assert.match(told.content, /The project's service `api` starts again with it/);
-	assert.equal(JSON.parse(readFileSync(join(projectRoot(project), "agentx", "storage", ".secrets.json"), "utf8")).project.API_SECRET_SHOP, "shop-key");
-	// Set now, it is not asked for again; and it is no secret of the agent's.
-	assert.match((await call("secrets", "request", { name: "API_SECRET_SHOP", description: "x" })).stderr, /is none, or is set\.$/m);
-	assert.deepEqual(JSON.parse((await call("secrets", "list")).stdout).secrets, []);
+	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, services\.api\.shop\.auth\.secret in agentx\.json, has no value: the project's developer sets it in agentx\/\.env\.$/m);
+	for (const agent of [project.agent, b]) assert.match((await serviceCall({ ...project, agent }, "telegram", "bot/sendMessage", "{}")).stderr, /^Agent "(main|b)" has no Telegram bot: services\.telegram in agentx\.json does not list it, or its botToken has no value, which the project's developer sets in agentx\/\.env\.$/m);
+	assert.match((await call("needy", "ping")).stderr, /^Service "needy" is off: no token\.$/m);
+	assert.match((await serviceList(project)).stdout, /^needy ping\n {2}Off: no token\. Call it to see what to do\.$/m);
+	assert.equal(telegram.calls.length, 0);
 
-	// A call to a service that is off says why, and which secret the agent may ask a person for; another agent may not ask for it. One agentx.json does not turn on says so.
-	const off = await call("telegram", "bot/sendMessage", { chat_id: 1, text: "hi" });
-	assert.match(off.stderr, /^Service "telegram" is off: TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent "main", is not set in the environment or agentx\/\.env\. Ask a person for TELEGRAM_BOT_TOKEN_MAIN: call the secrets service's request route with \{"name": "TELEGRAM_BOT_TOKEN_MAIN", "description": "<what it is, and where to find it>"\}\.$/m);
-	const offForB = await serviceCall({ ...project, agent: b }, "telegram", "bot/sendMessage", "{}");
-	assert.match(offForB.stderr, /^Service "telegram" is off: TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent "main", is not set in the environment or agentx\/\.env\.$/m);
-	assert.match((await call("webhooks", "list")).stderr, /^Service "webhooks" is not turned on in this project: a person adds "webhooks": \{\} under "services" in agentx\/agentx\.json, and starts agentx serve again\.$/m);
-	assert.match((await serviceList(project)).stdout, /^telegram bot\/:method\n {2}Off: TELEGRAM_BOT_TOKEN_MAIN, .* Call it to see what to do\.$/m);
-
-	// A service that was off starts with its secret: the agent's bot gets its webhook, and the agent its route.
-	const bot = new URL(JSON.parse((await call("secrets", "request", { name: "TELEGRAM_BOT_TOKEN_MAIN", description: "The bot's token, from BotFather." })).stdout).url).pathname;
-	assert.equal((await fetch(`${server.address}${bot}`, { method: "POST", body: new URLSearchParams({ value: "1:good" }) })).status, 200);
-	await until(async () => !(await serviceList(project)).stdout.includes("Off:"));
-	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook"]);
-	assert.deepEqual(JSON.parse((await call("secrets", "list")).stdout).missing, [{ name: "COMPOSIO_API_KEY", service: "composio" }]);
-
-	// The next start has it from the store, and what agentx/.env sets wins over it.
+	// Set in agentx/.env, each one is there at the next start.
 	process.kill(-server.child.pid, "SIGKILL");
 	await sleep(200);
-	await serve(t, project, "API_SECRET_SHOP=from-env\n");
+	await serve(t, project, "API_SECRET_SHOP=from-env\nTELEGRAM_BOT_TOKEN_MAIN=1:good\nNEEDY_TOKEN_MAIN=a-token\n");
 	await call("api", "shop", { path: "products" });
 	assert.equal(seen.at(-1), "Bearer from-env");
-	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook", "setWebhook"]);
+	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook"]);
+	assert.deepEqual(JSON.parse((await call("needy", "ping")).stdout), { pong: true });
 
-	// A store broken by hand stops nothing: its secrets are missing, and asking for one fails rather than write over it.
+	// A store broken by hand stops nothing, and asking for a secret fails rather than write over it.
 	const agentX = join(projectRoot(project), "agentx");
-	writeFileSync(join(agentX, "storage", ".secrets.json"), "{broken");
+	writeFileSync(join(agentX, "storage", ".api-secrets.json"), "{broken");
 	t.mock.method(console, "error", () => {});
-	assert.deepEqual((await new Coordinator(agentX).secretsNeeded()).map((needed) => needed.variable), ["COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN"]);
-	assert.notEqual((await call("secrets", "request", { name: "k", description: "x", use: { webhook: "w" } })).status, 0);
-	assert.equal(readFileSync(join(agentX, "storage", ".secrets.json"), "utf8"), "{broken");
+	assert.notEqual((await call("api", "request", { name: "k", description: "x", baseUrl: "https://k.example.com", auth: { type: "bearer" } })).status, 0);
+	assert.equal(readFileSync(join(agentX, "storage", ".api-secrets.json"), "utf8"), "{broken");
 });

@@ -2,10 +2,11 @@
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { agentFolders, configFile, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
+import { agentFolders, configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { projectAgentX } from "../agent-root.js";
 import { agentxDependency, agentxPackage, installedCli, runCli } from "../pinned-cli.js";
-import { added, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText } from "../template-sync.js";
+import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText } from "../template-sync.js";
+import { telegramToken } from "./init-agent.js";
 import { upgradeAgentFiles } from "./upgrade-agent.js";
 
 /**
@@ -27,18 +28,40 @@ export async function upgradeProject(cwd: string): Promise<number> {
 	console.log(fromRegistry ? `agentx ${pinned} is the latest.` : `agentx is pinned as ${pinned}, not a version from the registry: the files are brought up to the agentx installed.`);
 
 	const config = projectConfig(agentX);
+	const named = nameSecrets(config);
 	const keys = addMissingKeys(config, JSON.parse(templateText("project/agentx/agentx.json")));
-	if (keys.length > 0) saveProjectConfig(agentX, config);
+	if (named.length + keys.length > 0) saveProjectConfig(agentX, config);
 	const env = join(agentX, ".env");
 	const gitignore = join(dirname(agentX), ".gitignore");
 	const changes: Change[] = [
+		...named.map((path): Change => [configFile(agentX), `named the variable of ${path} with "$"`]),
 		...added(configFile(agentX), keys),
 		...added(env, addMissingEnv(env, templateText("project/agentx/env"))),
+		...added(env, addConfigVariables(env, config)),
 		...added(gitignore, addMissingLines(gitignore, templateText("project/gitignore"))),
 		...agentFolders(agentX).flatMap((name) => upgradeAgentFiles(join(agentX, "agents", name))),
 	];
 	printChanges(cwd, changes);
 	return 0;
+}
+
+// Names with "$NAME" the secrets that an agentx.json of an earlier agentx gives by a variable's name alone, so they keep their values: each Telegram
+// bot's token, TELEGRAM_BOT_TOKEN_<AGENT>, and each API's `auth.secret`, an API_SECRET_ variable. Returns the paths it changed.
+function nameSecrets(config: ProjectConfig): string[] {
+	const changed: string[] = [];
+	const { telegram, api } = (config.services ?? {}) as { telegram?: { agents?: Record<string, unknown> }; api?: Record<string, { auth?: { secret?: unknown } }> };
+	for (const [agent, entry] of Object.entries(telegram?.agents ?? {})) {
+		if (typeof entry !== "object" || entry === null || Object.hasOwn(entry, "botToken")) continue;
+		(entry as Record<string, unknown>).botToken = telegramToken(agent);
+		changed.push(`services.telegram.agents.${agent}.botToken`);
+	}
+	for (const [name, entry] of Object.entries(api ?? {})) {
+		const auth = entry?.auth;
+		if (auth === undefined || typeof auth.secret !== "string" || !/^API_SECRET_\w+$/.test(auth.secret)) continue;
+		auth.secret = `$${auth.secret}`;
+		changed.push(`services.api.${name}.auth.secret`);
+	}
+	return changed;
 }
 
 // Runs pnpm with `args` in `dir`, and returns what it printed; with `inherit`, it prints to this terminal. Throws why it failed.

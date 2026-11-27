@@ -1,4 +1,4 @@
-// The scheduler, a core service: events an agent gets at the times a cron pattern names. They are listed in the agent's .pi/knowledge/schedules/schedules.json,
+// The scheduler: events an agent gets at the times a cron pattern names. They are listed in the agent's .pi/knowledge/schedules/schedules.json,
 // which its developer and the agent both edit. The coordinator looks at it each second and reads it again only when it changed, so an edit applies within
 // a second. Polled, not watched: file watching misses changes on mounted and linked folders.
 

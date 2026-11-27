@@ -1,4 +1,4 @@
-// The relay, a core service: the events agents send. An agent's processes call its `send` route with an event, for another agent or for the agent
+// The relay: the events agents send. An agent's processes call its `send` route with an event, for another agent or for the agent
 // itself; the relay checks it, delivers it into the receiver's inbox, as every event is delivered, and answers with its id, or with why it refuses.
 // The agent's token names the sender; everything else in the call is the sender's word, and is checked as input from outside, as it is from a sandbox.
 // Whom the sender may send to comes from the project's agentx.json, never from the call.

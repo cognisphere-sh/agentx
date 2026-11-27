@@ -492,7 +492,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	assert.match(said, /stopped/);
 });
 
-test("init-agent takes only names of letters, digits and dashes, and init-project says when git init fails", async () => {
+test("init-agent takes only names of letters, digits and dashes, lists the agent with its Telegram bot and a line in agentx/.env for its token, and init-project says when git init fails", async () => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
 	for (const name of ["../escape", "a/b", "under_score"]) {
@@ -503,18 +503,23 @@ test("init-agent takes only names of letters, digits and dashes, and init-projec
 	assert.equal(existsSync(join(root, "escape")), false);
 	assert.equal((await agentx({ agent: root, env: project.env }, ["init-agent", "second-agent-2"])).status, 0);
 	// Each agent is listed in the project's agentx.json, with a description to fill in.
-	assert.deepEqual(JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8")).agents, { main: { description: "" }, "second-agent-2": { description: "" } });
+	const config = JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));
+	assert.deepEqual(config.agents, { main: { description: "" }, "second-agent-2": { description: "" } });
+	// Each with its Telegram bot, by a token of its own, which agentx/.env has one commented-out line for.
+	assert.deepEqual(config.services.telegram.agents["second-agent-2"], { botToken: "$TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", chats: [] });
+	const env = readFileSync(join(root, "agentx", ".env"), "utf8");
+	for (const name of ["TELEGRAM_BOT_TOKEN_MAIN", "TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", "COMPOSIO_API_KEY"]) assert.equal(env.split(`\n# ${name}=\n`).length, 2, name);
 	// No git on the PATH.
 	const noGit = await agentx({ agent: dirname(root), env: { ...project.env, PATH: "" } }, ["init-project", "without-git"]);
 	assert.equal(noGit.status, 1);
 	assert.match(noGit.stderr, /git init failed/);
 });
 
-test("remove-agent deletes an agent's folder, its state and its entry, and takes it off canSendTo; after a yes or with --yes, and not while it runs", async () => {
+test("remove-agent deletes an agent's folder, its state, its entry and its entries in the services' config, and takes it off canSendTo; after a yes or with --yes, and not while it runs", async () => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
 	const b = addAgent(project, "b");
-	editConfig(project, (config) => ({ agents: { ...config.agents, main: { description: "", canSendTo: ["b"] } } }));
+	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, main: { description: "", canSendTo: ["b"] } } }));
 	const remove = (...args) => agentx({ agent: root, env: project.env }, ["remove-agent", "b", ...args]);
 	const config = () => JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));
 
@@ -534,6 +539,8 @@ test("remove-agent deletes an agent's folder, its state and its entry, and takes
 	assert.equal(answered.status, 0, answered.stderr);
 	assert.deepEqual([existsSync(b), existsSync(join(root, "agentx", "storage", "b"))], [false, false]);
 	assert.deepEqual(config().agents, { main: { description: "", canSendTo: [] } });
+	// Its Telegram bot goes with it: a bot of an agent agentx serve does not run would keep Telegram off for every agent.
+	assert.deepEqual(Object.keys(config().services.telegram.agents), ["main"]);
 	assert.match((await remove("--yes")).stderr, /This project has no agent "b"/);
 
 	// --yes asks nothing; in agentx/.

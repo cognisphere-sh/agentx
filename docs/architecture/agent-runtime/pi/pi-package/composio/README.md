@@ -56,7 +56,7 @@ The first event already sees the tools, because the event queue extension delive
 - The extension writes nothing into the thread's Pi session: the coordinator keeps the session.
 - A newly connected account needs no new session: Composio looks up accounts when a tool runs. A change to `agentx.composio`, or to agentx's defaults in a new agentx version, makes a new session at each thread's next start.
 - A `composio` server in the agent's `.pi/mcp.json` takes the place of the registered one.
-- **Failures never stop the session.** When `agentx serve` is not running, the project has no `COMPOSIO_API_KEY`, the agent has no `userId`, or Composio fails, the session starts without Composio tools, and a `composio` section of the system prompt says why, in the service's words. The next start tries again.
+- **Failures never stop the session.** When `agentx serve` is not running, the project has no Composio key, the agent has no `userId`, or Composio fails, the session starts without Composio tools, and a `composio` section of the system prompt says why, in the service's words. The next start tries again.
 
 ## Search answers
 
@@ -80,7 +80,7 @@ Composio's tool descriptions already say how to use them. The harness prompt's "
 
 ## The key
 
-`COMPOSIO_API_KEY` is the project's, in the coordinator's environment or `agentx/.env`, and no agent's process gets it ([the coordinator's secrets](../../../../coordinator-runtime/README.md#services)). It needs **Session management** (read, write) and **Session tool execution** (write).
+The Composio key is the project's, `services.composio.apiKey` in `agentx.json`, `"$COMPOSIO_API_KEY"` in a new project, and no agent's process gets it ([the coordinator's values](../../../../coordinator-runtime/README.md#config-and-values)). It needs **Session management** (read, write) and **Session tool execution** (write).
 
 ## Known limits
 
@@ -117,7 +117,7 @@ Composio's tool descriptions already say how to use them. The harness prompt's "
 <a id="d41"></a>
 ### D41. Without Composio, the session starts and the model is told why
 
-- **Decision.** No `agentx serve`, no `COMPOSIO_API_KEY` in the project, no user id, or a Composio that fails: no Composio tools, and a section of the system prompt that says why.
+- **Decision.** No `agentx serve`, no Composio key in the project, no user id, or a Composio that fails: no Composio tools, and a section of the system prompt that says why.
 - **Why.** Every agent is meant to have Composio, so the agent should be able to explain its absence. A prompt section does not pile up in a thread that starts many times. Nobody watches a session the agent's process started, so a UI notice would reach nobody.
 - **Rejected.** A queued event, which would start a run only to report it.
 

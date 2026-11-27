@@ -1,4 +1,4 @@
-// Tests of `agentx dev`, which runs a project on a laptop, and of what it asks for: the services' secrets, the agents' keys and model logins. A fake
+// Tests of `agentx dev`, which runs a project on a laptop, and of what it asks for: the values the services' config names, and model logins. A fake
 // ngrok on the PATH and a stand-in `next` in the project's web/ take the places of the real ones. `agentx dev` listens on agentx serve's port, 3100.
 
 import assert from "node:assert/strict";
@@ -8,28 +8,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
 import { modelProvider } from "../dist/agent-runtime/pi/model-login.js";
-import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
-import { Service } from "../dist/coordinator-runtime/service.js";
 import { addAgent, alive, background, createAgent, editSettings, projectRoot, stub, until } from "./project.mjs";
-
-test("the secrets a project lacks are those the services that start need and do not mark optional, one per agent the service lists", async (t) => {
-	t.mock.method(console, "error", () => {});
-	const agentX = mkdtempSync(join(tmpdir(), "agentx-secrets-"));
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: { probe: { agents: { "my-agent": {}, b: {} } }, other: {} } }));
-	class Probe extends Service {
-		secrets = ["PROBE_KEY", "PROBE_URL?", "PROBE_TOKEN_*"];
-	}
-	class Other extends Service {
-		secrets = ["OTHER_KEY"];
-	}
-	// `unlisted` is not in agentx.json, so it does not start, and needs nothing.
-	const needed = await new Coordinator(agentX, { probe: Probe, other: Other, unlisted: Other }).secretsNeeded();
-	assert.deepEqual(
-		needed.map(({ service, variable }) => `${service}: ${variable}`),
-		// The Composio service is a core one: its key first.
-		["composio: COMPOSIO_API_KEY", "probe: PROBE_KEY", "probe: PROBE_TOKEN_MY_AGENT", "probe: PROBE_TOKEN_B", "other: OTHER_KEY"],
-	);
-});
 
 test("an agent's model provider is its defaultProvider, else the project's; a settings file that is not JSON names none", () => {
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-provider-"));
@@ -93,7 +72,8 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	assert.match(output, /Agent "b" has no openai login, so it cannot think\. Log in with: agentx login openai/);
 	assert.doesNotMatch(output, /Agent "main" has no/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
-	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler, composio\./);
+	assert.match(output, /TELEGRAM_BOT_TOKEN_B is not set in agentx\/\.env: The value of services\.telegram\.agents\.b\.botToken in agentx\.json\./);
+	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler, composio, telegram, webhooks, api\./);
 	assert.equal((await fetch("http://127.0.0.1:3100/health")).status, 200);
 
 	// As a terminal's Ctrl-C does: the whole group.

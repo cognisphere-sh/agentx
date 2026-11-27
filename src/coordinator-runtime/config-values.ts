@@ -1,0 +1,47 @@
+// The values agentx.json names with "$NAME" in place of a value of its own: what differs from one deployment to the next, such as the project's
+// address, and every secret, so that the checked-in file holds neither. Each comes from the coordinator's environment or agentx/.env, the first
+// that has one; an empty one is none.
+
+import { join } from "node:path";
+import { withEnvFile } from "../agent-runtime/agent-env.js";
+import { type ProjectConfig, projectConfig, publicUrlVariable } from "../agent-runtime/project-config.js";
+
+/** The variable that the config value `value` names, `NAME` for "$NAME"; undefined for a value of its own. */
+export const variableOf = (value: unknown): string | undefined => (typeof value === "string" ? /^\$([A-Za-z_][A-Za-z0-9_]*)$/.exec(value)?.[1] : undefined);
+
+/** The values of the environment and of agentx/.env in `agentX`, which only the coordinator reads; the environment wins, and an empty one is none. */
+export function envValues(agentX: string): Record<string, string> {
+	return Object.fromEntries(Object.entries(withEnvFile(join(agentX, ".env"))).filter((entry): entry is [string, string] => Boolean(entry[1])));
+}
+
+/** `config` with each "$NAME" in its objects replaced by its value in `values`, and left out where it has none. */
+export function resolved(config: unknown, values: Record<string, string>): unknown {
+	const name = variableOf(config);
+	if (name !== undefined) return values[name];
+	if (!isObject(config)) return config;
+	return Object.fromEntries(Object.entries(config).map(([key, value]) => [key, resolved(value, values)]).filter(([, value]) => value !== undefined));
+}
+
+/** Each variable that agentx.json, `config`, names in publicUrl, apiToken and the services' config, once, with where, as a dotted path. */
+export function configVariables({ publicUrl, apiToken, services }: ProjectConfig): { name: string; at: string }[] {
+	const all = variablesIn({ publicUrl, apiToken, services }, "");
+	return all.filter(({ name }, at) => all.findIndex((other) => other.name === name) === at);
+}
+
+/**
+ * The project's public address in `agentX`, without a slash at its end: `AGENTX_PUBLIC_URL` when the environment sets it, an empty one meaning none, as
+ * `agentx dev` sets it to its tunnel's address; else `publicUrl` in agentx.json, with its "$NAME" from the environment or agentx/.env.
+ */
+export function publicUrl(agentX: string): string | undefined {
+	const url = process.env[publicUrlVariable] ?? resolved(projectConfig(agentX).publicUrl, envValues(agentX));
+	return typeof url === "string" && url !== "" ? url.replace(/\/$/, "") : undefined;
+}
+
+// Each variable that `config` names in its objects, with where, as a dotted path.
+function variablesIn(config: unknown, at: string): { name: string; at: string }[] {
+	const name = variableOf(config);
+	if (name !== undefined) return [{ name, at }];
+	return isObject(config) ? Object.entries(config).flatMap(([key, value]) => variablesIn(value, at === "" ? key : `${at}.${key}`)) : [];
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

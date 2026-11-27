@@ -14,8 +14,8 @@ It moves `@cognisphere-sh/agentx` to the latest version and installs it, with pn
 
 | File | What it adds |
 |---|---|
-| `agentx/agentx.json` | New keys |
-| `agentx/.env` | New secrets of the coordinator and its services, commented out |
+| `agentx/agentx.json` | New keys; and a secret given by its variable's name alone, an agent's Telegram bot token or an API's `auth.secret`, named as `"$NAME"` |
+| `agentx/.env` | A commented-out line for each new variable of the template, and for each other variable `agentx.json` names |
 | `.gitignore` | New lines |
 | Each agent's files | What `agentx upgrade-agent` adds, below |
 

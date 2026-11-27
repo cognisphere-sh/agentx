@@ -1,28 +1,33 @@
 # Telegram
 
-An optional [service](../../README.md#services) of the coordinator: it gives agents Telegram bots, one per agent. A message a person sends an agent's bot, from a chat the agent lists, goes into the agent's inbox, and so does a tap on a button the agent put under its message; the agent answers, and does anything else its bot can, by calling Telegram's Bot API through the service, which holds the bot's token ([D72](#d72), [D115](#d115)). Code: `src/coordinator-runtime/services/telegram/telegram.ts`.
+A [service](../../README.md#services) of the coordinator: it gives agents Telegram bots, one per agent. A message a person sends an agent's bot, from a chat the agent lists, goes into the agent's inbox, and so does a tap on a button the agent put under its message; the agent answers, and does anything else its bot can, by calling Telegram's Bot API through the service, which holds the bot's token ([D72](#d72), [D115](#d115)). Code: `src/coordinator-runtime/services/telegram/telegram.ts`.
 
 ## Setup
 
-- **Config**, in `agentx.json`: the agents with a bot, each with the ids of the chats it takes messages from, and `publicUrl`, where Telegram sends.
+- **Config**, in `agentx.json`: the agents with a bot, each with its bot's token, `botToken`, and the ids of the chats it takes messages from, and `publicUrl`, where Telegram sends. `init-agent` lists each new agent with `"$TELEGRAM_BOT_TOKEN_<AGENT>"`, the agent's name in capitals with `_` for `-`, and no chats, and `remove-agent` takes it off.
 
   ```json
-  "publicUrl": "https://agents.example.com",
+  "publicUrl": "$AGENTX_PUBLIC_URL",
   "services": {
-  	"telegram": { "agents": { "main": { "chats": [123456789] }, "support": { "chats": [-1001234567890] } } }
+  	"telegram": {
+  		"agents": {
+  			"main": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": [123456789] },
+  			"support": { "botToken": "$TELEGRAM_BOT_TOKEN_SUPPORT", "chats": [-1001234567890] }
+  		}
+  	}
   }
   ```
 
   `apiUrl`, which may be left out, is another address of the Bot API, such as a Bot API server of one's own; the tests point it at a fake.
-- **Secrets:** each agent's bot token, `TELEGRAM_BOT_TOKEN_<AGENT>`, the agent's name in capitals with `_` for `-`, such as `TELEGRAM_BOT_TOKEN_MAIN`. The service's `secrets` is `TELEGRAM_BOT_TOKEN_*`, so it gets every such variable. Each agent needs a bot of its own, and no agent holds a token. A token is set in `agentx/.env`, or a person submits it through the [secrets service](../secrets/README.md#a-secret-of-the-project) when an agent asks; the service then starts again with it.
+- **Secrets:** each agent's bot token, the value of its `botToken`, which the project's developer sets in the coordinator's environment or `agentx/.env`. Each agent needs a bot of its own, and no agent holds a token.
 
-`onStart` checks the config, and calls Telegram's `setWebhook` for each bot, with `<publicUrl>/services/telegram/<agent>`, only `message` and `callback_query` updates, and the bot's secret token: an HMAC-SHA256 of the bot token, so it needs no setting of its own and only the token's holder can make it. Without `publicUrl`, an agent the coordinator does not run, a listed agent without `chats` or its token, two agents with the same token (a bot has one webhook, so the second would take the first's messages), or a token Telegram refuses, the service is off.
+`onStart` checks the config, and calls Telegram's `setWebhook` for each bot, with `<publicUrl>/services/telegram/<agent>`, only `message` and `callback_query` updates, and the bot's secret token: an HMAC-SHA256 of the bot token, so it needs no setting of its own and only the token's holder can make it. An agent whose `botToken` has no value has no bot, and the others go on. Without `publicUrl` while an agent has a token, with an agent the coordinator does not run, a listed agent without `chats`, two agents with the same token (a bot has one webhook, so the second would take the first's messages), or a token Telegram refuses, the service is off.
 
 ## The Bot API for the agent
 
 `POST /services/telegram/bot/<method>`, an agent route ([D114](../../README.md#d114)): the calling agent's processes call any method of Telegram's Bot API as the agent's bot ([D115](#d115)). The model calls it with its `service` tool, a workflow with `ctx.service("telegram", "bot/<method>", { … })`.
 
-1. **Finds the bot** of the agent the token names. An agent `services.telegram` does not list has none: 404.
+1. **Finds the bot** of the agent the token names. An agent without one, which `services.telegram` does not list or whose `botToken` has no value, gets 404, which says that the project's developer sets the token in `agentx/.env`.
 2. **Refuses**, with 400, the methods that would move or read the bot's updates or log it out: `setWebhook`, `deleteWebhook`, `getWebhookInfo`, `getUpdates`, `logOut` and `close`.
 3. **Reads the body**, the method's parameters as Telegram names them. A `chat_id` must be one of the chats the agent lists, or 400.
 4. **Uploads** the files the body names: a parameter gives a file as `attach://<name>`, as the Bot API has it, and `files` gives each name its path, `{ "<name>": "<path>" }`, from the agent's directory. Each must be inside that directory or its storage ([D117](../../README.md#d117)). With files, the call goes to Telegram as a form, each parameter that is an object as JSON.
@@ -83,7 +88,7 @@ The harness prompt tells the agent that an event with `agentX-Service: telegram`
 ### D72. Telegram messages come in through a service, and the agent answers through the same service
 
 - **Problem.** An agent cannot hear a Telegram chat by itself, and the model's answer, as text, reaches no one. A bot's token is the bot: whoever holds it reads its messages and writes as it.
-- **Decision.** An optional service sets each listed agent's bot webhook at start, and delivers each message from the chats the agent lists, with its files, keyed by `update_id`. The agent answers in the chat by calling the service's Bot API route ([D115](#d115)). The token stays in `agentx/.env`, and the webhook's secret token is made from it.
+- **Decision.** A service sets each listed agent's bot webhook at start, and delivers each message from the chats the agent lists, with its files, keyed by `update_id`. The agent answers in the chat by calling the service's Bot API route ([D115](#d115)). The token stays in `agentx/.env`, which `botToken` in `agentx.json` names, and the webhook's secret token is made from it.
 - **Why.** One service holds the token for both directions, so no agent's process does, and nothing has to be connected anywhere else. Only listed chats reach the agent, so a stranger who finds the bot cannot run up model costs or speak to the agent. Files are in the event's folder, where the agent reads them as any event's files.
 - **Rejected.** A tool in agentx's Pi package that sends with the bot token: the token would be in the agent's process by design. Anyone may write to the bot: anyone who finds it would reach the agent.
 

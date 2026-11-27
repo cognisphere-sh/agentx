@@ -1,6 +1,6 @@
 # Scheduler
 
-A core [service](../../README.md#services) of the coordinator: it fires each agent's schedules into its inbox. Code: `src/coordinator-runtime/services/scheduler/scheduler.ts`.
+A [service](../../README.md#services) of the coordinator: it fires each agent's schedules into its inbox. Code: `src/coordinator-runtime/services/scheduler/scheduler.ts`.
 
 A schedule sends an agent an event at the times a cron pattern names. Schedules are listed in `.pi/knowledge/schedules/schedules.json`, in the agent's [knowledge](../../../agent-runtime/agent/README.md#knowledge), which the agent and its developer both edit. A new agent has it, empty.
 

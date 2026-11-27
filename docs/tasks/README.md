@@ -16,7 +16,7 @@ A task that is dropped is deleted, together with its row below.
 | [Give each agent memory and sub-agents, built in five steps](backlog/memory.md) | feature | none | in-progress |
 | [Run a project on a laptop with agentx dev, and on a server with agentx server](backlog/deploy.md) | feature | none | in-progress |
 | [Let agents call the coordinator's services, and move sending, Telegram and outside APIs onto those calls](backlog/agent-service-routes.md) | feature | none | in-progress |
-| [Secrets a person submits for an agent, webhooks kept through the service, and APIs an agent adds](backlog/agent-secrets.md) | feature | none | in-progress |
+| [Secrets a person submits for an agent's APIs and webhooks, and sending and Composio through service calls](backlog/agent-secrets.md) | feature | none | in-progress |
 
 ## Done
 
@@ -37,6 +37,7 @@ A task that is dropped is deleted, together with its row below.
 | [Upgrade a project and its agents, and give the project and each agent one secrets file](done/13-upgrade-and-env-files.md) | feature | 2026-11-22 |
 | [Let each agent make webhooks that run its workflows, and teach routers, workflows, schedules and webhooks as skills](done/14-webhooks-and-skills.md) | feature | 2026-11-22 |
 | [Keep each agent's knowledge in its checked-in .pi/knowledge/, one source that the agent and its developer both write](done/15-knowledge-in-pi.md) | feature | 2026-11-23 |
+| [Keep all config in agentx.json, with each machine's values and every secret as "$NAME", and run agentx's services always](done/16-config-values.md) | feature | 2026-11-27 |
 
 ## A task file
 

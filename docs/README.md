@@ -33,17 +33,16 @@ New here: [quick start](user_guides/quick_start.md).
 | [agent-runtime/pi/pi-reference](architecture/agent-runtime/pi/pi-reference/README.md) | Pi behavior agentx relies on |
 | [agent-runtime/browser](architecture/agent-runtime/browser/README.md) | The agent's browser: `agentx-browser` and its profiles |
 | [coordinator-runtime](architecture/coordinator-runtime/README.md) | `agentx serve`: runs every agent and the services, reports health, serves the services' requests |
-| [coordinator-runtime/services/relay](architecture/coordinator-runtime/services/relay/README.md) | Core service: delivers each event an agent sends with its `send` route into the receiver's inbox |
-| [coordinator-runtime/services/scheduler](architecture/coordinator-runtime/services/scheduler/README.md) | Core service: fires each agent's schedules |
-| [coordinator-runtime/services/composio](architecture/coordinator-runtime/services/composio/README.md) | Core service: the agents' Composio sessions and calls, with the project's key, and Composio's webhook, each trigger event to its agent |
-| [coordinator-runtime/services/telegram](architecture/coordinator-runtime/services/telegram/README.md) | Optional service: each agent's Telegram bot, its chats' messages and button taps to the agent, and the Bot API for the agent |
-| [coordinator-runtime/services/webhooks](architecture/coordinator-runtime/services/webhooks/README.md) | Optional service: each agent's webhooks, which it keeps through the service's routes, each request to its workflow, checked and answered as the webhook says |
-| [coordinator-runtime/services/api](architecture/coordinator-runtime/services/api/README.md) | Optional service: outside APIs that need a secret, `agentx.json`'s and each agent's own, called for the agent |
-| [coordinator-runtime/services/secrets](architecture/coordinator-runtime/services/secrets/README.md) | Optional service: a secret an agent asks a person for, its own or one the project lacks, submitted on a page of the coordinator and kept with its one use |
+| [coordinator-runtime/services/relay](architecture/coordinator-runtime/services/relay/README.md) | Service: delivers each event an agent sends with its `send` route into the receiver's inbox |
+| [coordinator-runtime/services/scheduler](architecture/coordinator-runtime/services/scheduler/README.md) | Service: fires each agent's schedules |
+| [coordinator-runtime/services/composio](architecture/coordinator-runtime/services/composio/README.md) | Service: the agents' Composio sessions and calls, with the project's key, and Composio's webhook, each trigger event to its agent |
+| [coordinator-runtime/services/telegram](architecture/coordinator-runtime/services/telegram/README.md) | Service: each agent's Telegram bot, its chats' messages and button taps to the agent, and the Bot API for the agent |
+| [coordinator-runtime/services/webhooks](architecture/coordinator-runtime/services/webhooks/README.md) | Service: each agent's webhooks, which it keeps through the service's routes, each request to its workflow, checked and answered as the webhook says |
+| [coordinator-runtime/services/api](architecture/coordinator-runtime/services/api/README.md) | Service: outside APIs that need a secret, `agentx.json`'s and each agent's own, called for the agent |
 
 ## Decisions
 
-Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D118**.
+Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D131**.
 
 | # | Decision | Module |
 |---|---|---|
@@ -100,7 +99,7 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D65](architecture/agent-runtime/agent/README.md#d65) | An agent's state lives in `agentx/storage/<agent>/`, reached as `storage/` through a link | agent-runtime/agent |
 | [D66](architecture/coordinator-runtime/README.md#d66) | Everything the coordinator does besides running the agents is a service, in its process | coordinator-runtime |
 | [D67](architecture/coordinator-runtime/README.md#d67) | A service polls with `context.every` | coordinator-runtime |
-| [D68](architecture/coordinator-runtime/README.md#d68) | A service's config is in `agentx.json`, and its secrets in `agentx/.env` or the secret store | coordinator-runtime |
+| [D68](architecture/coordinator-runtime/README.md#d68) | `agentx.json` holds all config, and names each machine's values and every secret as `"$NAME"` | coordinator-runtime |
 | [D69](architecture/coordinator-runtime/README.md#d69) | The coordinator and every service declare their API as routes | coordinator-runtime |
 | [D70](architecture/coordinator-runtime/README.md#d70) | Private routes need the API token; a public route checks its caller itself; people sign in to the web app | coordinator-runtime |
 | [D71](architecture/coordinator-runtime/services/composio/README.md#d71) | One Composio webhook for the project, which finds the agent by its Composio user id | coordinator-runtime/services/composio |
@@ -137,7 +136,6 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D107](architecture/cli/deploy/README.md#d107) | The web app builds beside the running one, in two folders in turn | cli/deploy |
 | [D108](architecture/cli/deploy/README.md#d108) | The commands a person types ask for logins and keys; `agentx serve` only logs a missing login | cli/deploy |
 | [D109](architecture/coordinator-runtime/README.md#d109) | `AGENTX_PUBLIC_URL` gives one run its own public address | coordinator-runtime |
-| [D110](architecture/coordinator-runtime/README.md#d110) | A service marks an optional secret with `?` | coordinator-runtime |
 | [D111](architecture/cli/project/README.md#d111) | `agentx/` tells pnpm which install scripts to skip | cli/project |
 | [D112](architecture/agent-runtime/pi/pi-package/context/README.md#d112) | A summary of independent tasks has a part per task, which starts with its episodes' ids | agent-runtime/pi/pi-package/context |
 | [D113](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d113) | A session that ends without closing gives its events back as its process exits | agent-runtime/pi/pi-package/event-queue |
@@ -145,14 +143,19 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D115](architecture/coordinator-runtime/services/telegram/README.md#d115) | One route passes any Bot API method through, save those that move the bot's updates, to the chats the agent lists | coordinator-runtime/services/telegram |
 | [D116](architecture/coordinator-runtime/services/api/README.md#d116) | An outside API with a secret is config of the api service, which adds the authentication to an agent's call | coordinator-runtime/services/api |
 | [D117](architecture/coordinator-runtime/README.md#d117) | A file an agent names in a call must be inside its own directory or storage | coordinator-runtime |
-| [D118](architecture/coordinator-runtime/services/secrets/README.md#d118) | A person submits a secret through a one-time link of the coordinator, and it is kept with the one use they saw | coordinator-runtime/services/secrets |
-| [D119](architecture/coordinator-runtime/services/webhooks/README.md#d119) | A webhook's check and answer are declared in the webhook, with a secret a person submitted for it | coordinator-runtime/services/webhooks |
-| [D120](architecture/coordinator-runtime/services/api/README.md#d120) | An API an agent adds is the secret a person submitted, with the base URL and authentication they saw | coordinator-runtime/services/api |
-| [D121](architecture/coordinator-runtime/services/secrets/README.md#d121) | One store holds the project's secrets and the agents', and a service starts again when its secret arrives | coordinator-runtime/services/secrets |
+| [D118](architecture/coordinator-runtime/README.md#d118) | A person submits a secret through a one-time link of the service that uses it, and it is kept with the one use they saw | coordinator-runtime |
+| [D119](architecture/coordinator-runtime/services/webhooks/README.md#d119) | A webhook's check and answer are declared in the webhook, with a signing secret a person submits for it | coordinator-runtime/services/webhooks |
+| [D120](architecture/coordinator-runtime/services/api/README.md#d120) | An API an agent adds is the secret a person submitted, with the base URL, scope and authentication they saw | coordinator-runtime/services/api |
+| [D121](architecture/coordinator-runtime/README.md#d121) | Each service keeps its agents' secrets in a store of its own; the project's are the developer's, in `agentx/.env` | coordinator-runtime |
 | [D122](architecture/coordinator-runtime/services/composio/README.md#d122) | Composio is reached through the coordinator: it makes each thread's session and passes the model's MCP requests on with the project's key | coordinator-runtime/services/composio |
 | [D123](architecture/agent-runtime/functions/README.md#d123) | A workflow's one way out is `ctx.service` | agent-runtime/functions |
 | [D124](architecture/agent-runtime/agent/README.md#d124) | A person reaches an agent only through events; no command opens a Pi session for a person | agent-runtime/agent |
 | [D125](architecture/agent-runtime/pi/pi-package/services/README.md#d125) | The model calls services through one tool, and reads their routes in its prompt on every run | agent-runtime/pi/pi-package/services |
+| [D126](architecture/coordinator-runtime/README.md#d126) | agentx's services are always on | coordinator-runtime |
+| [D127](architecture/coordinator-runtime/services/api/README.md#d127) | An API's scope is paths, exact or with `/*`, and methods, matched on the URL as it is requested | coordinator-runtime/services/api |
+| [D128](architecture/coordinator-runtime/services/api/README.md#d128) | A call sends a JSON body, or a form with files from the agent's folders, made once so that an HMAC signs the bytes sent | coordinator-runtime/services/api |
+| [D129](architecture/coordinator-runtime/services/webhooks/README.md#d129) | A webhook's token is each machine's own, and the agent hears of each URL that is new there | coordinator-runtime/services/webhooks |
+| [D130](architecture/coordinator-runtime/services/webhooks/README.md#d130) | The agent sets a webhook's URL with the service's Composio tool, or with an API of its own | coordinator-runtime/services/webhooks |
 
 ## User guides
 

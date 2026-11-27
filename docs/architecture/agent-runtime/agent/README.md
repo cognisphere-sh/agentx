@@ -192,10 +192,10 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 <a id="d43"></a>
 ### D43. Each agent's own variables go in its gitignored `.env`, which holds no secret; the environment wins
 
-- **Decision.** Every process of the agent gets the environment of `agent-env.ts`: the process's own, plus the variables of the agent's `.env` it does not have, and `AGENTX_AGENT`, the agent's name. `init-agent` writes the file, with no variable in it. The agent can read it, so no secret belongs there: a service's key is the coordinator's, in `agentx/.env`, which no agent reads ([D68](../../coordinator-runtime/README.md#d68)), or one a person submits when the agent asks ([D118](../../coordinator-runtime/services/secrets/README.md#d118)), and the agent calls the service through the coordinator. The coordinator leaves its own secrets out of the environment of the agent processes it starts.
+- **Decision.** Every process of the agent gets the environment of `agent-env.ts`: the process's own, plus the variables of the agent's `.env` it does not have, and `AGENTX_AGENT`, the agent's name. `init-agent` writes the file, with no variable in it. The agent can read it, so no secret belongs there: a service's key is the coordinator's, in `agentx/.env`, which no agent reads ([D68](../../coordinator-runtime/README.md#d68)), or one a person submits when the agent asks ([D118](../../coordinator-runtime/README.md#d118)), and the agent calls the service through the coordinator. The coordinator leaves every variable `agentx.json` names out of the environment of the agent processes it starts.
 - **Why.** An agent's processes get what is theirs alone, such as a bucket's name or a cloud profile, and no other agent's or the coordinator's. A deployment sets the same variables in the environment and needs no file.
 - **Rejected.** `web/.env.local`, which belongs to the app; one file for every agent and the coordinator, which would put the coordinator's keys, such as a Telegram bot's token, into every agent's processes.
-- **Consequence.** A variable set in the environment of `agentx serve` reaches every agent, unless it is the API token or one a service declares as its secret.
+- **Consequence.** A variable set in the environment of `agentx serve` reaches every agent, unless `agentx.json` names it, as it names the API token and every secret of the services.
 
 <a id="d65"></a>
 ### D65. An agent's state lives in `agentx/storage/<agent>/`, reached as `storage/` through a link

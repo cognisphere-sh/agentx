@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { projectConfig, publicUrl } from "../../agent-runtime/project-config.js";
+import { publicUrl } from "../../coordinator-runtime/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../agent-root.js";
 import { askSetup } from "../deploy/ask-setup.js";
@@ -44,9 +44,9 @@ export async function server(cwd: string, args: string[]): Promise<void> {
 // Builds the web app beside the running one, writes the units `agents` and `web` when they changed, and starts both, the agents again after a restart.
 async function start(agentX: string, agents: string, web: string, restart: boolean): Promise<void> {
 	const root = dirname(agentX);
-	const domain = serverDomain(publicUrl(projectConfig(agentX)));
+	const domain = serverDomain(publicUrl(agentX));
 	if (domain === undefined || !(existsSync(caddyConfig) && servesDomain(readFileSync(caddyConfig, "utf8"), domain))) {
-		throw new Error("Caddy does not serve publicUrl in agentx/agentx.json: set it to https://<domain>, then run agentx server setup.");
+		throw new Error("Caddy does not serve the project's publicUrl: set it to https://<domain>, in agentx/.env as the variable agentx.json's publicUrl names, then run agentx server setup.");
 	}
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "check");

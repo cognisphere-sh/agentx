@@ -1,19 +1,22 @@
-# Secrets of the project's coordinator (agentx serve) and its services, such as a webhook's signing secret. Only agentx serve reads this file; no agent
-# does, and each calls the services through agentx serve. Gitignored; a variable already in the environment wins. Uncomment a line and set its value.
+# The values agentx.json names with "$NAME": what differs from one deployment to the next, such as the project's address, and the secrets of the
+# coordinator (agentx serve) and its services. agentx.json is the same everywhere; each machine, a laptop with agentx dev, a test server or the
+# production server, has its own copy of this file. Only agentx serve reads it; no agent does, and each calls the services through agentx serve.
+# Gitignored; a variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx dev and agentx
+# server ask for each value of the services that is still commented out. init-agent adds the lines of each new agent, such as its Telegram bot's
+# token, from @BotFather.
+
+# Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and
+# people open the links an agent gives them to submit a secret. agentx dev sets it to its ngrok tunnel's address for its run.
+# AGENTX_PUBLIC_URL=
 
 # The API token. The project's own systems, such as the web app's server, send it as "Authorization: Bearer <token>" to the coordinator's private
-# routes: the agents' state, starting and stopping them, and services' private routes. Without it, those routes answer 503. Make one: openssl rand -hex 32
-# AGENTX_API_TOKEN=your-api-token
+# routes: the agents' state, starting and stopping them, and services' private routes. Without it, those routes answer 503. agentx dev and agentx
+# server make one; or: openssl rand -hex 32
+# AGENTX_API_TOKEN=
 
 # Composio: the Composio project's API key (Composio's dashboard: Settings, API Keys). agentx serve makes each agent's sessions with it and adds it to
 # the agents' calls; no agent holds it. Without it, the agents have no Composio tools.
-# COMPOSIO_API_KEY=your-composio-api-key
+# COMPOSIO_API_KEY=
 
 # Composio's webhook: the signing secret of the Composio project's webhook subscription. Without it, Composio's events are not taken.
-# COMPOSIO_WEBHOOK_SECRET=your-composio-webhook-secret
-
-# Telegram: each agent's bot token, from @BotFather, for an agent listed under services.telegram in agentx.json. TELEGRAM_BOT_TOKEN_MAIN is main's.
-# TELEGRAM_BOT_TOKEN_MAIN=your-telegram-bot-token
-
-# The api service: the secret of each outside API that services.api in agentx.json names, by the name its "auth" gives, which starts with API_SECRET_.
-# API_SECRET_EXAMPLE=the-example-api-secret
+# COMPOSIO_WEBHOOK_SECRET=

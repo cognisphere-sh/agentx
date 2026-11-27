@@ -1,6 +1,6 @@
 # Relay
 
-A core [service](../../README.md#services) of the coordinator: it delivers the events agents send, between agents and to themselves. Code: `src/coordinator-runtime/services/relay/relay.ts`.
+A [service](../../README.md#services) of the coordinator: it delivers the events agents send, between agents and to themselves. Code: `src/coordinator-runtime/services/relay/relay.ts`.
 
 It has one route, which only an agent may call ([D114](../../README.md#d114)), and no polling:
 

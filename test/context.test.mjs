@@ -87,7 +87,7 @@ test("each skill is a section of its own with its version, read again on every r
 	for (const [skill, version] of [
 		["routing", 3],
 		["schedules", 4],
-		["webhooks", 6],
+		["webhooks", 8],
 		["workflows", 8],
 	]) {
 		assert.match(prompt, new RegExp(`<agentx-skill-${skill}>\\nname: ${skill}\\nversion: ${version}\\n`));

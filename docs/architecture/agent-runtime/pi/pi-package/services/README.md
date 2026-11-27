@@ -22,11 +22,11 @@ It calls `callService` as the agent, with the session's thread, the name of the 
 
 In `before_agent_start`, on every run, the extension asks the coordinator for `GET /agent/routes` and writes the section `agentx-services`: a short introduction, then each service as a heading with its routes, each with the summary the service gives it, which says what the body is.
 
-- A route of a service that is off shows `Off:` and why. A call to it answers what to do, such as the secret to ask a person for ([coordinator](../../../../coordinator-runtime/README.md#services)).
+- A route of a service that is off shows `Off:` and why. A call to it answers why, which the agent tells a person ([coordinator](../../../../coordinator-runtime/README.md#services)).
 - When the coordinator cannot be reached, the section says `The services cannot be listed now:` and why.
-- A service that came on since the last run, as one whose secret a person submitted, shows from the next run. Pi sends the model the section only when its text changed ([D73](../README.md#d73)).
+- Pi sends the model the section only when its text changed ([D73](../README.md#d73)).
 
-The harness prompt and agentx's skills name the tool for what they teach: sending (`4-events`), the secrets service and the project's own services (`6-external-services`), and the `telegram`, `webhooks` and `workflows` skills.
+The harness prompt and agentx's skills name the tool for what they teach: sending (`4-events`), the api service, asking a person for a secret, and the project's own services (`6-external-services`), and the `telegram`, `webhooks` and `workflows` skills.
 
 ## Other callers
 

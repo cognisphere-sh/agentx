@@ -68,7 +68,7 @@ Every agent can use [Composio](https://docs.composio.dev)'s tools to work in ext
 COMPOSIO_API_KEY=...
 ```
 
-The key is the project's, and no agent holds it: `agentx serve` makes each agent's sessions with it and adds it to the agents' calls. `agentx dev` and `agentx server` ask for it. On a server, you can set the key in the environment of the process that runs agentx instead; a variable there wins over the file.
+It is the variable `services.composio.apiKey` names in `agentx/agentx.json`. The key is the project's, and no agent holds it: `agentx serve` makes each agent's sessions with it and adds it to the agents' calls. `agentx dev` and `agentx server` ask for it. On a server, you can set the key in the environment of the process that runs agentx instead; a variable there wins over the file.
 
 A new agent's `.pi/settings.json` has its Composio user id, `<agent>@<project>`. Keep it as it is: the agent's connected accounts are kept under it. To connect an account, ask the agent on a channel it answers, such as its Telegram bot, for example "connect my Gmail"; it gives you a link to sign in.
 

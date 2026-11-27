@@ -30,14 +30,14 @@ export function schemeText(scheme: AuthScheme): string {
 }
 
 /** The header that authenticates a request by `scheme` with `secret`: its name, in lower case, and its value. `signed` is what an HMAC signs, the request's body unless a service says otherwise. */
-export function authHeader(scheme: AuthScheme, secret: string, signed: string | Buffer): [name: string, value: string] {
+export function authHeader(scheme: AuthScheme, secret: string, signed: string | Uint8Array): [name: string, value: string] {
 	if (scheme.type === "bearer") return ["authorization", `Bearer ${secret}`];
 	if (scheme.type === "header") return [scheme.header.toLowerCase(), secret];
 	return [scheme.header.toLowerCase(), `${scheme.prefix ?? ""}${createHmac("sha256", secret).update(signed).digest("hex")}`];
 }
 
 /** Whether a request with `headers` is authenticated by `scheme` with `secret`, compared in constant time. */
-export function authentic(scheme: AuthScheme, secret: string, headers: IncomingHttpHeaders, signed: string | Buffer): boolean {
+export function authentic(scheme: AuthScheme, secret: string, headers: IncomingHttpHeaders, signed: string | Uint8Array): boolean {
 	const [name, value] = authHeader(scheme, secret, signed);
 	const given = headers[name];
 	if (typeof given !== "string") return false;

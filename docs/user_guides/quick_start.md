@@ -30,6 +30,7 @@ What you get:
 
 - `web/`: a Next.js app with `GET /api/health`.
 - `agentx/agents/main/`: an agent.
+- `agentx/agentx.json`: all of the project's config, checked in, with every secret and each machine's own value, such as its address, as `"$NAME"`; and `agentx/.env`, gitignored, this machine's values, a commented-out line for each until you set it ([config and keys](run_on_a_server.md#config-and-keys)).
 
 `web/` and `agentx/` are separate packages, so you can deploy them apart. `pnpm install` in the root installs both; inside one, only that one. npm works too, but use one package manager per project.
 

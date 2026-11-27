@@ -1,5 +1,6 @@
 // `agentx remove-agent <name> [--yes]`: removes an agent from the project: its folder in agentx/agents/, its state in agentx/storage/, and its entry in
-// agentx/agentx.json, and takes it off the other agents' canSendTo. Its sessions and what it learned go with it, so without --yes it lists what it deletes and asks first.
+// agentx/agentx.json with its Telegram bot, and takes it off the other agents' canSendTo. Its sessions and what it learned go with it, so without
+// --yes it lists what it deletes and asks first.
 
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -40,6 +41,8 @@ export async function removeAgent(cwd: string, args: string[]): Promise<void> {
 	rmSync(storage, { recursive: true, force: true });
 	delete config.agents[name];
 	for (const entry of Object.values(config.agents)) if (Array.isArray(entry.canSendTo)) entry.canSendTo = entry.canSendTo.filter((other) => other !== name);
+	// The Telegram bot init-agent listed it with: Telegram is off while its config names an agent that agentx serve does not run.
+	delete (config.services?.telegram as { agents?: Record<string, unknown> } | undefined)?.agents?.[name];
 	saveProjectConfig(agentX, config);
 	console.log(`Removed agent "${name}":\n${what}`);
 }

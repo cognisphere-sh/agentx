@@ -3,6 +3,8 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import type { ProjectConfig } from "../agent-runtime/project-config.js";
+import { configVariables } from "../coordinator-runtime/config-values.js";
 import { harnessRoot } from "./copy-template.js";
 
 /** What an upgrade changed: the file, and what it added or changed in it. */
@@ -55,6 +57,13 @@ export function addMissingEnv(file: string, template: string): string[] {
 	if (missing.length > 0) writeFileSync(file, `${text}${text.endsWith("\n") ? "" : "\n"}${missing.map((paragraph) => `\n${paragraph.trim()}\n`).join("")}`);
 	return [...variables(missing.join("\n"))].filter((name) => !present.has(name));
 }
+
+/**
+ * Appends to the env file `file` a commented-out line for each variable that agentx.json, `config`, names as "$NAME" and the file does not, after a
+ * comment that says where agentx.json names it, so the file has a place for every value. Returns the variables it added.
+ */
+export const addConfigVariables = (file: string, config: ProjectConfig): string[] =>
+	addMissingEnv(file, configVariables(config).map(({ name, at }) => `# The value of ${at} in agentx.json.\n# ${name}=\n`).join("\n"));
 
 /** Appends to `file` each line of `template` it lacks, such as a .gitignore pattern, creating it when it is missing. Returns the lines it added. */
 export function addMissingLines(file: string, template: string): string[] {

@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { networkInterfaces, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { installBrowser } from "../../agent-runtime/browser/agent-browser.js";
-import { projectConfig, publicUrl } from "../../agent-runtime/project-config.js";
+import { publicUrl } from "../../coordinator-runtime/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
 import { runProjectScript } from "./project-scripts.js";
@@ -56,10 +56,10 @@ function keepUserServices(): void {
 
 // The domain of publicUrl, once it resolves to this server only, as Let's Encrypt checks the domain by connecting to it.
 async function ownDomain(agentX: string): Promise<string> {
-	const url = publicUrl(projectConfig(agentX));
+	const url = publicUrl(agentX);
 	const domain = serverDomain(url);
 	if (domain === undefined) {
-		throw new Error(`publicUrl in agentx/agentx.json is ${JSON.stringify(url)}: set it to https://<your domain>, with the domain's DNS pointing at this server.`);
+		throw new Error(`The project's publicUrl is ${JSON.stringify(url)}: set it to https://<your domain>, in agentx/.env as the variable agentx.json's publicUrl names, with the domain's DNS pointing at this server.`);
 	}
 	const here = Object.values(networkInterfaces())
 		.flatMap((addresses) => addresses ?? [])

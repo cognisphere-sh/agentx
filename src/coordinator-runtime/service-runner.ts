@@ -13,19 +13,11 @@ export class ServiceRunner {
 	// The runs of its polling in progress.
 	private readonly runs = new Set<Promise<void>>();
 
-	/** `make` makes the service; a start after a stop runs one made anew, so it holds nothing of the run before. `service` is the one it runs: the one made last. */
+	/** Runs `service`, which the coordinator knows by `name`. */
 	constructor(
 		readonly name: string,
-		private readonly make: () => ServiceDefinition | Promise<ServiceDefinition>,
-		public service: ServiceDefinition,
+		readonly service: ServiceDefinition,
 	) {}
-
-	/** Stops the service, then starts one made anew with `context`. */
-	async restart(context: Omit<ServiceContext, "every">): Promise<void> {
-		await this.stop();
-		this.service = await this.make();
-		await this.start(context);
-	}
 
 	/** Starts the service with `context`, to which the runner adds `every`. */
 	async start(context: Omit<ServiceContext, "every">): Promise<void> {

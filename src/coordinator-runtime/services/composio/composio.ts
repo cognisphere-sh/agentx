@@ -1,12 +1,14 @@
-// The Composio service, a core service: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each
+// The Composio service: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each
 // thread's session with the project's key, for the agent's own Composio user id and policy, runs a workflow's tools in it, and passes the model's
 // MCP requests on to it. Composio sends every trigger event of the Composio project to one URL, signed with the project's secret; the service checks
-// the signature and delivers each event to the agent whose Composio user id the trigger was made for. Each part works when its own secret is set.
+// the signature and delivers each event to the agent whose Composio user id the trigger was made for. Each part works when its own secret is set:
+// `apiKey` and `webhookSecret` in its config, which name their variables, such as "$COMPOSIO_API_KEY".
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import { agentTimeZone, dayDateTime } from "../../../agent-runtime/time-zone.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
+import { fields } from "../../auth.js";
 import { Service, type ServiceAgent, type ServiceContext } from "../../service.js";
 import { ComposioSessions } from "./composio-sessions.js";
 import { composioUserId } from "./composio-user-id.js";
@@ -22,10 +24,11 @@ interface ComposioEvent {
 	data?: unknown;
 }
 
-/** Composio's webhook: each trigger event, signed with COMPOSIO_WEBHOOK_SECRET, goes into the inbox of the agent whose `agentx.composio.userId` it names. */
+// Why an agent has no Composio tools.
+const noKey = "the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names.";
+
+/** Composio's webhook: each trigger event, signed with the webhook's secret, goes into the inbox of the agent whose `agentx.composio.userId` it names. */
 export class ComposioService extends Service {
-	// The key is asked for at setup; the webhook's secret is optional: without it, Composio's events are not taken, and nothing else is off.
-	override readonly secrets = ["COMPOSIO_API_KEY", "COMPOSIO_WEBHOOK_SECRET?"];
 	override readonly routes: Route[] = [
 		{
 			method: "POST",
@@ -50,7 +53,7 @@ export class ComposioService extends Service {
 			method: "POST",
 			path: "webhook",
 			access: "public",
-			summary: "Composio's trigger events, signed with COMPOSIO_WEBHOOK_SECRET; each goes to the agent whose Composio user id it names.",
+			summary: "Composio's trigger events, signed with services.composio.webhookSecret; each goes to the agent whose Composio user id it names.",
 			handle: (request) => this.receive(request),
 		},
 	];
@@ -60,11 +63,9 @@ export class ComposioService extends Service {
 
 	override onStart(context: ServiceContext): void {
 		this.context = context;
-		this.secret = context.secrets.COMPOSIO_WEBHOOK_SECRET || undefined;
-		if (this.secret === undefined) console.error("composio: COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agentx/.env, so Composio's events are not taken.");
-		const key = context.secrets.COMPOSIO_API_KEY;
-		if (key) this.sessions = new ComposioSessions(key, context.storage);
-		else console.error("composio: COMPOSIO_API_KEY is not set, in the environment or agentx/.env, so the agents have no Composio tools.");
+		const { apiKey, webhookSecret } = fields(context.config);
+		this.secret = typeof webhookSecret === "string" ? webhookSecret : undefined;
+		if (typeof apiKey === "string") this.sessions = new ComposioSessions(apiKey, context.storage);
 	}
 
 	// Runs `work` for the agent that calls, from its thread, with its JSON body; what it throws is the agent's to read, as a 400.
@@ -72,7 +73,7 @@ export class ComposioService extends Service {
 		{ agent, thread, body }: AgentRequest,
 		work: (sessions: ComposioSessions, agent: ServiceAgent, thread: string, given: Record<string, unknown>) => Promise<unknown>,
 	): Promise<ApiResponse> {
-		if (this.sessions === undefined) return { status: 503, body: { error: "Composio is not available: COMPOSIO_API_KEY is not set in agentx/.env, where the project's developer sets it." } };
+		if (this.sessions === undefined) return { status: 503, body: { error: `Composio is not available: ${noKey}` } };
 		try {
 			return { status: 200, body: await work(this.sessions, agent, thread, jsonBody(body) ?? {}) };
 		} catch (error) {
@@ -95,7 +96,7 @@ export class ComposioService extends Service {
 	private receive({ headers, body }: ApiRequest): ApiResponse {
 		if (this.secret === undefined) return { status: 404, body: { error: "Not found." } };
 		const id = signedId(this.secret, headers, body);
-		if (id === undefined) return { status: 401, body: { error: "The request is not signed with COMPOSIO_WEBHOOK_SECRET, or is too old." } };
+		if (id === undefined) return { status: 401, body: { error: "The request is not signed with the webhook's secret, or is too old." } };
 		const ignore = (why: string): ApiResponse => {
 			console.error(`composio: event ${id} is ignored: ${why}`);
 			return { status: 200, body: { ignored: why } };

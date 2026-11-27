@@ -14,7 +14,7 @@ updated: 2026-11-24
 
 ## Notes while building
 
-Built, with its docs ([cli/deploy](../../architecture/cli/deploy/README.md), D105 to D110): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
+Built, with its docs ([cli/deploy](../../architecture/cli/deploy/README.md), D105 to D109): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
 
 Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login prompt's yes path.
 
@@ -22,8 +22,8 @@ Migration: a project made before these commands has no `deploy/` stubs, which it
 
 Where the build differs from the plan below:
 
-- **Keys asked for:** each agent's from the agent template, and the secrets the services that start declare, except those a service marks optional with `?` (D110), such as `COMPOSIO_BASE_URL?` and Composio's `COMPOSIO_WEBHOOK_SECRET?`. A skipped key is written empty, and not asked again. A service's `secrets` is what it may read, not what it needs.
-- **The tunnel's address** goes to the run as `AGENTX_PUBLIC_URL` (D109), so the agents' processes have it too, not only the coordinator.
+- **Keys asked for:** each agent's from the agent template, and each variable that the config of the services that start names as `"$NAME"` and nothing sets (D68). A skipped key is written empty, and not asked again.
+- **The tunnel's address** goes to the run as `AGENTX_PUBLIC_URL` (D109).
 - **ngrok's address** comes from the log of the ngrok `agentx dev` starts, not its local API, which another ngrok may hold.
 - **Chrome:** agent-browser's docs say `install --with-deps` uses sudo itself for a user who is not root, so Chrome lands in that user's home.
 - **The units** put the folder of the Node that runs agentx first on their PATH, so the agents' commands use the same Node, with NodeSource or not.
@@ -97,7 +97,7 @@ One check, in the coordinator runtime so that `serve` can use it, finds what is 
 
 - each agent's model login: Pi's `auth check` for its provider (`defaultProvider` in its `.pi/settings.json`, else Pi's in `agentx/.pi/`);
 - each agent's variables that the agent template's `.env` names;
-- each secret that a service `agentx.json` turns on declares in `secrets`, agentx's and the project's own: a name with `*` once per agent the service lists, such as `TELEGRAM_BOT_TOKEN_ROSIE`.
+- each variable that the config of a service that starts names as `"$NAME"` in `agentx.json`, agentx's and the project's own, such as `TELEGRAM_BOT_TOKEN_ROSIE` for rosie's bot.
 
 A key counts as missing when neither its `.env` nor the environment sets it, and the check says what is off without it. A project's own agent keys, such as lps's `LPS_SUPABASE_REF`, are its `deploy/check.sh`'s.
 

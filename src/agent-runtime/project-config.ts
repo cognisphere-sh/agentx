@@ -17,10 +17,12 @@ export interface AgentEntry {
 /** The project's agentx config. */
 export interface ProjectConfig {
 	agents: Record<string, AgentEntry>;
-	/** Each coordinator service's config, by its name; an optional service is on when it is listed. */
+	/** Each coordinator service's config, by its name: agentx's services are always on, and one of the project's own is on when it is listed. */
 	services?: Record<string, unknown>;
-	/** Where the coordinator's API server is reached from outside, such as https://agents.example.com, for services that register webhooks. */
+	/** Where the coordinator's API server is reached from outside, such as https://agents.example.com, for services that register webhooks; "$AGENTX_PUBLIC_URL" in a new project. */
 	publicUrl?: string;
+	/** The token of the coordinator's private routes, "$AGENTX_API_TOKEN" in a new project. */
+	apiToken?: string;
 }
 
 /** The config file of the project whose `agentx/` directory is `agentX`. */
@@ -37,15 +39,6 @@ export function projectConfig(agentX: string): ProjectConfig {
 
 /** The variable that gives the project's public address for one run, over `publicUrl` in agentx.json: `agentx dev` sets it to its tunnel's address, or to nothing. */
 export const publicUrlVariable = "AGENTX_PUBLIC_URL";
-
-/**
- * The project's public address: `AGENTX_PUBLIC_URL` when the environment sets it, an empty one meaning none, else `publicUrl` in `config` when it is
- * text. The environment reaches the agents' processes too, so the URLs an agent makes, such as its webhooks', use the same address as the coordinator.
- */
-export function publicUrl(config: ProjectConfig): string | undefined {
-	const url: unknown = process.env[publicUrlVariable] ?? config.publicUrl;
-	return typeof url === "string" && url !== "" ? url : undefined;
-}
 
 /** Writes `config` to the project's agentx.json. */
 export const saveProjectConfig = (agentX: string, config: ProjectConfig) => writeFileSync(configFile(agentX), `${JSON.stringify(config, null, "\t")}\n`);

@@ -1,6 +1,6 @@
 # Composio
 
-A core [service](../../README.md#services) of the coordinator, with two parts: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each thread's session, runs a workflow's tools in it, and passes the model's MCP requests on, with the project's key ([D122](#d122)). The webhook brings each event of a Composio trigger, such as a new email, to the agent whose Composio user id the trigger was made for ([D71](#d71)).
+A [service](../../README.md#services) of the coordinator, with two parts: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each thread's session, runs a workflow's tools in it, and passes the model's MCP requests on, with the project's key ([D122](#d122)). The webhook brings each event of a Composio trigger, such as a new email, to the agent whose Composio user id the trigger was made for ([D71](#d71)).
 
 ```
 src/coordinator-runtime/services/composio/
@@ -11,11 +11,17 @@ src/coordinator-runtime/services/composio/
 
 ## Setup
 
-- **`COMPOSIO_API_KEY`**, the Composio project's key, in the coordinator's environment or `agentx/.env`. It is required, so `agentx dev` and `agentx server` ask for it. Without it the agent routes answer 503 and say so, and the agents have no Composio tools.
-- **`COMPOSIO_WEBHOOK_SECRET`**, the webhook subscription's signing secret, optional (`COMPOSIO_WEBHOOK_SECRET?`, [D110](../../README.md#d110)). Without it the webhook answers 404.
+- **Config**, in `agentx.json`, a new project's ([values](../../README.md#config-and-values)):
+
+  ```json
+  "composio": { "apiKey": "$COMPOSIO_API_KEY", "webhookSecret": "$COMPOSIO_WEBHOOK_SECRET" }
+  ```
+
+- **`apiKey`**, the Composio project's key, in the coordinator's environment or `agentx/.env`. `agentx dev` and `agentx server` ask for it. Without it the agent routes answer 503 and say so, and the agents have no Composio tools.
+- **`webhookSecret`**, the webhook subscription's signing secret. Without it the webhook answers 404.
 - **`COMPOSIO_BASE_URL`**, in the coordinator's process environment, points the service at another address than Composio's, as the tests do.
 
-The service is on without either secret, with a line in the log for each one that is missing: each part works when its own secret is set.
+The service is on without either value, and each part works when its own value is set; the coordinator logs each one that is missing.
 
 ## The agents' sessions
 
@@ -56,7 +62,7 @@ The agent need not be running: the event waits in its inbox. A router tells Comp
 
 ## Known limits
 
-- Until sandboxes, an agent can read `COMPOSIO_API_KEY` and `COMPOSIO_WEBHOOK_SECRET` in `agentx/.env`, and the sessions' file, as it reads any file of its OS user; with the secret it can forge events, and it can also write any agent's inbox.
+- Until sandboxes, an agent can read the key and the webhook's secret in `agentx/.env`, and the sessions' file, as it reads any file of its OS user; with the secret it can forge events, and it can also write any agent's inbox.
 - **A tool's answer comes whole.** The route reads Composio's answer to its end before it answers, so a long tool shows nothing until it is done.
 - A thread that is removed keeps its line in the sessions' file.
 - An event larger than 1 MB, the API server's limit, gets 413 and is never delivered.
@@ -70,7 +76,7 @@ The agent need not be running: the event waits in its inbox. A router tells Comp
 ### D71. One Composio webhook for the project, which finds the agent by its Composio user id
 
 - **Problem.** A Composio project has one webhook subscription and one signing secret for all its triggers, and all agents of a project share it.
-- **Decision.** One public route, `POST /services/composio/webhook`. It checks Composio's signature with `COMPOSIO_WEBHOOK_SECRET`, finds the agent whose checked-in `agentx.composio.userId` equals the event's `user_id`, and delivers the event keyed by its `webhook-id`, with its `data` as a file.
+- **Decision.** One public route, `POST /services/composio/webhook`. It checks Composio's signature with `webhookSecret`, finds the agent whose checked-in `agentx.composio.userId` equals the event's `user_id`, and delivers the event keyed by its `webhook-id`, with its `data` as a file.
 - **Why.** The user id is the agent's identity in Composio, and the developer's settings, not anything an agent writes, map it to the agent. Keyed by `webhook-id`, Composio's retries add one event. An event that can never be delivered gets 200, so Composio stops sending it.
 - **Rejected.** A URL per agent, through each trigger's `egress_url`: every trigger is signed with the project's one secret, so a path proves nothing about the agent. Taking the agent's name apart from the user id: an id is an id, and a renamed agent keeps its own ([D38](../../../agent-runtime/pi/pi-package/composio/README.md#d38)).
 
