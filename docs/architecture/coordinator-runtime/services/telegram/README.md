@@ -21,7 +21,7 @@ A [service](../../README.md#services) of the coordinator: it gives agents Telegr
   `apiUrl`, which may be left out, is another address of the Bot API, such as a Bot API server of one's own; the tests point it at a fake.
 - **Secrets:** each agent's bot token, the value of its `botToken`, which the project's developer sets in the coordinator's environment or `agentx/.env`. Each agent needs a bot of its own, and no agent holds a token.
 
-`onStart` checks the config, and calls Telegram's `setWebhook` for each bot, with `<publicUrl>/services/telegram/<agent>`, only `message` and `callback_query` updates, and the bot's secret token: an HMAC-SHA256 of the bot token, so it needs no setting of its own and only the token's holder can make it. An agent whose `botToken` has no value has no bot, and the others go on. Without `publicUrl` while an agent has a token, with an agent the coordinator does not run, a listed agent without `chats`, two agents with the same token (a bot has one webhook, so the second would take the first's messages), or a token Telegram refuses, the service is off.
+`onStart` checks the config, and calls Telegram's `setWebhook` for each bot, with `<publicUrl>/services/telegram/<agent>`, only `message` and `callback_query` updates, and the bot's secret token: an HMAC-SHA256 of the bot token, so it needs no setting of its own and only the token's holder can make it. A `setWebhook` that does not reach Telegram, such as one whose connection drops, is tried again three times, 0.5, 2 and 5 s apart ([D133](#d133)). An agent whose `botToken` has no value has no bot, and the others go on. Without `publicUrl` while an agent has a token, with an agent the coordinator does not run, a listed agent without `chats`, two agents with the same token (a bot has one webhook, so the second would take the first's messages), or a token Telegram refuses, the service is off.
 
 ## The Bot API for the agent
 
@@ -31,7 +31,7 @@ A [service](../../README.md#services) of the coordinator: it gives agents Telegr
 2. **Refuses**, with 400, the methods that would move or read the bot's updates or log it out: `setWebhook`, `deleteWebhook`, `getWebhookInfo`, `getUpdates`, `logOut` and `close`.
 3. **Reads the body**, the method's parameters as Telegram names them. A `chat_id` must be one of the chats the agent lists, or 400.
 4. **Uploads** the files the body names: a parameter gives a file as `attach://<name>`, as the Bot API has it, and `files` gives each name its path, `{ "<name>": "<path>" }`, from the agent's directory. Each must be inside that directory or its storage ([D117](../../README.md#d117)). With files, the call goes to Telegram as a form, each parameter that is an object as JSON.
-5. **Calls** Telegram, waiting up to 90 s, and answers 200 `{ "result" }` with Telegram's result, such as the sent message, or 502 with Telegram's description of its refusal. An error never holds the address, which holds the token.
+5. **Calls** Telegram, on connections of the service's own ([D134](#d134)), waiting up to 90 s, and answers 200 `{ "result" }` with Telegram's result, such as the sent message, or 502 with Telegram's description of its refusal, or with why Telegram could not be reached: no answer in 90 s, or the network's code alone, such as `ECONNRESET`. An error never holds the address, which holds the token.
 
 ## Messages
 
@@ -100,6 +100,22 @@ The harness prompt tells the agent that an event with `agentX-Service: telegram`
 - **Why.** The Bot API is already one shape, a method and its parameters, so one route covers all of it, and the agent reads Telegram's own docs. The refused methods are the ones that would take the bot's messages away from the service or read them past the listed chats. The same chats that may write to the agent are the ones it may write to.
 - **Rejected.** A list of allowed methods: every new method of the Bot API would need a release. Typed routes, such as `send-message` and `send-album`: more code, and less than the agent needs.
 - **Consequence.** The check is by `chat_id` alone ([known limits](#known-limits)).
+
+<a id="d133"></a>
+### D133. At start, setWebhook is tried again while Telegram cannot be reached; no other call is
+
+- **Problem.** A network that drops a connection now and then made `onStart`'s `setWebhook` fail, and a service that fails to start is off for the whole run, so Telegram's messages got 404.
+- **Decision.** A `setWebhook` that fails to reach Telegram, a failure with a network code such as `ECONNRESET`, is tried again three times, 0.5, 2 and 5 s apart. A refusal from Telegram, a failure without a code, such as a bad address, and no answer in 90 s are not.
+- **Why.** `setWebhook` does the same however often it is made. A refusal, or a bad address, fails the same way again.
+- **Rejected.** Trying every call again: a connection dropped after Telegram took a `sendMessage` cannot be told from one dropped before, so the message could be sent twice.
+
+<a id="d134"></a>
+### D134. A TLS handshake with Telegram that is reset is made again with classical key exchange
+
+- **Problem.** Node offers a post-quantum key share (X25519MLKEM768) in its TLS handshake, and a network that resets such handshakes to api.telegram.org failed about half of the service's calls with `ECONNRESET`.
+- **Decision.** The service reaches Telegram with undici's `fetch` and an `Agent` of its own, closed in `onStop`, whose connector makes each connection with Node's key exchange and, when its handshake is reset, makes it again with `X25519:P-256:P-384`. `undici` is a dependency of agentx, as Node's own `fetch` takes no `Agent` of a version agentx can pin.
+- **Why.** A handshake comes before any byte of a call, so a call made again this way never reaches Telegram twice, unlike trying the call again ([D133](#d133)). A connection that is not reset keeps the post-quantum key share, which Telegram supports.
+- **Rejected.** Classical key exchange for every connection, with `tls.DEFAULT_ECDH_CURVE`: it would take the post-quantum key share from every connection of the coordinator, such as Composio's, which never failed.
 
 <a id="d84"></a>
 ### D84. The agent asks a question with fixed answers on inline buttons, which the service closes at the first tap

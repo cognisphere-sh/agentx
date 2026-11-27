@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
+import { Agent, buildConnector, FormData, fetch, type RequestInit, type Response } from "undici";
 import { withoutBlockTag } from "../../../agent-runtime/events/queue.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { agentFile } from "../../agent-file.js";
@@ -29,6 +30,20 @@ interface Bot {
 const reserved = ["setwebhook", "deletewebhook", "getwebhookinfo", "getupdates", "logout", "close"];
 // How long a call to the Bot API may take, in ms: an upload of several files is slow.
 const callTimeout = 90_000;
+
+// Node offers a post-quantum key share in its TLS handshake, which some networks reset; a connection to Telegram whose handshake is reset is made
+// again with classical key exchange. A handshake comes before any byte of a call, so no call reaches Telegram twice. Only Telegram's connections:
+// every other keeps Node's key exchange.
+const postQuantum = buildConnector({});
+const classical = buildConnector({ ecdhCurve: "X25519:P-256:P-384" });
+function connect(options: buildConnector.Options, callback: buildConnector.Callback): void {
+	postQuantum(options, (error, socket) => {
+		if (error === null) return callback(null, socket);
+		if ((error as NodeJS.ErrnoException).code !== "ECONNRESET") return callback(error, null);
+		console.error("telegram: a TLS handshake with Telegram was reset; this connection uses classical key exchange.");
+		classical(options, callback);
+	});
+}
 
 // A Telegram user, as the service reads one.
 interface User {
@@ -111,6 +126,8 @@ export class TelegramService extends Service {
 	];
 	private context!: ServiceContext;
 	private api = "https://api.telegram.org";
+	// The connections to Telegram, closed when the service stops.
+	private readonly dispatcher = new Agent({ connect });
 	private readonly bots = new Map<string, Bot>();
 	// The albums on their way in, by agent, chat and media_group_id.
 	private readonly albums = new Map<string, Album>();
@@ -139,9 +156,26 @@ export class TelegramService extends Service {
 			if (sharing !== undefined) throw new Error(`agents "${sharing.agent}" and "${agent}" have the same bot token; each agent needs a bot of its own.`);
 			const secret = createHmac("sha256", token).update("agentx webhook").digest("base64url");
 			const bot = { agent, token, id: token.split(":")[0], chats: chats.map(String), secret };
-			await this.call(bot, "setWebhook", { url: `${context.publicUrl}/services/telegram/${agent}`, secret_token: bot.secret, allowed_updates: ["message", "callback_query"] });
+			await this.setWebhook(bot, `${context.publicUrl}/services/telegram/${agent}`);
 			this.bots.set(agent, bot);
 		}
+	}
+
+	// Points the bot's webhook at `url`, trying again a few times while Telegram cannot be reached, so one dropped connection does not leave the
+	// service off for the whole run. setWebhook does the same however often it is made; a call such as sendMessage, dropped after Telegram took it, would send twice.
+	private async setWebhook(bot: Bot, url: string): Promise<void> {
+		const params = { url, secret_token: bot.secret, allowed_updates: ["message", "callback_query"] };
+		for (const wait of [500, 2_000, 5_000]) {
+			try {
+				await this.call(bot, "setWebhook", params);
+				return;
+			} catch (error) {
+				if (!(error instanceof Unreachable)) throw error;
+				console.error(`telegram: ${error.message} Trying again in ${wait / 1000} s.`);
+				await new Promise((resolve) => setTimeout(resolve, wait));
+			}
+		}
+		await this.call(bot, "setWebhook", params);
 	}
 
 	// Calls the Bot API for the agent that asks, as its bot: 200 with Telegram's result, 400 for a call the service does not make, 502 with Telegram's refusal.
@@ -213,10 +247,11 @@ export class TelegramService extends Service {
 		}
 	}
 
-	/** Delivers the albums still on their way in, so a stop loses none. */
+	/** Delivers the albums still on their way in, so a stop loses none, then closes the connections to Telegram. */
 	override async onStop(): Promise<void> {
 		for (const album of this.albums.values()) clearTimeout(album.timer);
 		await Promise.all([...this.albums.keys()].map((id) => this.flush(id)));
+		await this.dispatcher.close();
 	}
 
 	// Takes a part of an album, starting its files' download, and answers at once, so Telegram sends the next part. Once no part has come for
@@ -334,7 +369,9 @@ export class TelegramService extends Service {
 		for (const id of ids) {
 			try {
 				const { file_path: path } = (await this.call(bot, "getFile", { file_id: id })) as { file_path: string };
-				const response = await fetch(`${this.api}/file/bot${bot.token}/${path}`);
+				const response = await fetch(`${this.api}/file/bot${bot.token}/${path}`, { dispatcher: this.dispatcher }).catch((error: unknown) => {
+					throw unreachable(error, "");
+				});
 				if (!response.ok) throw new Error(`Telegram answered ${response.status}.`);
 				// Named by Telegram, such as file_3.jpg, with its number first should two have the same name, so the event never refuses them.
 				const name = basename(path);
@@ -359,14 +396,26 @@ export class TelegramService extends Service {
 		}
 		let response: Response;
 		try {
-			response = await fetch(`${this.api}/bot${bot.token}/${method}`, { method: "POST", ...init, signal: AbortSignal.timeout(callTimeout) });
-		} catch {
-			throw new Error(`Telegram's ${method}: Telegram could not be reached.`);
+			response = await fetch(`${this.api}/bot${bot.token}/${method}`, { method: "POST", ...init, dispatcher: this.dispatcher, signal: AbortSignal.timeout(callTimeout) });
+		} catch (error) {
+			if ((error as Error).name === "TimeoutError") throw new Error(`Telegram's ${method}: Telegram did not answer in ${callTimeout / 1000} s.`);
+			throw unreachable(error, `Telegram's ${method}: `);
 		}
 		const answer = (await response.json().catch(() => ({}))) as { ok?: boolean; result?: unknown; description?: string };
 		if (!answer.ok) throw new Error(`Telegram's ${method}: ${answer.description ?? `answered ${response.status}`}`);
 		return answer.result;
 	}
+}
+
+// A failure to reach Telegram from the network, such as a dropped connection, after which a call may be made again; never Telegram's refusal.
+class Unreachable extends Error {}
+
+// A fetch's failure to reach Telegram, said by its code alone, such as ECONNRESET, as its message may hold the address, which holds the token.
+// Without a code, as with a bad address, it is no network's failure, and no Unreachable.
+function unreachable(error: unknown, prefix: string): Error {
+	const code = ((error as Error).cause as { code?: unknown } | undefined)?.code;
+	if (typeof code !== "string") return new Error(`${prefix}Telegram could not be reached.`);
+	return new Unreachable(`${prefix}Telegram could not be reached (${code}).`);
 }
 
 // The ids of the files a message carries: the largest size of a photo, and each other kind, once each, as an animation comes as a document too.

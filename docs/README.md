@@ -40,7 +40,7 @@ New here: [quick start](user_guides/quick_start.md).
 
 ## Decisions
 
-Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D133**.
+Each decision is in the "Decisions" section of the module it affects. Numbers are not used again; the next free number is **D135**.
 
 | # | Decision | Module |
 |---|---|---|
@@ -155,6 +155,8 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D129](architecture/coordinator-runtime/services/webhooks/README.md#d129) | A webhook's token is each machine's own, and the agent hears of each URL that is new there | coordinator-runtime/services/webhooks |
 | [D130](architecture/coordinator-runtime/services/webhooks/README.md#d130) | The agent sets a webhook's URL with the service's Composio tool, or with an API of its own | coordinator-runtime/services/webhooks |
 | [D131](architecture/coordinator-runtime/services/composio/README.md#d131) | An agent makes its own triggers through the service, when its entry allows it | coordinator-runtime/services/composio |
+| [D133](architecture/coordinator-runtime/services/telegram/README.md#d133) | At start, setWebhook is tried again while Telegram cannot be reached; no other call is | coordinator-runtime/services/telegram |
+| [D134](architecture/coordinator-runtime/services/telegram/README.md#d134) | A TLS handshake with Telegram that is reset is made again with classical key exchange | coordinator-runtime/services/telegram |
 | [D132](architecture/coordinator-runtime/services/composio/README.md#d132) | The service points the Composio project's webhook at itself at each start, and takes its secret from Composio | coordinator-runtime/services/composio |
 
 ## User guides

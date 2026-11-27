@@ -834,13 +834,21 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	assert.equal((await post(remade, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
 });
 
-/** A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. */
+/**
+ * A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. It drops
+ * the connection of as many setWebhook calls as `drops` says.
+ */
 async function fakeTelegram(t, tokens) {
 	const calls = [];
+	const fake = { calls, drops: 0 };
 	const server = createServer(async (request, response) => {
 		const chunks = [];
 		for await (const chunk of request) chunks.push(chunk);
 		const [, kind, token, ...rest] = /^\/(file\/)?bot([^/]+)\/(.*)$/.exec(request.url) ?? [];
+		if (rest[0] === "setWebhook" && fake.drops > 0) {
+			fake.drops -= 1;
+			return request.socket.destroy();
+		}
 		const answer = (status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 		if (!tokens.includes(token)) return answer(401, { ok: false, description: "Unauthorized" });
 		if (kind) return response.end(`the bytes of ${rest.join("/")}`);
@@ -855,7 +863,7 @@ async function fakeTelegram(t, tokens) {
 	});
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	t.after(() => server.close());
-	return { url: `http://127.0.0.1:${server.address().port}`, calls };
+	return Object.assign(fake, { url: `http://127.0.0.1:${server.address().port}` });
 }
 
 test("Telegram: each listed agent's bot gets its webhook at start, and a message from a chat the agent lists goes into its inbox once, with its files; a request without the bot's secret token gets 401, a message from another chat 200 and no event", async (t) => {
@@ -987,7 +995,7 @@ test("Telegram: a tap on an inline button goes into the agent's inbox as the but
 	assert.equal(calls("editMessageText").length, 1);
 });
 
-test("Telegram is off without publicUrl for a bot, or when Telegram refuses the token, or when two agents have the same bot; an agent without its token has no bot, alone", async (t) => {
+test("Telegram is off without publicUrl for a bot, or when Telegram refuses the token, or when two agents have the same bot; an agent without its token has no bot, alone, and a dropped setWebhook is tried again", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const telegram = await fakeTelegram(t, ["1:good"]);
 	const project = createAgent(model.port);
@@ -1009,15 +1017,17 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 		assert.ok(errors.calls.some((call) => String(call.arguments[0]).startsWith(`Service "telegram" is off: ${why}`)), why);
 	}
 
-	// Without main's token, b's bot is set all the same.
+	// Without main's token, b's bot is set all the same, though Telegram drops the first try.
 	editConfig(project, (old) => ({ agents: old.agents, services: { telegram: { apiUrl: telegram.url, agents: { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } } } } }));
 	writeFileSync(join(agentX, ".env"), "AGENTX_PUBLIC_URL=https://agents.example.com\nTELEGRAM_BOT_TOKEN_B=1:good\n");
 	editConfig(project, (old) => ({ ...old, publicUrl: "$AGENTX_PUBLIC_URL" }));
+	telegram.drops = 1;
 	const coordinator = new Coordinator(agentX);
 	await coordinator.start("127.0.0.1", 0);
 	const on = coordinator.servicesOn();
 	await coordinator.stop(true);
 	assert.ok(on.includes("telegram"));
+	assert.ok(errors.calls.some((call) => /^telegram: Telegram's setWebhook: Telegram could not be reached \([A-Z_]+\)\. Trying again in 0\.5 s\.$/.test(call.arguments[0])));
 	assert.ok(errors.calls.some((call) => call.arguments[0] === "services.telegram.agents.main.botToken in agentx.json has no value: TELEGRAM_BOT_TOKEN_MAIN is not set, in the environment or agentx/.env."));
 	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/services/telegram/b");
 });

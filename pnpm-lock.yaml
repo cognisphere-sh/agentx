@@ -17,6 +17,9 @@ importers:
       croner:
         specifier: 11.0.0
         version: 11.0.0
+      undici:
+        specifier: 8.12.4
+        version: 8.12.4
     devDependencies:
       '@types/node':
         specifier: 26.6.6
