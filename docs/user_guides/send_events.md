@@ -1,6 +1,6 @@
-# Send events to an agent
+# Events
 
-You give an agent **events** and it works through them. Run these commands in the project root, `agentx/` or `agentx/agents/`. If `agentx` is not installed globally, put `pnpm exec` in front.
+An agent works through **events**. Run the commands below in the project root, `agentx/` or `agentx/agents/`. If `agentx` is not installed globally, put `pnpm exec` in front.
 
 ## Run the agents
 
@@ -12,29 +12,28 @@ agentx dev
 
 The first Ctrl-C lets running work finish; a second stops it now. Events that arrive meanwhile wait for the next start.
 
-## Give the agent an event
+## How an event reaches an agent
 
-```sh
-agentx event deliver --agent main "Summarize storage/workspace/notes.md"
-agentx event deliver --agent main --thread-id support --meta from=ops "The export is failing again"
-agentx event deliver --agent billing --file invoice.pdf "Please file this one"
-```
+Every event comes through the running agents (`agentx dev` or `agentx serve`), which put it into the agent's inbox:
 
-The event goes straight into the agent's inbox. It needs no `agentx serve`: the agent takes it when it next runs.
+- A person writes to the agent's [Telegram bot](run_on_a_server.md#telegram).
+- A [schedule](customize_an_agent.md#schedules) sends one at the times a cron pattern names.
+- An outside service calls one of the agent's webhooks, or one of its Composio triggers fires.
+- An agent sends one, to another agent or to itself ([below](#when-the-agent-sends)).
 
-| Option | Effect |
+No command gives an agent an event. An event has:
+
+| Field | Effect |
 |---|---|
-| `--thread-id <id>` | The thread. Without it, the router picks one. `workflow.<name>` runs that workflow, and `pass` drops the event. |
-| `--agent <name>` | The agent it is for. Always needed. |
-| `--key <key>` | Delivering again with the same key adds nothing. |
-| `--do-not-steer` | If the thread is busy, wait for its next run instead of joining this one. |
-| `--silent` | Do not start a run; go along with the thread's next event. |
-| `--meta <name>=<value>` | A fact for the agent. Repeat it for more. `source=cli` is added unless you give `source`. |
-| `--file <path>` | A file that goes with the event, by its path from where you stand. Repeat it for more. |
+| `threadId` | The thread. Without it, the router picks one. `workflow.<name>` runs that workflow, and `pass` drops the event. |
+| `content` | Its text. |
+| `key` | Delivering again with the same key adds nothing. |
+| `doNotSteer` | If the thread is busy, wait for its next run instead of joining this one. |
+| `isSilent` | Do not start a run; go along with the thread's next event. |
+| `metadata` | Facts for the agent, each a name and a value. `source` says where the event came from. |
+| files | Files that go with the event. |
 
-The command prints the event's id. Put `--` before text that starts with dashes.
-
-Keep the text short, and send large data with `--file`. The file lands in the event's folder, `storage/workspace/inbox/<id>/`, the text's last line names it, and the agent reads it when it needs to.
+A sender keeps the text short, and sends large data as a file. The file lands in the event's folder, `storage/workspace/inbox/<id>/`, the text's last line names it, and the agent reads it when it needs to.
 
 A thread is one conversation, kept as a folder of Pi sessions. Threads run side by side, up to 4 at once by default ([customize an agent](customize_an_agent.md#how-an-agents-process-runs)). A thread's events go in the order sent. An event that arrives while its thread works reaches the agent at its next step.
 
@@ -85,7 +84,7 @@ export default run;
 
 Routers and workflows are TypeScript that Node runs as it is, by stripping the types ([D74](../architecture/agent-runtime/functions/README.md#d74)).
 
-Run it by hand with `agentx event deliver --agent <name> --thread-id workflow.file-invoice '{"invoice": "4411"}'`, or let a router or a [schedule](customize_an_agent.md#schedules) send events to it. Its parameters are the event's content and metadata: `--meta month=last` arrives as `event.metadata.month`.
+A router, a [schedule](customize_an_agent.md#schedules) or a webhook sends events to it. Its parameters are the event's content and metadata: a `month` in the metadata arrives as `event.metadata.month`.
 
 - Returning means it worked; throwing means it failed. It may take up to `timeoutSeconds`, 600 by default.
 - What it prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`.
@@ -103,7 +102,7 @@ An agent may send only to the agents its `canSendTo` lists ([customize an agent]
 
 ## What the agent sees
 
-Each event starts with a block of facts, then your text:
+Each event starts with a block of facts, then its text:
 
 ```
 <agentX-metadata id="q7Rk2mXa9LbT">
@@ -111,7 +110,7 @@ agentX-ThreadId: support
 agentX-SentTime: Wednesday 2026-11-11 21:58:10 GMT+5:30
 agentX-CurrentTime: Wednesday 2026-11-11 21:59:54 GMT+5:30
 agentX-IsRetry: false
-source: cli
+source: telegram
 from: ops
 </agentX-metadata>
 The export is failing again

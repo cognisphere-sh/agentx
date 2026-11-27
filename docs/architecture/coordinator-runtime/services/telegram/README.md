@@ -4,7 +4,7 @@ A [service](../../README.md#services) of the coordinator: it gives agents Telegr
 
 ## Setup
 
-- **Config**, in `agentx.json`: the agents with a bot, each with its bot's token, `botToken`, and the ids of the chats it takes messages from, and `publicUrl`, where Telegram sends. `init-agent` lists each new agent with `"$TELEGRAM_BOT_TOKEN_<AGENT>"`, the agent's name in capitals with `_` for `-`, and no chats, and `remove-agent` takes it off.
+- **Config**, in `agentx.json`: the agents with a bot, each with its bot's token, `botToken`, and the ids of the chats it takes messages from, and `publicUrl`, where Telegram sends. `init-agent` lists each new agent with `"$TELEGRAM_BOT_TOKEN_<AGENT>"`, the agent's name in capitals with `_` for `-`, and no chats.
 
   ```json
   "publicUrl": "$AGENTX_PUBLIC_URL",

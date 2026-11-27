@@ -1,6 +1,6 @@
 # CLI
 
-The `agentx` command, from the npm package `@cognisphere-sh/agentx` ([D12](#d12)). It is the developer's alone ([D45](#d45)): it creates and upgrades projects and agents, runs a project on a laptop or a server, logs it in to a model, and gives an agent an event. The code is in `src/cli/` and builds to `dist/cli/agentx.js`, which `package.json` `bin` names as `agentx`.
+The `agentx` command, from the npm package `@cognisphere-sh/agentx` ([D12](#d12)). It is the developer's alone ([D45](#d45)): it creates projects and agents, upgrades a project, runs it on a laptop or a server, logs it in to a model, and removes a thread of an agent. The code is in `src/cli/` and builds to `dist/cli/agentx.js`, which `package.json` `bin` names as `agentx`.
 
 ## Files
 
@@ -26,23 +26,18 @@ The `agentx` command, from the npm package `@cognisphere-sh/agentx` ([D12](#d12)
 |---|---|
 | `agentx init-project [name]` | Creates `<name>/`, or fills the current directory, which must be empty. Pins `@cognisphere-sh/agentx` at its own version ([D14](#d14)) and runs `git init` ([D7](#d7)). |
 | `agentx init-agent <name>` | Creates `agentx/agents/<name>` from the template, with its `.env` for its variables ([D43](../agent-runtime/agent/README.md#d43)), its [storage](../agent-runtime/agent/README.md#storage) and the link to it, and lists it in `agentx.json` ([D63](../coordinator-runtime/README.md#d63)), with its [Composio](../coordinator-runtime/services/composio/README.md#each-agents-entry) entry, `{ "userId": "<name>@<project>", "triggers": false, "session": { "toolkits": { "enable": [<seven toolkits>] } } }` ([D38](../coordinator-runtime/services/composio/README.md#d38)), and its [Telegram](../coordinator-runtime/services/telegram/README.md#setup) bot, `{ "botToken": "$TELEGRAM_BOT_TOKEN_<NAME>", "chats": [] }`. Adds to `agentx/.env` a commented-out line, `# NAME=`, for each variable `agentx.json` names that the file lacks, after one that says where. Names use letters, digits and dashes. |
-| `agentx remove-agent <name> [--yes]` | Deletes the agent's folder, its state and its entry in `agentx.json`, with its Telegram entry, which `init-agent` added, and takes it off the other agents' `canSendTo`. Lists them and asks first; only `y` or `yes` deletes, and input that ends unanswered, as with Ctrl-C, keeps them. `--yes` skips the question. Refuses while the agent runs. |
-| `agentx upgrade-project` | Moves `@cognisphere-sh/agentx` to the latest version in the registry and installs it, with pnpm ([D99](#d99)). Then names with `"$NAME"` the secrets that an earlier `agentx.json` gives by a variable's name alone: each Telegram bot's `"$TELEGRAM_BOT_TOKEN_<AGENT>"`, and an API's `auth.secret`; moves each listed agent's `agentx.composio` of an earlier agentx, its user id and session policy, from its `.pi/settings.json` to its entry in `services.composio.agents`, with `"triggers": false`; and takes out `services.composio.webhookSecret` and `COMPOSIO_WEBHOOK_SECRET`'s lines in `agentx/.env`, since the Composio service takes the webhook's secret from Composio. Then adds what the templates have and the project lacks: keys of `agentx.json`, keys of `agentx/.env`, a line in `agentx/.env` for each other variable `agentx.json` names, lines of `.gitignore`; and upgrades every agent, as `upgrade-agent` does ([D100](#d100)). Prints each change. |
-| `agentx upgrade-agent <name>` | Adds to the agent's `.pi/settings.json` the `agentx` settings it lacks, with the template's values, and to its `.env` the keys it does not name; moves the Pi packages it lists to the versions the template pins ([D100](#d100)). Changes no other value. Prints each change. |
-| `agentx serve [--host <host>] [--port <port>]` | Runs every agent and the services of the [coordinator](../coordinator-runtime/README.md), and serves its API on `127.0.0.1:3100` unless told otherwise. Logs each agent with no login for its model provider. |
+| `agentx upgrade-project` | Moves `@cognisphere-sh/agentx` to the latest version in the registry and installs it, with pnpm ([D99](#d99)). Then adds what the templates have and the project and each of its agents lack ([D100](#d100)), and prints each change. |
+| `agentx serve [--port <port>]` | Runs every agent and the services of the [coordinator](../coordinator-runtime/README.md), and serves its API on `127.0.0.1:3100`. Logs each agent with no login for its model provider. |
 | `agentx dev` | On a laptop: asks for the logins and keys the project lacks, runs `deploy/check.sh`, opens an ngrok tunnel to the agents, and runs them, as `serve` does, and the web app with `next dev` ([below](#agentx-dev)). |
-| `agentx server setup\|start\|restart\|stop\|status\|logs` | The same, on the project's Ubuntu server: sets it up, with Caddy for HTTPS, and runs the agents and the web app as systemd user services ([below](#agentx-server)). |
+| `agentx server setup\|start\|stop\|status\|logs` | The same, on the project's Ubuntu server: sets it up, with Caddy for HTTPS, and runs the agents and the web app as systemd user services ([below](#agentx-server)). |
 | `agentx login [<provider>]` | Logs the project in to a model provider, or without one to each `defaultProvider` its agents name, with Pi's own login in this terminal ([Pi](../agent-runtime/pi/README.md#the-model-login)). Every agent of the project uses the login. |
-| `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a Pi thread of the agent `<name>`: its sessions, `storage/sessions/<thread-id>/`, and its episodes in the agent's [memory](../agent-runtime/pi/pi-package/memory/README.md) ([D94](#d94)). Says what it deletes and asks first, as `remove-agent` does; `--yes` skips the question. Refuses while a process holds the thread, and while events wait for it, before the question and again after. |
-| `agentx event deliver --agent <name> [options] [--] <content>` | A person gives the agent `<name>` an event, straight into its inbox, with no `agentx serve`, and makes the agent's storage when it is missing, as after a fresh clone. |
-
-`agentx event deliver` takes `--agent <name>` (the agent it is for, always), `--thread-id <id>` (without it, the router picks), `--key`, `--do-not-steer`, `--silent`, `--meta <name>=<value>` ([D30](#d30)) and `--file <path>` (from where the person stands). It adds `source: cli` unless `--meta source=…` says otherwise, and prints the event's id ([Events](../agent-runtime/events/README.md#sending-and-delivering)).
+| `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a Pi thread of the agent `<name>`: its sessions, `storage/sessions/<thread-id>/`, and its episodes in the agent's [memory](../agent-runtime/pi/pi-package/memory/README.md) ([D94](#d94)). Says what it deletes and asks first; only `y` or `yes` deletes, and `--yes` skips the question. Refuses while a process holds the thread, and while events wait for it, before the question and again after. |
 
 ## Conventions
 
 - No command runs in an agent's process: `agentx.ts` refuses when `AGENTX_AGENT` is set.
 - A command throws an `Error` with a message for the user; only `agentx.ts` prints it, or the usage, and exits 1.
-- `serve` and `event deliver` only read their arguments and call the coordinator runtime; the other commands keep their logic in the CLI. The runtimes never import the CLI.
+- `serve` and `dev` run the coordinator of the coordinator runtime, with one function; the other commands keep their logic in the CLI. The runtimes never import the CLI.
 - Flags are lower case with dashes, like Pi's; `--thread-id` names the folder of the thread's Pi sessions ([D21](../agent-runtime/pi/README.md#d21)). An unknown option is an error.
 
 ## The pinned copy
@@ -126,19 +121,18 @@ Each step does only what is missing, so it runs again any time, such as after th
 
 Caddy sends `/services/*` to agentx serve and everything else to the web app, with Let's Encrypt as its only certificate authority. The coordinator's own routes (`/health`, `/agents`, `/routes`) are not reachable from outside, and the web app must not serve paths under `/services/`.
 
-### `start`, `restart`, `stop`, `status`, `logs`
+### `start`, `stop`, `status`, `logs`
 
 | Action | Does |
 |---|---|
-| `start` | Refuses until Caddy serves `publicUrl`. Asks for logins and keys, and stops while an agent lacks its login, runs `deploy/check.sh`, builds the web app, writes the units when they changed (then `daemon-reload`), enables both, restarts the web app on its new build and starts the agents. |
-| `restart` | As `start`, but restarts the agents too, which first finish their running work. |
+| `start` | Refuses until Caddy serves `publicUrl`. Asks for logins and keys, and stops while an agent lacks its login, runs `deploy/check.sh`, builds the web app, writes the units when they changed (then `daemon-reload`), enables both, and starts the web app on its new build and the agents, again when they run; running agents first finish their work. |
 | `stop` | Disables and stops both, so they stay stopped after a reboot. The agents finish their running work first. |
 | `status` | `systemctl --user status` of both, with their latest log lines. |
 | `logs [journalctl options]` | Follows both journals. |
 
 The units, in `~/.config/systemd/user/`, are named after the project's folder: `<project>-agents` runs the pinned `agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve` with the Node that runs `agentx server`, with `KillMode=mixed` and `TimeoutStopSec=600`, so a stop reaches `agentx serve` alone and lets running work finish; `<project>-web` runs `next start` on `127.0.0.1:3000` in `web/`. Both put that Node's folder first on their PATH, so the commands the agents run use it too, restart on failure after 10 s, and start at boot.
 
-A deploy is `git pull`, `pnpm install`, `agentx server restart`.
+A deploy is `git pull`, `pnpm install`, `agentx server start`.
 
 ### The web app's builds
 
@@ -152,7 +146,7 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
 ## Logins and keys
 
-`agentx dev`, `agentx server setup`, `start` and `restart` check, before they start anything ([D108](#d108)):
+`agentx dev`, `agentx server setup` and `start` check, before they start anything ([D108](#d108)):
 
 - **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`; Pi's `auth check` for it runs as the agent runs Pi, so a key in the agent's `.env` counts, and refreshes an expired login. A missing one runs Pi's `auth login`, with `--no-browser` over SSH, as `agentx login` does, and the check runs again: while it fails, as after a cancelled login or without a terminal, the command stops before anything starts, with a line that names `agentx login`. An agent that names no provider is said, and not checked.
 - **The API token**, the variable `apiToken` in `agentx.json` names, `AGENTX_API_TOKEN` in a new project: made in `agentx/.env`, at random, when missing or empty.
@@ -166,7 +160,7 @@ A key is missing when nothing gives it a value and `agentx/.env` does not answer
 
 `init-project` writes `deploy/check.sh` and `deploy/setup.sh`, each a comment saying when it runs and a commented-out example. The commands run them with bash in the project's root, so they need no executable bit; a missing one is skipped.
 
-- `deploy/check.sh` runs before `agentx dev`, `agentx server start` and `restart` start anything, for what only the project needs, such as a key that one of its extensions reads. A non-zero exit stops the command.
+- `deploy/check.sh` runs before `agentx dev` and `agentx server start` start anything, for what only the project needs, such as a key that one of its extensions reads. A non-zero exit stops the command.
 - `deploy/setup.sh` runs at the end of `agentx server setup`, for what else the project needs on the server. It runs with each setup, so it does only what is missing.
 
 ## Limits
@@ -204,17 +198,11 @@ A key is missing when nothing gives it a value and `agentx/.env` does not answer
 - **Why.** A global `agentx` may be another version, with another Pi and other templates.
 - **Consequence.** In a fresh clone, nothing but `init-project` works until `pnpm install`.
 
-<a id="d30"></a>
-### D30. `agentx event` takes metadata as repeated `--meta name=value`
-
-- **Decision.** Each fact is one `--meta <name>=<value>`; the value may contain `=`.
-- **Why.** No JSON to quote in the shell, and a misspelt option is an error instead of a stray fact.
-
 <a id="d45"></a>
-### D45. Every command is the developer's and runs in the project; `event deliver` gives an agent an event
+### D45. Every command is the developer's and runs in the project; none gives an agent an event
 
-- **Decision.** The CLI is the developer's, to make a project, run it and look after it. Every command but `init-project` runs in the project root, `agentx/` or `agentx/agents/`, A command about an agent takes its name (`init-agent`, `remove-agent`, `upgrade-agent`); one about a thread or an event of an agent names the agent with `--agent`. `event deliver` is a person's way to give an agent an event, and the only one the CLI has ([D124](../agent-runtime/agent/README.md#d124)). An agent runs only as the process the coordinator starts for it ([supervisor](../agent-runtime/supervisor/README.md)); it sends with a call to the relay's `send` route, as it calls every service, and runs no command of the CLI.
-- **Why.** One place to stand for every command, and the agent's directory holds nothing a person runs. A person delivers and the agent sends, which go different ways ([D48](../agent-runtime/events/README.md#d48)). An agent run alone could call no service, so `agentx serve` and `agentx dev` are how agents run.
+- **Decision.** The CLI is the developer's, to make a project, run it and look after it. Every command but `init-project` runs in the project root, `agentx/` or `agentx/agents/`. A command about an agent takes its name (`init-agent`); one about a thread of an agent names the agent with `--agent` (`remove-thread`). No command gives an agent an event: a person reaches an agent through the coordinator's services, such as its Telegram bot ([D124](../agent-runtime/agent/README.md#d124)). An agent runs only as the process the coordinator starts for it ([supervisor](../agent-runtime/supervisor/README.md)), and runs no command of the CLI.
+- **Why.** One place to stand for every command, and the agent's directory holds nothing a person runs. The coordinator is the one way into an agent ([D48](../agent-runtime/events/README.md#d48)), and an agent run alone could call no service, so `agentx serve` and `agentx dev` are how agents run.
 
 <a id="d94"></a>
 ### D94. A person removes a thread with `agentx remove-thread`, which takes its episodes out of the memory index too, and only while the thread is idle
@@ -236,9 +224,9 @@ A key is missing when nothing gives it a value and `agentx/.env` does not answer
 ### D100. An upgrade adds what the templates have and the files lack, and changes no value
 
 - **Problem.** A new version adds settings and keys. The project's and the agents' files are the developer's: checked in, or holding secrets.
-- **Decision.** `upgrade-project` adds to `agentx.json` the keys of its template that it lacks, to `agentx/.env` each paragraph of the template that names a variable the file does not, and a commented-out line for each other variable `agentx.json` names, and to `.gitignore` the template's lines it lacks. For each agent it does what `upgrade-agent` does: it adds to `.pi/settings.json` each `agentx` setting the agent lacks, at any depth, with the template's value, and moves each Pi package the agent lists to the version the template pins for it; it adds to the agent's `.env` the template's keys it does not name. A missing `.env` is written from the template. Values, lists, Pi's other settings and packages the agent does not list stay as they are. What an earlier agentx kept in another place moves, with its value, to where this one reads it: a listed agent's `agentx.composio` with a user id, to its entry in `services.composio.agents`. What this one no longer reads goes: `services.composio.webhookSecret`, and `COMPOSIO_WEBHOOK_SECRET`'s lines in `agentx/.env`.
+- **Decision.** `upgrade-project` adds to `agentx.json` the keys of its template that it lacks, to `agentx/.env` each paragraph of the template that names a variable the file does not, and a commented-out line for each other variable `agentx.json` names, and to `.gitignore` the template's lines it lacks. For each agent it adds to `.pi/settings.json` each `agentx` setting the agent lacks, at any depth, with the template's value, and moves each Pi package the agent lists to the version the template pins for it; it adds to the agent's `.env` the template's keys it does not name. A missing `.env` is written from the template. Values, lists, Pi's other settings and packages the agent does not list stay as they are.
 - **Why.** Running it again changes nothing, and what it changes shows in `git diff`. Pi's settings in the template are a start the developer changes, not defaults, so a package the developer removed stays removed. A setting the developer deleted comes back with the template's value, so a setting is turned off by its value, such as `"systemPrompt": []`.
-- **Rejected.** Comparing the old version's templates with the new one's, to add only what is new: the old templates are gone once the new version is installed, and `upgrade-agent` alone has no old version. Copying every template file the agent lacks: a developer may have removed `system_prompt/1-role.md` or `event_router.ts` on purpose.
+- **Rejected.** Comparing the old version's templates with the new one's, to add only what is new: the old templates are gone once the new version is installed. Copying every template file the agent lacks: a developer may have removed `system_prompt/1-role.md` or `event_router.ts` on purpose.
 
 <a id="d105"></a>
 ### D105. Running a project on a laptop or a server is agentx's, and a project adds only its own scripts
@@ -267,7 +255,7 @@ A key is missing when nothing gives it a value and `agentx/.env` does not answer
 ### D108. The commands a person types start nothing without each agent's login, and ask for keys; `agentx serve` only logs a missing login
 
 - **Problem.** A project that lacks a model login or a key starts and fails later, in an agent's run or a service's start.
-- **Decision.** `agentx dev`, `agentx server setup`, `start` and `restart` run the login of each agent that lacks one and stop when it still lacks it, ask for each missing key and write it, and make the API token. `agentx serve` logs each agent with no login. A skipped key is written empty, and not asked again.
+- **Decision.** `agentx dev`, `agentx server setup` and `start` run the login of each agent that lacks one and stop when it still lacks it, ask for each missing key and write it, and make the API token. `agentx serve` logs each agent with no login. A skipped key is written empty, and not asked again.
 - **Why.** An agent with no login fails every event that needs its model, while a service without its key is off alone and the rest runs. Under systemd `agentx serve` has no terminal, and under `agentx dev` its questions would mix with Next's output. The keys are the variables the services' config names, and the project template's text says what each is for; the keys of an agent's own processes are its `deploy/check.sh`'s.
 - **Rejected.** Every variable `agentx/.env` names in a comment: the file keeps lines for values that no service reads any more.
 

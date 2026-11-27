@@ -21,14 +21,9 @@ agentx init-agent main
 pnpm dev                                # the agents, and the app on http://localhost:3000
 ```
 
-`pnpm dev` runs `agentx dev`, which logs you in to the model provider when the project has no login. In a second terminal, give the agent an event:
+`pnpm dev` runs `agentx dev`, which logs you in to the model provider when the project has no login.
 
-```sh
-cd my-project
-agentx event deliver --agent main "Say hello in storage/workspace/hello.md"
-```
-
-Nobody watches an agent's session, so it answers on the channel an event came on, such as its [Telegram bot](docs/user_guides/run_on_a_server.md#telegram). For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agentx/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
+Nobody watches an agent's session, and no command gives it an event: it works on the events that reach it, such as a message to its [Telegram bot](docs/user_guides/run_on_a_server.md#telegram), and answers on the channel an event came on. For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agentx/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
 
 Inside a project, `agentx` always runs the version the project pins. Without a global install, use `pnpm agentx <command>` in the project root.
 
@@ -40,13 +35,12 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 |---|---|---|
 | Anywhere | `agentx init-project [name]` | Creates a project with `web/` (Next.js) and `agentx/` |
 | In a project | `agentx init-agent <name>` | Creates `agentx/agents/<name>` |
-| | `agentx remove-agent <name>` | Deletes an agent and its state |
 | | `agentx serve` | Runs every agent until stopped |
 | | `agentx dev` | Runs the agents and the web app on this machine, with an ngrok tunnel |
 | | `agentx server setup\|start\|stop\|…` | Sets up an Ubuntu server and runs the project on it |
 | | `agentx upgrade-project` | Moves the project to the latest agentx |
 | | `agentx login [<provider>]` | Logs the project in to a model provider |
-| | `agentx event deliver --agent <name> <content>` | Gives an agent an event |
+| | `agentx remove-thread <thread-id> --agent <name>` | Deletes a thread of an agent |
 
 `agentx` with no command prints every option.
 

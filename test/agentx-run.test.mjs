@@ -137,7 +137,7 @@ test("a router that throws, hangs or names a missing workflow sends the event to
 	assert.match(event(hung).metadata["agentX-RouterError"], /^\.pi\/knowledge\/router\/event_router\.ts: timeout: it took longer than 2 s/);
 
 	// No sender can name it, so a router failure cannot be faked.
-	assert.match((await person(project, ["event", "deliver", "--meta", "agentX-RouterError=fake", "hello"])).stderr, /Invalid metadata name "agentX-RouterError"/);
+	await assert.rejects(send("--meta", "agentX-RouterError=fake", "hello"), { message: /Invalid metadata name "agentX-RouterError"/ });
 });
 
 /** Workflows for the tests: `ok` prints, changes directory, sends an event to main, and returns what JSON cannot carry; `broken` throws; `slow` outlives its 1 s; `timed` notes when it ran. */

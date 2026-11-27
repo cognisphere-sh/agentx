@@ -34,6 +34,5 @@ Next:${name === "." ? "" : `
   cd ${name}`}
   pnpm install                             # installs agentx/ and web/
   agentx init-agent main
-  pnpm dev                                 # the agents and the app, on this machine
-  agentx event deliver --agent main "<text>"    # gives the agent an event`);
+  pnpm dev                                 # the agents and the app, on this machine`);
 }

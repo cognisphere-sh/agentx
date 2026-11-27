@@ -1,17 +1,14 @@
 #!/usr/bin/env node
-// `agentx` command line, a developer's: creates and upgrades projects and agents, runs a project's agents, on a laptop or a server, logs the project in
-// to a model, removes a thread of an agent, and gives an agent events. No process of an agent or of the coordinator runs it.
+// `agentx` command line, a developer's: creates projects and agents, upgrades a project, runs its agents, on a laptop or a server, logs the project in
+// to a model, and removes a thread of an agent. No process of an agent or of the coordinator runs it.
 
 import { dev } from "./commands/dev.js";
-import { deliver } from "./commands/event.js";
 import { initAgent } from "./commands/init-agent.js";
 import { initProject } from "./commands/init-project.js";
 import { login } from "./commands/login.js";
-import { removeAgent } from "./commands/remove-agent.js";
 import { removeThread } from "./commands/remove-thread.js";
 import { serve } from "./commands/serve.js";
 import { server } from "./commands/server.js";
-import { upgradeAgent } from "./commands/upgrade-agent.js";
 import { upgradeProject } from "./commands/upgrade-project.js";
 import { pinnedCli, runCli } from "./project.js";
 
@@ -20,20 +17,14 @@ const usage = `usage:
 
 in a project's root, agentx/ or agentx/agents/:
   agentx init-agent <name>     create agentx/agents/<name>
-  agentx remove-agent <name> [--yes]
-                               delete an agent: its folder, its state in agentx/storage/ and its entry in agentx.json; asks first, unless --yes
   agentx upgrade-project       move agentx to the latest agentx, then add the settings and keys of its templates that the project and its agents lack
-  agentx upgrade-agent <name>  add the settings and keys the agent lacks, and move its Pi packages to the versions the template pins
-  agentx serve [--host <host>] [--port <port>]
-                               run every agent of the project until stopped, and deliver events between them
+  agentx serve [--port <port>] run every agent of the project until stopped, and deliver events between them
   agentx dev                   run the project on this machine: ask for the logins and keys it lacks, open an ngrok tunnel to the agents,
                                and run the agents and the web app (next dev) until stopped
   agentx login [<provider>] [--api-key] [--no-browser]
                                log the project in to a model provider, or to each one its agents name; every agent uses the login
-  agentx server setup|start|restart|stop|status|logs
+  agentx server setup|start|stop|status|logs
                                on the project's Ubuntu server: set it up with HTTPS, and run the agents and the web app as systemd services
-  agentx event deliver --agent <name> [--thread-id <id>] [--meta <name>=<value> ...] [--file <path> ...] <content>
-                               give an agent an event; without a thread, the agent's router picks one
   agentx remove-thread <thread-id> --agent <name> [--yes]
                                delete a thread of an agent: its sessions and its episodes in the agent's memory; asks first, unless --yes
 `;
@@ -42,14 +33,11 @@ in a project's root, agentx/ or agentx/agents/:
 const commands: Record<string, (cwd: string, args: string[]) => unknown> = {
 	"init-project": initProject,
 	"init-agent": initAgent,
-	"remove-agent": removeAgent,
 	"upgrade-project": upgradeProject,
-	"upgrade-agent": upgradeAgent,
 	serve,
 	dev,
 	server,
 	login,
-	event: deliver,
 	"remove-thread": removeThread,
 };
 

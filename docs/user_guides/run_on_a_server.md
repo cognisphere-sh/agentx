@@ -38,7 +38,7 @@ Without a global `agentx`, use `pnpm agentx server ...` in the project root. `se
 
 | Command | Does |
 |---|---|
-| `agentx server restart` | After a change: builds the web app beside the running one, then starts both again. A deploy is `git pull`, `pnpm install`, `agentx server restart`. |
+| `agentx server start` | Also after a change: builds the web app beside the running one, then starts both again, the agents once their running work is done. A deploy is `git pull`, `pnpm install`, `agentx server start`. |
 | `agentx server stop` | Stops both and keeps them stopped after a reboot. |
 | `agentx server status` | Whether each runs, with its latest log lines. |
 | `agentx server logs` | Follows both logs; `journalctl` options may follow, such as `--since today`. |
@@ -62,7 +62,7 @@ Set `AGENTX_API_TOKEN` in `agentx/.env`, the variable `apiToken` in `agentx/agen
 
 An agent whose process stops is started again after 1 s, then 2, 4, up to a minute. One that stops 5 times without running 10 minutes in between is `failed` until it is started again with `POST /agents/<agent>/start`, or `agentx serve` starts again. One that stops writing its heartbeat for a minute is killed and started again.
 
-`agentx serve` listens on `127.0.0.1:3100` (`--host`, `--port`), in plain HTTP. It needs no public address: keep it for the host and the web app, and put a reverse proxy such as Caddy or nginx in front of the app for TLS. When a service takes webhooks, forward only its webhook paths, `/services/<name>/...`, from the internet. `agentx server` does all this.
+`agentx serve` listens on `127.0.0.1:3100` (`--port`), in plain HTTP. It needs no public address: keep it for the host and the web app, and put a reverse proxy such as Caddy or nginx in front of the app for TLS. When a service takes webhooks, forward only its webhook paths, `/services/<name>/...`, from the internet. `agentx server` does all this.
 
 The host keeps both services running, with systemd's `Restart=` or Docker's restart policy.
 

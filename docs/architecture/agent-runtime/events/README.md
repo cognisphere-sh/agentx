@@ -26,7 +26,7 @@ A sender gives:
 |---|---|
 | `threadId` | Optional. A thread, the folder of its Pi sessions ([D21](../pi/README.md#d21)), `workflow.<name>`, or `pass`: letters, digits, `.`, `_`, `-`, starting and ending with a letter or digit, at most 200 characters. Without it, the router picks. |
 | `content` | Markdown for the agent. It may not contain `<agentX-metadata` ([D25](../pi/pi-package/event-queue/README.md#d25)). Large data goes in a file ([D49](#d49)). |
-| `metadata` | Optional facts for the model, one per line. A name may not start with `agentX-`, or hold `:` or a line break. `source` says where the event came from, such as `cli` or `workflow.<name>`. |
+| `metadata` | Optional facts for the model, one per line. A name may not start with `agentX-`, or hold `:` or a line break. `source` says where the event came from, such as `telegram` or `workflow.<name>`. |
 | `key` | Optional. An event whose key is there already is added once ([D50](#d50)). |
 | `doNotSteer` | Optional. Never joins a run in progress; waits for the next one. |
 | `isSilent` | Optional. Never starts a run; goes along with the next event that does. |
@@ -59,7 +59,7 @@ storage/workspace/inbox/.pending/<time>-<id>   empty: the event waits
 An agent sends with one call, and the host delivers with one function ([D48](#d48)):
 
 - **The relay's `send` route** takes what an agent sends ([D60](../../coordinator-runtime/services/relay/README.md#d60)). Only the agent sends: its workflows with `ctx.service("relay", "send", …)`, the workflow runner with its [failure reports](../workflows/README.md#failure-reports), and the model with the same call through its `service` tool ([services extension](../pi/pi-package/services/README.md)). The call names the thread it comes from ([calling services](../README.md#calling-the-coordinators-services)), which the receiver answers: the session's thread for the model, the babysitter thread for a workflow.
-- **`deliverEvent`**, in the coordinator runtime, writes an inbox; nothing outside the coordinator runtime does. Only the host calls it: the coordinator, and a person's `agentx event deliver` ([Coordinator](../../coordinator-runtime/README.md#delivering)).
+- **`deliverEvent`**, in the coordinator runtime, writes an inbox; nothing outside the coordinator runtime does. Only the coordinator calls it ([Coordinator](../../coordinator-runtime/README.md#delivering)).
 
 Each is a [`callService`](../README.md#calling-the-coordinators-services) of the route, with the event, the agent it is for and its files as paths. It resolves to the event's id once the event is in the receiver's inbox.
 
@@ -144,11 +144,10 @@ export default route;
 - No delay between Pi attempts, so a model outage fails events within seconds.
 - A thread held by a killed process stays blocked for up to 2 minutes, unless the Pi runner that started it frees it.
 - Nothing prunes settled events, mailbox folders or logs.
-- Nothing carries an answer back to a person who delivered an event. It is in the thread's session.
 - The queue file must be on a local disk; SQLite locking is not reliable on network file systems.
 - SQLite before 3.51.3 has a rare bug that can corrupt a WAL file ([sqlite.org](https://sqlite.org/wal.html)). `node -p process.versions.sqlite` shows Node's version.
 - No event reaches the queue while the agent's process is not running. Events are routed one at a time, so a burst, and an event that names its thread, waits behind a slow router.
-- Until sandboxes, an agent can write any agent's inbox or queue, and a process of the agent can drop `AGENTX_AGENT` and run `agentx event deliver` past its `canSendTo`.
+- Until sandboxes, an agent can write any agent's inbox or queue,.
 
 ## Decisions
 
@@ -173,10 +172,10 @@ export default route;
 - **Why.** One table and one set of states for every input, and each row shows where its event went. An event that names a thread reaches it even when the agent's router is broken.
 
 <a id="d48"></a>
-### D48. Only the agent sends, with a call to the relay; only the host delivers, with `deliverEvent`
+### D48. Only the agent sends, with a call to the relay; only the coordinator delivers, with `deliverEvent`
 
-- **Decision.** The agent sends with a call to the coordinator's relay: its workflows with `ctx.service("relay", "send", …)`, the workflow runner's failure reports with the same call, the model with its `service` tool. Every event it sends, also to itself, is that call ([D60](../../coordinator-runtime/services/relay/README.md#d60)). `deliverEvent`, in the coordinator runtime, writes every inbox: for the coordinator, and for a person's `agentx event deliver`.
-- **Why.** Every event an agent sends takes one path, and every event goes into an inbox through one function with one set of checks. An agent never writes an inbox, its own included, as a sandbox will require. The sender is the agent whose token made the call, so no agent can pose as another. A person is not an agent: a delivery from a terminal is held to no `canSendTo`, and needs no `agentx serve`.
+- **Decision.** The agent sends with a call to the coordinator's relay: its workflows with `ctx.service("relay", "send", …)`, the workflow runner's failure reports with the same call, the model with its `service` tool. Every event it sends, also to itself, is that call ([D60](../../coordinator-runtime/services/relay/README.md#d60)). `deliverEvent`, in the coordinator runtime, writes every inbox.
+- **Why.** Every event an agent sends takes one path, and every event goes into an inbox through one function with one set of checks. An agent never writes an inbox, its own included, as a sandbox will require. The sender is the agent whose token made the call, so no agent can pose as another.
 - **Consequence.** An agent's events to itself, failure reports included, are sent only under `agentx serve`; without it, the send fails.
 
 <a id="d49"></a>

@@ -7,10 +7,12 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { callCoordinator, callService, connectionFile } from "../dist/agent-runtime/coordinator-call.js";
 import { markerId, pending, read } from "../dist/agent-runtime/events/mailbox.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
+import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
 import { ComposioService } from "../dist/coordinator-runtime/services/composio/composio.js";
 import { RelayService } from "../dist/coordinator-runtime/services/relay/relay.js";
 
@@ -128,20 +130,20 @@ export async function serviceList(project) {
 	return { stdout: routes.map(({ service, route, summary }) => `${service} ${route}\n  ${summary}`).join("\n") };
 }
 
-/**
- * Runs a person's command for the project's agent, `agentx event deliver <args>` or `agentx remove-thread <args>`, in the project's agentx/, with
- * `--agent <its name>` before the other arguments, so a later `--agent` names another.
- */
+/** Runs a person's command about the project's agent, such as `agentx remove-thread <args>`, in the project's agentx/, with `--agent <its name>`. */
 export function person(project, [command, ...args]) {
-	const first = command === "event" ? [command, args.shift()] : [command];
-	return agentx({ ...project, agent: join(project.agent, "..", "..") }, [...first, "--agent", basename(project.agent), ...args]);
+	return agentx({ ...project, agent: join(project.agent, "..", "..") }, [command, "--agent", basename(project.agent), ...args]);
 }
 
-/** Gives the agent an event as a person does, with `agentx event deliver`, and returns the event's id. */
+/**
+ * Delivers an event to the project's agent, as the coordinator does, and returns its id. `args` are options, then the content: `--agent` (another
+ * agent of the project), `--thread-id`, `--key` and `--meta <name>=<value>`.
+ */
 export async function send(project, ...args) {
-	const delivered = await person(project, ["event", "deliver", ...args]);
-	assert.equal(delivered.status, 0, delivered.stderr);
-	return /^Delivered event ([\w-]{12})/.exec(delivered.stdout)[1];
+	const options = { agent: { type: "string", default: basename(project.agent) }, "thread-id": { type: "string" }, key: { type: "string" }, meta: { type: "string", multiple: true, default: [] } };
+	const { values, positionals } = parseArgs({ args, allowPositionals: true, options });
+	const metadata = Object.fromEntries(values.meta.map((entry) => entry.split(/=(.*)/s).slice(0, 2)));
+	return deliverTo(join(project.agent, "..", ".."), values.agent, { threadId: values["thread-id"], key: values.key, content: positionals.join(" "), metadata });
 }
 
 /**
@@ -173,7 +175,7 @@ export async function servicesFor(t, roots, composio) {
 	// The coordinator's own list of the routes an agent may call.
 	const listed = served.filter((route) => route.access === "agent").map(({ service, path, summary }) => ({ service, route: path.slice(`services/${service}/`.length), summary }));
 	const routes = [...served, { method: "GET", path: "agent/routes", access: "agent", summary: "The routes an agent may call.", handle: () => ({ status: 200, body: { routes: listed } }) }];
-	const url = await api.listen("127.0.0.1", 0, routes, undefined, tokens);
+	const url = await api.listen(0, routes, undefined, tokens);
 	for (const { agent, token } of tokens) {
 		mkdirSync(agent.storage, { recursive: true });
 		writeFileSync(connectionFile(agent.storage), JSON.stringify({ url, token }));

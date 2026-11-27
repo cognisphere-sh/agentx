@@ -151,7 +151,7 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	// Sent from inside main while agentx serve is down: it fails at once.
 	assert.match((await serviceCall(project, "relay", "send", '{"to": "b", "event": {"content": "early"}}')).stderr, /^agentx serve is not running for this project/);
 	const server = await serve(t, project);
-	assert.match(server.output(), /Serving agents b, main of project on http:\/\/127\.0\.0\.1:\d+ /);
+	assert.match(server.output(), /Agents b, main on http:\/\/127\.0\.0\.1:\d+ /);
 	assert.match(server.output(), /agents\/stray is not listed in \S+agentx\.json; it is not run\./);
 	// Without its key, the agents have no Composio tools, and Composio's webhook answers 404.
 	assert.match(server.output(), /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env\./);
@@ -422,7 +422,7 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	}
 	// The services agentx would have, here these two.
 	const coordinator = new Coordinator(agentX, { probe: Probe, broken: Broken });
-	const address = await coordinator.start("127.0.0.1", 0);
+	const address = await coordinator.start(0);
 	t.after(() => coordinator.stop(true));
 	assert.deepEqual(coordinator.servicesOn(), ["probe"]);
 	assert.deepEqual(log[0], ["start", { greeting: "hi", key: "from-file", env: "from-env" }, "https://agents.example.com", false]);
@@ -483,7 +483,7 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 	}
 	const coordinator = new Coordinator(join(projectRoot(project), "agentx"), { courier: Courier });
 	t.after(() => coordinator.stop(true));
-	await coordinator.start("127.0.0.1", 0);
+	await coordinator.start(0);
 	await coordinator.stop(true);
 	const [id, same, ...refused] = outcomes;
 	assert.deepEqual([same, refused], [true, ['This project has no agent "nobody".', 'A file of an event cannot be called "../escape".']]);
@@ -539,7 +539,7 @@ export default class Echo implements ServiceDefinition {
 
 	const coordinator = new Coordinator(agentX);
 	t.after(() => coordinator.stop(true));
-	const address = await coordinator.start("127.0.0.1", 0);
+	const address = await coordinator.start(0);
 	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "telegram", "api", "echo"]);
 	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key" }]);
 	const response = await request(address, "POST", "/services/echo/in", { body: "hello from a webhook" });
@@ -1011,7 +1011,7 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 		editConfig(project, (old) => ({ agents: old.agents, ...config, services: { telegram: { apiUrl: telegram.url, agents: bots } } }));
 		writeFileSync(join(agentX, ".env"), secrets);
 		const coordinator = new Coordinator(agentX);
-		await coordinator.start("127.0.0.1", 0);
+		await coordinator.start(0);
 		await coordinator.stop(true);
 		assert.ok(!coordinator.servicesOn().includes("telegram"));
 		assert.ok(errors.calls.some((call) => String(call.arguments[0]).startsWith(`Service "telegram" is off: ${why}`)), why);
@@ -1023,7 +1023,7 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 	editConfig(project, (old) => ({ ...old, publicUrl: "$AGENTX_PUBLIC_URL" }));
 	telegram.drops = 1;
 	const coordinator = new Coordinator(agentX);
-	await coordinator.start("127.0.0.1", 0);
+	await coordinator.start(0);
 	const on = coordinator.servicesOn();
 	await coordinator.stop(true);
 	assert.ok(on.includes("telegram"));

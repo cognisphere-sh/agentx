@@ -13,14 +13,7 @@ pnpm dev                                # agentx dev: the agents, and the app on
 
 `pnpm dev` runs `agentx dev`. It asks for the keys the project lacks, such as the project's Composio key (press Enter to skip one), and, when the agent's model provider has no login, logs you in to it: it starts nothing without one. With [ngrok](https://ngrok.com/download) installed and logged in, it opens a tunnel, so Telegram and webhooks reach the agents. Ctrl-C lets the agents finish their running work. On a server, see [run on a server](run_on_a_server.md).
 
-In a second terminal:
-
-```sh
-cd my-project
-agentx event deliver --agent main "Say hello in storage/workspace/hello.md"    # give the agent an event
-```
-
-Nobody watches an agent's session: it works on events, and answers on the channel an event came on, such as its [Telegram bot](run_on_a_server.md#telegram). See [send events](send_events.md).
+Nobody watches an agent's session, and no command gives it an event: it works on the events that reach it, and answers on the channel an event came on. To give it a first one, set up its [Telegram bot](run_on_a_server.md#telegram) and write to it, or give it a [schedule](customize_an_agent.md#schedules). See [events](send_events.md).
 
 The model login `agentx dev` asks for is saved in `agentx/.pi/auth.json` (gitignored), and all agents of the project share it. `agentx login <provider>`, in the project, logs in to another provider, or again. The first session also installs the agent's [Pi packages](customize_an_agent.md#packages) from npm, which takes up to half a minute.
 
@@ -36,4 +29,4 @@ What you get:
 
 `agentx` works in the project root, in `agentx/` and in `agentx/agents/`, and always runs the version the project pins. Before `pnpm install`, it stops and asks you to run it. Without a global `agentx`, create the project with `npx @cognisphere-sh/agentx init-project my-project`, then use `pnpm exec agentx <command>` in `agentx/`, `agentx/agents/` or an agent, and `pnpm agentx <command>` in the root. Never `npx agentx`: that is someone else's package.
 
-Next: [run an agent and send it events](send_events.md), [customize an agent](customize_an_agent.md).
+Next: [events](send_events.md), [customize an agent](customize_an_agent.md).

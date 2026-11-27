@@ -71,7 +71,7 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	assert.doesNotMatch(output, /has no \w+ login/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
 	assert.match(output, /TELEGRAM_BOT_TOKEN_B is not set in agentx\/\.env: The value of services\.telegram\.agents\.b\.botToken in agentx\.json\./);
-	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler, composio, telegram, webhooks, api\./);
+	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100 with services relay, scheduler, composio, telegram, webhooks, api\./);
 	assert.equal((await fetch("http://127.0.0.1:3100/health")).status, 200);
 
 	// As a terminal's Ctrl-C does: the whole group.

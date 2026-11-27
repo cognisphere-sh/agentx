@@ -102,7 +102,7 @@ Pi packages bundle extensions, skills, prompt templates and themes, from npm, gi
 "packages": ["npm:@example/pi-tools@1.0.0"]
 ```
 
-A new agent lists two: `pi-web-access`, which searches and reads the web, and `pi-doc-reader`, which lets `read` open PDF and office files ([what each gives](../architecture/agent-runtime/agent/README.md#pisettingsjson)). Change a version, or remove a line to leave a package out. [`agentx upgrade-agent`](upgrade_agentx.md) moves these two to the versions a new agentx pins, and adds neither back once removed. Keys for more search providers go in `agentx/.pi/web-search.json`.
+A new agent lists two: `pi-web-access`, which searches and reads the web, and `pi-doc-reader`, which lets `read` open PDF and office files ([what each gives](../architecture/agent-runtime/agent/README.md#pisettingsjson)). Change a version, or remove a line to leave a package out. [`agentx upgrade-project`](upgrade_agentx.md) moves these two to the versions a new agentx pins, and adds neither back once removed. Keys for more search providers go in `agentx/.pi/web-search.json`.
 
 Pi installs missing packages on the next start, into `.pi/npm/` and `.pi/git/` (gitignored).
 
@@ -154,7 +154,10 @@ A schedule can run a [workflow](send_events.md#workflows) instead of the model: 
 
 ## Removing an agent
 
-`agentx remove-agent <name>`, in the project root, `agentx/` or `agentx/agents/`, lists what it deletes: the agent's folder, with its knowledge, its state in `agentx/storage/<name>/` (its sessions and working files), and its entry in `agentx/agentx.json`. It deletes them when you answer `y`; anything else, or Ctrl-C, keeps them. `--yes` deletes without asking. The other agents' `canSendTo` lose its name. Stop `agentx serve` first: it refuses while the agent runs.
+No command removes an agent. Stop `agentx serve`, then:
+
+1. Delete its folder, `agentx/agents/<name>/`, with its knowledge, and its state, `agentx/storage/<name>/` (its sessions and working files).
+2. In `agentx/agentx.json`, take out its entry under `agents`, its entries under each service's `agents`, such as `services.composio.agents` and `services.telegram.agents`, and its name in the other agents' `canSendTo`. A service whose config names an agent the project does not run stays off.
 
 ## Removing a thread
 

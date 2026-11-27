@@ -65,19 +65,19 @@ export class ApiServer {
 	private agents: { agent: ServiceAgent; token: string }[] = [];
 
 	/**
-	 * Serves `routes` on `host`:`port`, with `token` as the API token and `agents` with each agent's own; resolves to the address. Without a token,
+	 * Serves `routes` on 127.0.0.1 at `port`, with `token` as the API token and `agents` with each agent's own; resolves to the address. Without a token,
 	 * private routes answer 503.
 	 */
-	async listen(host: string, port: number, routes: Route[], token: string | undefined, agents: { agent: ServiceAgent; token: string }[]): Promise<string> {
+	async listen(port: number, routes: Route[], token: string | undefined, agents: { agent: ServiceAgent; token: string }[]): Promise<string> {
 		this.routes = routes;
 		this.token = token;
 		this.agents = agents;
 		await new Promise<void>((resolve, reject) => {
 			this.server.once("error", reject);
-			this.server.listen(port, host, resolve);
+			this.server.listen(port, "127.0.0.1", resolve);
 		});
 		const address = this.server.address();
-		return typeof address === "object" && address !== null ? `http://${host}:${address.port}` : String(address);
+		return typeof address === "object" && address !== null ? `http://127.0.0.1:${address.port}` : String(address);
 	}
 
 	/** Serves `routes` from now on, in place of those it had. */

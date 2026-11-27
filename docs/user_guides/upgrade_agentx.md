@@ -14,10 +14,10 @@ It moves `@cognisphere-sh/agentx` to the latest version and installs it, with pn
 
 | File | What it adds |
 |---|---|
-| `agentx/agentx.json` | New keys; and a secret given by its variable's name alone, an agent's Telegram bot token or an API's `auth.secret`, named as `"$NAME"` |
+| `agentx/agentx.json` | New keys |
 | `agentx/.env` | A commented-out line for each new variable of the template, and for each other variable `agentx.json` names |
 | `.gitignore` | New lines |
-| Each agent's files | What `agentx upgrade-agent` adds, below |
+| Each agent's files | See [below](#each-agent) |
 
 Check the changes with `git diff` and commit them. A second run changes nothing.
 
@@ -25,13 +25,7 @@ With agentx linked from a checkout, nothing is installed: the files are brought 
 
 A project that pins a version without `upgrade-project` upgrades once by hand, in `agentx/`: `pnpm add --save-exact @cognisphere-sh/agentx@latest`, then `agentx upgrade-project`.
 
-## One agent
-
-In the project's root, `agentx/` or `agentx/agents/`:
-
-```sh
-agentx upgrade-agent main
-```
+## Each agent
 
 | File | What it adds or changes |
 |---|---|

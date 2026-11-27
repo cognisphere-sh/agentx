@@ -1,6 +1,5 @@
 // Delivers an event: puts it into an agent's inbox, where its router takes it into the queue. The only code that writes an inbox, and the coordinator runtime's:
-// the coordinator delivers what agents send through the relay, and the events of schedules and webhooks; a person delivers
-// with `agentx event deliver`, which calls it. It reaches the agent's state in the project's central storage, as a sandbox's host does.
+// the coordinator delivers what agents send through the relay, and the events of schedules and webhooks. It reaches the agent's state in the project's central storage, as a sandbox's host does.
 
 import { basename } from "node:path";
 import { type EventFile, hostInbox, newMail, put, withFilesLine } from "../agent-runtime/events/mailbox.js";

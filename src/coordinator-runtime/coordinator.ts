@@ -1,8 +1,8 @@
 // Coordinator: the one always-running process of a project, which `agentx serve` starts. It runs every agent with an AgentManager, and the services:
 // agentx's, such as the relay that delivers between agents and the scheduler, always on (services/), and the project's own in agentx/services/,
 // which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with its "$NAME" values (config-values.ts). It
-// owns the API server: its own routes, which control the agents, and each service's routes under /services/<name>/. With a person's `agentx event
-// deliver`, it is the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every
+// owns the API server: its own routes, which control the agents, and each service's routes under /services/<name>/. It is
+// the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every
 // agent a token of its own.
 
 import { randomBytes } from "node:crypto";
@@ -21,7 +21,7 @@ import type { ServiceAgent, ServiceContext } from "./service.js";
 import { ServiceRunner } from "./service-runner.js";
 import { builtInServices, type ServiceClass } from "./services/services.js";
 
-/** Runs the agents and the services of the project's `agentx/` directory, and serves on `host`:`port`. */
+/** Runs the agents and the services of the project's `agentx/` directory, and serves on 127.0.0.1. */
 export class Coordinator {
 	readonly agents: AgentManager[];
 	private services: ServiceRunner[] = [];
@@ -54,8 +54,8 @@ export class Coordinator {
 		if (config.publicUrl !== undefined && typeof config.publicUrl !== "string") console.error(`${configFile(agentX)}: "publicUrl" must be a URL, as text; it is left out.`);
 	}
 
-	/** Starts the services, then the API server and the agents; resolves to the address it listens on. */
-	async start(host: string, port: number): Promise<string> {
+	/** Starts the services, then the API server, on 127.0.0.1 at `port`, and the agents; resolves to the address it listens on. */
+	async start(port: number): Promise<string> {
 		this.services = await this.chooseServices();
 		const agents = this.serviceAgents();
 		// Read at start, as agentx dev writes agentx/.env after it makes the coordinator.
@@ -68,9 +68,7 @@ export class Coordinator {
 		const token = resolved(this.config.apiToken, values);
 		// A token per agent, new at each start, so an agent's route knows its caller and one agent cannot call as another.
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
-		const address = await this.api.listen(host, port, this.routes, typeof token === "string" ? token : undefined, tokens);
-		// The agents are on this host, whichever address the server listens on for others.
-		const url = `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${new URL(address).port}`;
+		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) writeFileSync(connectionFile(agent.storage), JSON.stringify({ url, token } satisfies Connection), { mode: 0o600 });
 		// What a deployment sets in the coordinator's environment for agentx.json stays the coordinator's.
@@ -79,7 +77,7 @@ export class Coordinator {
 			agent.hidden = (name) => hidden.has(name);
 			agent.start();
 		}
-		return address;
+		return url;
 	}
 
 	// The agents as a service knows them.

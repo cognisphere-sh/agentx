@@ -10,6 +10,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
+import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-launch.js";
 import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, editSettings, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
@@ -341,48 +342,35 @@ test("a session that loses its thread to another process lets go of it, and the 
 	assert.deepEqual(sessions(project).map((session) => session.thread), ["main"]);
 });
 
-test("agentx event deliver takes the thread, its flags, a key, metadata as --meta name=value, and files, into the agent's inbox; the agent sends through the relay, which needs agentx serve, from the thread that calls", async (t) => {
+test("a delivery takes the thread, its flags, a key, metadata and files into the agent's inbox; the agent sends through the relay, which needs agentx serve, from the thread that calls", async (t) => {
 	const { project } = setup(t);
-	writeFileSync(join(project.agent, "storage", "workspace", "report.txt"), "the report");
-	const sent = await person(project, ["event", "deliver", "--thread-id", "support", "--meta", "from=ops", "--meta=ticket=42", "--do-not-steer", "--silent", "--file", join(project.agent, "storage", "workspace", "report.txt"), "two", "words"]);
-	assert.equal(sent.status, 0, sent.stderr);
-	const [, id] = /^Delivered event ([\w-]{12}) on thread "support" of agent "main" with source=cli, from=ops, ticket=42\.$/.exec(sent.stdout.trim()) ?? [];
+	const agentX = join(project.agent, "..", "..");
+	const report = join(project.agent, "storage", "workspace", "report.txt");
+	writeFileSync(report, "the report");
+	const id = deliverTo(agentX, "main", { threadId: "support", content: "two words", metadata: { from: "ops", ticket: "42" }, doNotSteer: true, isSilent: true }, { files: [report] });
 	const [mail] = inboxEvents(project.agent);
 	assert.equal(mail.id, id);
 	const { threadId, content, metadata, doNotSteer, isSilent } = mail.event;
-	assert.deepEqual({ threadId, content, metadata, doNotSteer, isSilent }, { threadId: "support", content: "two words\n\nFiles: `report.txt`", metadata: { source: "cli", from: "ops", ticket: "42" }, doNotSteer: true, isSilent: true });
+	assert.deepEqual({ threadId, content, metadata, doNotSteer, isSilent }, { threadId: "support", content: "two words\n\nFiles: `report.txt`", metadata: { from: "ops", ticket: "42" }, doNotSteer: true, isSilent: true });
 	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "inbox", id, "report.txt"), "utf8"), "the report");
 
 	// A file that is missing, or a folder, is refused.
-	for (const file of [join(project.agent, "storage", "workspace", "none.txt"), join(project.agent, "storage", "workspace")]) assert.match((await person(project, ["event", "deliver", "--file", file, "x"])).stderr, new RegExp(`^${file.replaceAll(".", "\\.")} is not a file\\.`));
+	for (const file of [join(project.agent, "storage", "workspace", "none.txt"), join(project.agent, "storage", "workspace")]) assert.throws(() => deliverTo(agentX, "main", { content: "x" }, { files: [file] }), { message: `${file} is not a file.` });
 	assert.equal(inboxEvents(project.agent).length, 1);
 
-	// After `--`, everything is content, however many words and whatever they look like. Without --thread-id the event waits for the router.
-	const routed = await person(project, ["event", "deliver", "--meta", "source=ops-script", "--", "--not-an-option", "and", "--more", "words"]);
-	assert.match(routed.stdout, /^Delivered event [\w-]{12} for the router of agent "main" with source=ops-script\.$/m);
-	const second = inboxEvents(project.agent)[1].event;
-	assert.deepEqual([second.threadId, second.content, second.metadata], [undefined, "--not-an-option and --more words", { source: "ops-script" }]);
+	// Without a thread the event waits for the router.
+	deliverTo(agentX, "main", { content: "for the router" });
+	assert.equal(inboxEvents(project.agent)[1].event.threadId, undefined);
 
 	// The same key twice is one event, with one id.
-	const keyed = [await person(project, ["event", "deliver", "--key", "k1", "once"]), await person(project, ["event", "deliver", "--key", "k1", "once again"])];
-	assert.equal(new Set(keyed.map((result) => /Delivered event ([\w-]{12})/.exec(result.stdout)[1])).size, 1);
+	assert.equal(deliverTo(agentX, "main", { key: "k1", content: "once" }), deliverTo(agentX, "main", { key: "k1", content: "once again" }));
 
-	// A misspelt flag is an error, and so is metadata without a name, without a value, or with a name the harness keeps for itself,
-	// and a workflow the agent does not have.
-	const typo = await person(project, ["event", "deliver", "--do-not-ster", "hello"]);
-	assert.equal(typo.status, 1);
-	assert.match(typo.stderr, /Unknown option '--do-not-ster'/);
-	assert.match((await person(project, ["event", "deliver", "--meta", "from", "hello"])).stderr, /needs a name and a value/);
-	assert.equal((await person(project, ["event", "deliver", "--meta", "=ops", "hello"])).status, 1);
-	assert.equal((await person(project, ["event", "deliver", "--meta", "agentX-MessageId=9", "hello"])).status, 1);
-	assert.match((await person(project, ["event", "deliver", "--silent"])).stderr, /Nothing to send/);
-	assert.match((await person(project, ["event", "deliver", "--thread-id", "workflow.missing", "hello"])).stderr, /has no workflow "missing"/);
+	// Metadata with a name the harness keeps for itself is refused, and so are a workflow and an agent the project does not have.
+	assert.throws(() => deliverTo(agentX, "main", { content: "hello", metadata: { "agentX-MessageId": "9" } }), { message: /Invalid metadata name/ });
+	assert.throws(() => deliverTo(agentX, "main", { threadId: "workflow.missing", content: "hello" }), { message: /has no workflow "missing"/ });
+	assert.throws(() => deliverTo(agentX, "nobody", { content: "hello" }), { message: /This project has no agent "nobody"/ });
 	assert.equal(inboxEvents(project.agent).length, 3);
 
-	// A person delivers straight into the receiving agent's inbox, so one for an agent the project does not have is refused at once. A person does not send.
-	assert.match((await person(project, ["event", "deliver", "--agent", "nobody", "hello"])).stderr, /This project has no agent "nobody"/);
-	// Nor does the agent deliver, which would pass its canSendTo.
-	assert.match((await person(asAgent(project), ["event", "deliver", "hello"])).stderr, /^agentx is for people/);
 	// The agent sends through agentx serve's relay: without it, the send fails at once.
 	const sending = { event: { threadId: "main", content: "to myself" } };
 	assert.match((await serviceCall(project, "relay", "send", sending)).stderr, /^agentx serve is not running for this project/);
@@ -445,18 +433,14 @@ test("the npm package ships every file that the Pi package loads as source, and 
 	}
 });
 
-test("event deliver and remove-thread refuse a directory that is not a project's, and need the agent's name", async (t) => {
+test("remove-thread refuses a directory that is not a project's, and needs the agent's name", async (t) => {
 	const { project } = setup(t);
-	for (const command of [["event", "deliver", "--agent", "main", "hello"], ["remove-thread", "main", "--agent", "main"]]) {
-		for (const elsewhere of [project.agent, join(project.agent, "storage"), join(project.agent, "..", "..", "..", "..")]) {
-			const result = await agentx({ agent: elsewhere, env: project.env }, command);
-			assert.equal(result.status, 1, `${command[0]} in ${elsewhere}`);
-			assert.match(result.stderr, /is not a project's root, its agentx\/ or its agentx\/agents\/ directory/);
-		}
+	for (const elsewhere of [project.agent, join(project.agent, "storage"), join(project.agent, "..", "..", "..", "..")]) {
+		const result = await agentx({ agent: elsewhere, env: project.env }, ["remove-thread", "main", "--agent", "main"]);
+		assert.equal(result.status, 1, elsewhere);
+		assert.match(result.stderr, /is not a project's root, its agentx\/ or its agentx\/agents\/ directory/);
 	}
-	const agentX = { agent: join(project.agent, "..", ".."), env: project.env };
-	assert.match((await agentx(agentX, ["event", "deliver", "hello"])).stderr, /^Name the agent with --agent <name>\./);
-	assert.match((await agentx(agentX, ["remove-thread", "main"])).stderr, /^usage: agentx remove-thread <thread-id> --agent <name>/);
+	assert.match((await agentx({ agent: join(project.agent, "..", ".."), env: project.env }, ["remove-thread", "main"])).stderr, /^usage: agentx remove-thread <thread-id> --agent <name>/);
 });
 
 test("every command but init-project runs the agentx the project installed, and stops when it has none", async () => {
@@ -465,7 +449,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	const installed = join(agentX, "node_modules", "@cognisphere-sh", "agentx");
 	// Unlinked first: writing through the link would change this checkout.
 	unlinkSync(installed);
-	for (const [dir, command] of [[join(agentX, "agents"), ["event", "deliver", "hello"]], [dirname(agentX), ["init-agent", "other"]]]) {
+	for (const [dir, command] of [[join(agentX, "agents"), ["remove-thread", "t", "--agent", "main"]], [dirname(agentX), ["init-agent", "other"]]]) {
 		const result = await agentx({ agent: dir, env: project.env }, command);
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /not installed.*pnpm install/);
@@ -475,10 +459,10 @@ test("every command but init-project runs the agentx the project installed, and 
 	mkdirSync(join(installed, "dist", "cli"), { recursive: true });
 	writeFileSync(join(installed, "dist", "cli", "agentx.js"), "console.log(JSON.stringify([process.cwd(), ...process.argv.slice(2)])); process.exitCode = 3;");
 	for (const dir of [dirname(agentX), agentX, join(agentX, "agents")]) {
-		const result = await agentx({ agent: dir, env: project.env }, ["event", "deliver", "--thread-id", "t", "hello"]);
+		const result = await agentx({ agent: dir, env: project.env }, ["remove-thread", "t", "--agent", "main"]);
 		assert.equal(result.status, 3);
 		// A process sees its working directory resolved, and on macOS the temp directory is a symlink.
-		assert.deepEqual(JSON.parse(result.stdout), [realpathSync(dir), "event", "deliver", "--thread-id", "t", "hello"]);
+		assert.deepEqual(JSON.parse(result.stdout), [realpathSync(dir), "remove-thread", "t", "--agent", "main"]);
 	}
 	// A SIGTERM sent to the started agentx alone, as by a process manager, reaches the installed copy, and agentx ends with it.
 	writeFileSync(join(installed, "dist", "cli", "agentx.js"), 'process.on("SIGTERM", () => { console.log("stopped"); process.exit(4); }); console.log("ready"); setInterval(() => {}, 1000);');
@@ -515,42 +499,6 @@ test("init-agent takes only names of letters, digits and dashes, lists the agent
 	assert.match(noGit.stderr, /git init failed/);
 });
 
-test("remove-agent deletes an agent's folder, its state, its entry and its entries in the services' config, and takes it off canSendTo; after a yes or with --yes, and not while it runs", async () => {
-	const project = createAgent(model.port);
-	const root = projectRoot(project);
-	const b = addAgent(project, "b");
-	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, main: { description: "", canSendTo: ["b"] } } }));
-	const remove = (...args) => agentx({ agent: root, env: project.env }, ["remove-agent", "b", ...args]);
-	const config = () => JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));
-
-	// Input that ends unanswered is a no.
-	const asked = await remove();
-	assert.equal(asked.status, 0);
-	assert.match(asked.stdout, /Removing agent "b" deletes, with its sessions and what it learned:\n.*agents\/b\n.*storage\/b\n  its entry in .*\nDelete them\? \[y\/N\] Nothing deleted\./);
-	assert.ok(existsSync(b));
-
-	// A heartbeat from the last seconds: it runs.
-	writeFileSync(join(root, "agentx", "storage", "b", "heartbeat"), String(Date.now()));
-	assert.match((await remove("--yes")).stderr, /Agent "b" is running/);
-	writeFileSync(join(root, "agentx", "storage", "b", "heartbeat"), String(Date.now() - 60_000));
-
-	// Answered yes, in agentx/agents/.
-	const answered = spawnSync(process.execPath, [cli, "remove-agent", "b"], { cwd: join(root, "agentx", "agents"), env: project.env, input: "y\n", encoding: "utf8" });
-	assert.equal(answered.status, 0, answered.stderr);
-	assert.deepEqual([existsSync(b), existsSync(join(root, "agentx", "storage", "b"))], [false, false]);
-	assert.deepEqual(config().agents, { main: { description: "", canSendTo: [] } });
-	// Its Composio entry and Telegram bot go with it: an entry of an agent agentx serve does not run would keep the service off for every agent.
-	assert.deepEqual(["composio", "telegram"].map((service) => Object.keys(config().services[service].agents)), [["main"], ["main"]]);
-	assert.match((await remove("--yes")).stderr, /This project has no agent "b"/);
-
-	// --yes asks nothing; in agentx/.
-	addAgent(project, "b");
-	assert.match((await agentx({ agent: join(root, "agentx"), env: project.env }, ["remove-agent", "b", "--yes"])).stdout, /^Removed agent "b"/);
-	assert.equal(existsSync(b), false);
-	// The other agent and its state are untouched.
-	assert.ok(existsSync(join(project.agent, "storage", "workspace")));
-});
-
 test("an agent's state is in agentx/storage/<agent>, which its storage/ links to; a missing link is made again, and a storage folder of its own is used as it is", async () => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
@@ -563,17 +511,17 @@ test("an agent's state is in agentx/storage/<agent>, which its storage/ links to
 	const ignored = spawnSync("git", ["check-ignore", "agentx/storage/main/heartbeat", "agentx/agents/main/storage"], { cwd: root, encoding: "utf8" });
 	assert.deepEqual(ignored.stdout.trim().split("\n"), ["agentx/storage/main/heartbeat", "agentx/agents/main/storage"]);
 
-	// Only the link gone: it is made again, and the folder's files stay.
+	// Only the link gone: the coordinator makes it again, and the folder's files stay.
 	writeFileSync(join(central, "workspace", "kept"), "kept");
 	unlinkSync(link);
-	assert.equal((await person(project, ["event", "deliver", "--silent", "hello"])).status, 0);
+	new Coordinator(join(root, "agentx"));
 	assert.ok(lstatSync(link).isSymbolicLink());
 	assert.equal(readFileSync(join(link, "workspace", "kept"), "utf8"), "kept");
 
-	// Neither is checked in, so a fresh clone has neither: a delivery makes both, and the session lands in the central folder.
+	// Neither is checked in, so a fresh clone has neither: the coordinator makes both, and the session lands in the central folder.
 	unlinkSync(link);
 	rmSync(central, { recursive: true });
-	assert.equal((await person(project, ["event", "deliver", "--silent", "hello"])).status, 0);
+	new Coordinator(join(root, "agentx"));
 	assert.equal((await work(project, "hi")).status, "done");
 	assert.ok(lstatSync(link).isSymbolicLink());
 	assert.equal(readdirSync(join(central, "sessions", "main")).length, 1);
@@ -584,8 +532,8 @@ test("an agent's state is in agentx/storage/<agent>, which its storage/ links to
 	assert.equal((await work(project, "hi")).status, "done");
 	assert.equal(readdirSync(join(link, "sessions", "main")).length, 1);
 	assert.equal(new Coordinator(join(root, "agentx")).agents.length, 0);
-	// Nor does a person's delivery reach it: it fails at once.
-	assert.match((await person(project, ["event", "deliver", "hello"])).stderr, /storage is not a link to \S+agentx\/storage\/main, so the host cannot reach the agent's state/);
+	// Nor does a delivery reach it: it fails at once.
+	assert.throws(() => deliverTo(join(root, "agentx"), "main", { content: "hello" }), { message: /storage is not a link to \S+agentx\/storage\/main, so the host cannot reach the agent's state/ });
 });
 
 test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for each kind, and Pi loads the prompt text, skills and extensions there", async (t) => {

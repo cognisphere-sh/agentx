@@ -12,8 +12,8 @@ import { addConfigVariables, copyTemplate } from "../templates.js";
 // The toolkits a new agent may use in Composio, which its developer edits in its entry; "*" enables every toolkit.
 const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"];
 
-/** The value of the agent `agent`'s bot token in agentx.json: TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent, as "$NAME". */
-export const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCase().replaceAll("-", "_")}`;
+// The value of the agent `agent`'s bot token in agentx.json: TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent, as "$NAME".
+const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCase().replaceAll("-", "_")}`;
 
 /** Runs `agentx init-agent <name>`: creates `agentx/agents/<name>` from templates/agent and lists it in agentx.json. `cwd` is the project root, its agentx/ or agentx/agents/. */
 export function initAgent(cwd: string, [name = ""]: string[]): void {
@@ -42,6 +42,5 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 Next:
   describe it in ${configFile(agentX)}, for the other agents
   set its values in ${join(agentX, ".env")}, such as its Telegram bot's token, or give them when agentx dev asks
-  agentx dev    # runs it with the project's other agents and the web app
-  agentx event deliver --agent ${name} "<text>"    # gives it an event`);
+  agentx dev    # runs it with the project's other agents and the web app`);
 }

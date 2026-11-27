@@ -35,9 +35,8 @@ agentx/agents/<name>/
 
 An agent's runtime state is in `agentx/storage/<name>/`, and the agent reaches it as `storage/`: a link now, a mount in a sandbox later ([D65](#d65)). Everything inside the agent says `storage/`: the harness prompt, the paths in events, the routers and workflows.
 
-- `init-agent` makes the folder and the link (`ensureStorage` in `src/agent-runtime/storage.ts`). `agentx serve` and `agentx event deliver` make them again when missing, as after a fresh clone.
-- A `storage` that is already there, a link or a folder of its own, is used as it is; agentx never moves or deletes one. But `agentx serve` does not run an agent whose `storage` is not its central folder, and `agentx event deliver` refuses one, since both reach the agent through the central folder.
-- `agentx remove-agent <name>` deletes an agent with its state, after asking ([CLI](../../cli/README.md#commands)).
+- `init-agent` makes the folder and the link (`ensureStorage` in `src/agent-runtime/storage.ts`). `agentx serve` makes them again when missing, as after a fresh clone.
+- A `storage` that is already there, a link or a folder of its own, is used as it is; agentx never moves or deletes one. But `agentx serve` does not run an agent whose `storage` is not its central folder, since the coordinator reaches the agent through the central folder.
 - `agentx remove-thread <thread-id> --agent <name>` deletes a thread's sessions and its episodes in the memory index, after asking ([CLI](../../cli/README.md#commands)).
 
 ## .pi/settings.json
@@ -78,7 +77,7 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 | `timezone` | The agent's time zone: its processes run in it, every time the harness shows the agent is in it, and so are its schedules ([D98](#d98)). `null` means the machine's; an IANA name such as `Asia/Kolkata` fixes it. |
 | `memory` | `compaction`: folds, fold nudges and summaries ([context](../pi/pi-package/context/README.md#settings)). |
 
-- A later agentx may add settings. `agentx upgrade-agent` adds each `agentx` setting the agent lacks, with the template's value, and moves the packages the template pins to their new versions ([D100](../../cli/README.md#d100)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
+- A later agentx may add settings. `agentx upgrade-project` adds each `agentx` setting the agent lacks, with the template's value, and moves the packages the template pins to their new versions ([D100](../../cli/README.md#d100)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
 
 ## System prompt
 
@@ -105,7 +104,7 @@ Nothing else goes in it. The harness prompt tells the agent to keep what holds i
 A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread>/`, whose latest session goes on ([D21](../pi/README.md#d21)). A workflow's thread, `workflow.<name>`, has no Pi session.
 
 - Only the [Pi runner](../pi/README.md#the-pi-runner) of the agent's process opens a thread's session, when the thread has events, and the session ends when it has none. No command opens one for a person ([D124](#d124)).
-- A person reaches a thread with an event: `agentx event deliver --agent <name> --thread-id <thread>`, a message to the agent's Telegram bot, the web app, a webhook.
+- A person reaches a thread with an event: a message to the agent's Telegram bot, the web app, a webhook.
 - One process at a time holds a thread ([D22](../events/README.md#d22)).
 
 ## Pi's agent directory
@@ -219,6 +218,6 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 ### D124. A person reaches an agent only through events; no command opens a Pi session for a person
 
 - **Problem.** An agent's processes are meant for a sandbox, with no secret in them, and everything that goes in or out passes the coordinator. A Pi session a person starts in a terminal is a second way in: it runs outside `agentx serve`, so it lacks what the coordinator gives a session, and what works there says little about the agent on a server.
-- **Decision.** Only the Pi runner of the agent's process starts a Pi session, for a thread with events. A person gives an agent an event: `agentx event deliver`, the agent's Telegram bot, the web app, a webhook. A developer tries a project with `agentx dev`, which runs it as a server does. `agentx login` is the one command that starts Pi for a person, and it opens no session.
+- **Decision.** Only the Pi runner of the agent's process starts a Pi session, for a thread with events. A person gives an agent an event: the agent's Telegram bot, the web app, a webhook. A developer tries a project with `agentx dev`, which runs it as a server does. `agentx login` is the one command that starts Pi for a person, and it opens no session.
 - **Why.** One way into an agent, the same on a laptop and on a server, so what is tried is what runs. Every session has the coordinator's services, and the event queue extension has one kind of session to serve: one nobody watches.
 - **Consequence.** The agent's plain text reaches nobody: it answers on the event's channel. Pi's own commands that need a session or a terminal, such as `/new`, `/resume`, `/login` and `/trust`, and its subcommands `install`, `mcp` and `config`, are not used: a developer edits `.pi/settings.json` and `.pi/mcp.json`.

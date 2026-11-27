@@ -1,6 +1,6 @@
 # Coordinator runtime
 
-The coordinator is the one always-running process of a project. `agentx serve`, in the project root, `agentx/` or `agentx/agents/`, starts it. It runs every agent as a process of its own, and its services, each with its config from `agentx.json`: agentx's, always on, the [relay](services/relay/README.md), which delivers the events agents send, the [scheduler](services/scheduler/README.md), which fires their schedules, [Composio](services/composio/README.md), which is their way to Composio's tools and brings them their triggers' events, [Telegram](services/telegram/README.md), [webhooks](services/webhooks/README.md) and [api](services/api/README.md), and the project's own services, which its developer writes in `agentx/services/` and `agentx.json` turns on. It owns the API server: its own routes report and control the agents, and each service's routes are served under `/services/<name>/`. With a person's `agentx event deliver`, it is the only way into an agent from outside, and its agent routes are an agent's way to the services ([D114](#d114)).
+The coordinator is the one always-running process of a project. `agentx serve`, in the project root, `agentx/` or `agentx/agents/`, starts it. It runs every agent as a process of its own, and its services, each with its config from `agentx.json`: agentx's, always on, the [relay](services/relay/README.md), which delivers the events agents send, the [scheduler](services/scheduler/README.md), which fires their schedules, [Composio](services/composio/README.md), which is their way to Composio's tools and brings them their triggers' events, [Telegram](services/telegram/README.md), [webhooks](services/webhooks/README.md) and [api](services/api/README.md), and the project's own services, which its developer writes in `agentx/services/` and `agentx.json` turns on. It owns the API server: its own routes report and control the agents, and each service's routes are served under `/services/<name>/`. It is the only way into an agent from outside, and its agent routes are an agent's way to the services ([D114](#d114)).
 
 It reaches an agent only by starting and stopping its process, by reading `agentx.json` and the agent's checked-in files, and through plain files: its inbox, heartbeat, schedule state and its connection to the coordinator, in the agent's central folder, `agentx/storage/<agent>/`, not through its `storage` link, which a sandbox's host will not have ([D65](../agent-runtime/agent/README.md#d65)).
 
@@ -64,7 +64,7 @@ An agent's state is `starting`, `running`, `restarting`, `failed`, `stopping` or
 
 ## Delivering
 
-`deliverEvent` (`deliver-event.ts`) puts an event into an agent's inbox ([D48](../agent-runtime/events/README.md#d48)). Nothing else writes an inbox. The relay calls it for what agents send, the scheduler for schedules, and every other service through `context.deliver`. A person's `agentx event deliver` calls it in the CLI's process, needs no `agentx serve`, and is held to no `canSendTo`. `deliverTo` takes the agent by its name, which `agentx.json` must list.
+`deliverEvent` (`deliver-event.ts`) puts an event into an agent's inbox ([D48](../agent-runtime/events/README.md#d48)). Nothing else writes an inbox. The relay calls it for what agents send, the scheduler for schedules, and every other service through `context.deliver`. `deliverTo` takes the agent by its name, which `agentx.json` must list.
 
 - It writes the inbox in the agent's central folder, and refuses an agent whose `storage` is a folder of its own, or whose inbox is reached through a link inside that folder: the agent owns its storage, and could point its inbox at another folder of the host, such as another agent's inbox.
 - It checks the event as the queue would, and refuses a `workflow.<name>` thread the agent does not have.
@@ -142,7 +142,7 @@ From there it runs as agentx's own do. The types come with the `@cognisphere-sh/
 
 ## The API server
 
-The coordinator owns the one API server (`api-server.ts`); a service has no server of its own. `node:http`, on `--host` (default `127.0.0.1`) and `--port` (default 3100). Plain HTTP: TLS comes from a reverse proxy.
+The coordinator owns the one API server (`api-server.ts`); a service has no server of its own. `node:http`, on `127.0.0.1` and `--port` (default 3100). Plain HTTP: TLS comes from a reverse proxy.
 
 Every route, the coordinator's and each service's, is a `Route` ([D69](#d69)):
 

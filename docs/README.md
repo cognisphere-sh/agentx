@@ -62,7 +62,6 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D23](architecture/agent-runtime/pi/README.md#d23) | The event queue extension is the only consumer of a Pi thread's events; the runner only starts Pi processes | agent-runtime/pi |
 | [D24](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d24) | A retry sends the event again, marked as a retry; three attempts | agent-runtime/pi/pi-package/event-queue |
 | [D25](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d25) | An event reaches Pi as a user message that starts with a metadata block | agent-runtime/pi/pi-package/event-queue |
-| [D30](architecture/cli/README.md#d30) | `agentx event` takes metadata as repeated `--meta name=value` | cli |
 | [D31](architecture/agent-runtime/pi/README.md#d31) | The runner starts a Pi process per thread, in RPC mode | agent-runtime/pi |
 | [D32](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d32) | A session ends itself when its thread has no work, and an aborted run gets another attempt | agent-runtime/pi/pi-package/event-queue |
 | [D33](architecture/agent-runtime/pi/README.md#d33) | The Pi runner frees a thread of its dead Pi process by process id | agent-runtime/pi |
@@ -75,10 +74,10 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D42](architecture/agent-runtime/pi/pi-package/README.md#d42) | The package's manifest lists its extensions in the order they load | agent-runtime/pi/pi-package |
 | [D43](architecture/agent-runtime/agent/README.md#d43) | Each agent's own variables go in its gitignored `.env`, which holds no secret; the environment wins | agent-runtime/agent |
 | [D44](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d44) | The session takes events only once every extension has started | agent-runtime/pi/pi-package/event-queue |
-| [D45](architecture/cli/README.md#d45) | Every command is the developer's and runs in the project; `event deliver` gives an agent an event | cli |
+| [D45](architecture/cli/README.md#d45) | Every command is the developer's and runs in the project; none gives an agent an event | cli |
 | [D46](architecture/agent-runtime/supervisor/README.md#d46) | An agent runs in one process: a supervisor with three loops | agent-runtime/supervisor |
 | [D47](architecture/agent-runtime/events/README.md#d47) | What reaches an agent is an event, and its thread decides who takes it | agent-runtime/events |
-| [D48](architecture/agent-runtime/events/README.md#d48) | Only the agent sends, with a call to the relay; only the host delivers, with `deliverEvent` | agent-runtime/events |
+| [D48](architecture/agent-runtime/events/README.md#d48) | Only the agent sends, with a call to the relay; only the coordinator delivers, with `deliverEvent` | agent-runtime/events |
 | [D49](architecture/agent-runtime/events/README.md#d49) | An event's files are in its inbox folder | agent-runtime/events |
 | [D50](architecture/agent-runtime/events/README.md#d50) | An event's key makes adding it idempotent | agent-runtime/events |
 | [D51](architecture/agent-runtime/events/README.md#d51) | One router, which the agent and its developer both write, called in a child process | agent-runtime/events |
@@ -155,9 +154,9 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D129](architecture/coordinator-runtime/services/webhooks/README.md#d129) | A webhook's token is each machine's own, and the agent hears of each URL that is new there | coordinator-runtime/services/webhooks |
 | [D130](architecture/coordinator-runtime/services/webhooks/README.md#d130) | The agent sets a webhook's URL with the service's Composio tool, or with an API of its own | coordinator-runtime/services/webhooks |
 | [D131](architecture/coordinator-runtime/services/composio/README.md#d131) | An agent makes its own triggers through the service, when its entry allows it | coordinator-runtime/services/composio |
+| [D132](architecture/coordinator-runtime/services/composio/README.md#d132) | The service points the Composio project's webhook at itself at each start, and takes its secret from Composio | coordinator-runtime/services/composio |
 | [D133](architecture/coordinator-runtime/services/telegram/README.md#d133) | At start, setWebhook is tried again while Telegram cannot be reached; no other call is | coordinator-runtime/services/telegram |
 | [D134](architecture/coordinator-runtime/services/telegram/README.md#d134) | A TLS handshake with Telegram that is reset is made again with classical key exchange | coordinator-runtime/services/telegram |
-| [D132](architecture/coordinator-runtime/services/composio/README.md#d132) | The service points the Composio project's webhook at itself at each start, and takes its secret from Composio | coordinator-runtime/services/composio |
 
 ## User guides
 

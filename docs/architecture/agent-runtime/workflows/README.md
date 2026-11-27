@@ -1,6 +1,6 @@
 # Workflows
 
-A workflow handles an event with a fixed script instead of the model, such as filing an invoice email. Each workflow has a thread, `workflow.<name>`. The [router](../events/README.md#routing) sends events there, and so do the agent's [schedules](../../coordinator-runtime/services/scheduler/README.md) and [webhooks](../../coordinator-runtime/services/webhooks/README.md); the agent can by sending an event to `workflow.<name>`, and a person with `agentx event deliver`. The `WorkflowRunner` (`src/agent-runtime/workflows/workflow-runner.ts`), one of the loops of [the agent's process](../supervisor/README.md), runs them. Pi never runs a workflow's thread.
+A workflow handles an event with a fixed script instead of the model, such as filing an invoice email. Each workflow has a thread, `workflow.<name>`. The [router](../events/README.md#routing) sends events there, and so do the agent's [schedules](../../coordinator-runtime/services/scheduler/README.md) and [webhooks](../../coordinator-runtime/services/webhooks/README.md); the agent can by sending an event to `workflow.<name>`. The `WorkflowRunner` (`src/agent-runtime/workflows/workflow-runner.ts`), one of the loops of [the agent's process](../supervisor/README.md), runs them. Pi never runs a workflow's thread.
 
 ## The list of workflows
 
