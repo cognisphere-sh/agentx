@@ -6,9 +6,8 @@ import { basename, dirname, join } from "node:path";
 import { nameRule } from "../../agent-runtime/events/queue.js";
 import { configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { ensureStorage } from "../../agent-runtime/storage.js";
-import { copyTemplate } from "../copy-template.js";
-import { projectAgentX } from "../agent-root.js";
-import { addConfigVariables } from "../template-sync.js";
+import { projectAgentX } from "../project.js";
+import { addConfigVariables, copyTemplate } from "../templates.js";
 
 // The toolkits a new agent may use in Composio, which its developer edits in its entry; "*" enables every toolkit.
 const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"];
@@ -16,8 +15,8 @@ const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "goo
 /** The value of the agent `agent`'s bot token in agentx.json: TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent, as "$NAME". */
 export const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCase().replaceAll("-", "_")}`;
 
-/** Creates `agentx/agents/<name>` from templates/agent and lists it in agentx.json. `cwd` is the project root, its agentx/ or agentx/agents/. */
-export function initAgent(name: string, cwd: string): void {
+/** Runs `agentx init-agent <name>`: creates `agentx/agents/<name>` from templates/agent and lists it in agentx.json. `cwd` is the project root, its agentx/ or agentx/agents/. */
+export function initAgent(cwd: string, [name = ""]: string[]): void {
 	// The name is a folder name, so it cannot point outside agents/.
 	if (!nameRule.test(name)) throw new Error(`"${name}" is not an agent name. Use letters, digits and dashes.`);
 	const agentX = projectAgentX(cwd);

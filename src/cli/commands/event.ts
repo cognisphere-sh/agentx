@@ -5,7 +5,7 @@ import type { NewEvent } from "../../agent-runtime/events/queue.js";
 import { agentIn } from "../../agent-runtime/project-config.js";
 import { ensureStorage } from "../../agent-runtime/storage.js";
 import { deliverTo } from "../../coordinator-runtime/deliver-event.js";
-import { projectAgentX } from "../agent-root.js";
+import { projectAgentX } from "../project.js";
 
 const usage = `usage:
   agentx event deliver --agent <name> [options] [--] <content>
@@ -22,7 +22,8 @@ const usage = `usage:
  * Runs `agentx event deliver <args>` in the project whose root, `agentx/` or `agentx/agents/` is `cwd`: a person's delivery, straight into the agent's
  * inbox, as the coordinator delivers. Not the agent's, which would pass its canSendTo.
  */
-export function deliver(cwd: string, args: string[]): void {
+export function deliver(cwd: string, [action, ...args]: string[]): void {
+	if (action !== "deliver") throw new Error("usage: agentx event deliver --agent <name> [options] <content>");
 	const agentX = projectAgentX(cwd);
 	const { event, to, files, said } = parsed(args);
 	// Its storage is made when it is missing, as after a fresh clone.

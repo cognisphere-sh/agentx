@@ -3,11 +3,17 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { copyTemplate, harnessRoot, setPackageFields } from "../copy-template.js";
-import { agentxPackage } from "../pinned-cli.js";
+import { agentxPackage } from "../project.js";
+import { copyTemplate, harnessRoot, writeJson } from "../templates.js";
 
-/** Creates `<cwd>/<name>` (`.` for `cwd` itself) from templates/project, pins this harness as a dependency of its agentx/ and makes it a git repo. */
-export function initProject(name: string, cwd: string): void {
+// Sets `fields` in the package.json of `dir`.
+function setPackageFields(dir: string, fields: Record<string, unknown>): void {
+	const file = join(dir, "package.json");
+	writeJson(file, { ...JSON.parse(readFileSync(file, "utf8")), ...fields });
+}
+
+/** Runs `agentx init-project [name]`: creates `<cwd>/<name>`, or fills `cwd` itself, from templates/project, pins this harness as a dependency of its agentx/ and makes it a git repo. */
+export function initProject(cwd: string, [name = "."]: string[]): void {
 	const root = resolve(cwd, name);
 	const projectName = basename(root);
 	copyTemplate("project", root);

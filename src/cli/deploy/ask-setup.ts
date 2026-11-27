@@ -11,7 +11,7 @@ import { projectConfig } from "../../agent-runtime/project-config.js";
 import { configVariables, variableOf } from "../../coordinator-runtime/config-values.js";
 import type { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { answer } from "../confirmed.js";
-import { templateText, variables } from "../template-sync.js";
+import { templateText, variables } from "../templates.js";
 
 // A value agentx/.env lacks, and what it is for.
 interface Key {

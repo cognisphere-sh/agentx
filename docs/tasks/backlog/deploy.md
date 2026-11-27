@@ -5,7 +5,7 @@ description: agentx gets the commands that run a project's web app and agents lo
 type: feature
 priority: none
 status: in-progress
-modules: [cli, cli/deploy, coordinator-runtime, agent-runtime/pi, agent-runtime/browser]
+modules: [cli, coordinator-runtime, agent-runtime/pi, agent-runtime/browser]
 created: 2026-11-24
 updated: 2026-11-24
 ---
@@ -14,7 +14,7 @@ updated: 2026-11-24
 
 ## Notes while building
 
-Built, with its docs ([cli/deploy](../../architecture/cli/deploy/README.md), D105 to D109): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
+Built, with its docs ([cli](../../architecture/cli/README.md#running-a-project), D105 to D109): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
 
 Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
 
@@ -119,7 +119,7 @@ A missing file is skipped, as in a project made before these commands: `upgrade-
 
 ## Docs when built
 
-- `docs/architecture/cli/deploy/README.md`, with the decisions above; `dev` and `server` in the CLI's commands table; the coordinator's README for the check and the run's `publicUrl`.
+- `docs/architecture/cli/README.md`, with the decisions above; `dev` and `server` in the CLI's commands table; the coordinator's README for the check and the run's `publicUrl`.
 - `run_on_a_server.md` rewritten around `agentx server`, `quick_start.md` for `agentx dev`, and in the project's doc the template's `deploy/` stubs, its root `dev` script, `next.config.ts`'s build folder, the build folders in `tsconfig.json`, and the two folders in `.gitignore`.
 - `docs/README.md` and `docs/high_level_design.md`: the module, its decisions and the status.
 

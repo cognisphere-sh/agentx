@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { publicUrl } from "../../coordinator-runtime/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
-import { projectAgentX } from "../agent-root.js";
+import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
 import { agentsUnit, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";

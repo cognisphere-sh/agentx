@@ -6,12 +6,11 @@ import { join } from "node:path";
 import { agentEnvFile } from "../../agent-runtime/agent-env.js";
 import { nameRule } from "../../agent-runtime/events/queue.js";
 import { isAgentFolder } from "../../agent-runtime/project-config.js";
-import { projectAgentX } from "../agent-root.js";
-import { writeJson } from "../copy-template.js";
-import { added, addMissingEnv, addMissingKeys, type Change, printChanges, templateText } from "../template-sync.js";
+import { projectAgentX } from "../project.js";
+import { added, addMissingEnv, addMissingKeys, type Change, printChanges, templateText, writeJson } from "../templates.js";
 
-/** Upgrades the agent `name` of the project whose root, `agentx/` or `agentx/agents/` is `cwd`, and prints what changed. */
-export function upgradeAgent(name: string, cwd: string): void {
+/** Runs `agentx upgrade-agent <name>` in the project whose root, `agentx/` or `agentx/agents/` is `cwd`, and prints what changed. */
+export function upgradeAgent(cwd: string, [name = ""]: string[]): void {
 	const root = join(projectAgentX(cwd), "agents", name);
 	if (!nameRule.test(name) || !isAgentFolder(root)) throw new Error(`The project has no agent "${name}" with a .pi/settings.json in agentx/agents/.`);
 	printChanges(cwd, upgradeAgentFiles(root));

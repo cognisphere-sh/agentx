@@ -4,10 +4,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentFolders, configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
-import { projectAgentX } from "../agent-root.js";
-import { writeJson } from "../copy-template.js";
-import { agentxDependency, agentxPackage, installedCli, runCli } from "../pinned-cli.js";
-import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText } from "../template-sync.js";
+import { agentxDependency, agentxPackage, installedCli, projectAgentX, runCli } from "../project.js";
+import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText, writeJson } from "../templates.js";
 import { telegramToken } from "./init-agent.js";
 import { upgradeAgentFiles } from "./upgrade-agent.js";
 

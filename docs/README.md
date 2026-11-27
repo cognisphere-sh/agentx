@@ -13,9 +13,7 @@ New here: [quick start](user_guides/quick_start.md).
 
 | Module | Covers |
 |---|---|
-| [cli](architecture/cli/README.md) | The `agentx` command |
-| [cli/project](architecture/cli/project/README.md) | The project `init-project` creates |
-| [cli/deploy](architecture/cli/deploy/README.md) | `agentx dev` and `agentx server`: a project on a laptop and on an Ubuntu server, and the logins and keys they ask for |
+| [cli](architecture/cli/README.md) | The `agentx` command, the project `init-project` creates, and `agentx dev` and `agentx server`: a project on a laptop and on an Ubuntu server |
 | [agent-runtime](architecture/agent-runtime/README.md) | What runs one agent |
 | [agent-runtime/agent](architecture/agent-runtime/agent/README.md) | An agent directory: definition, knowledge, storage |
 | [agent-runtime/supervisor](architecture/agent-runtime/supervisor/README.md) | The agent's process: three loops, settings, heartbeat, stopping |
@@ -51,10 +49,10 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D4](architecture/agent-runtime/agent/README.md#d4) | Starting an agent changes nothing that is checked in | agent-runtime/agent |
 | [D5](architecture/agent-runtime/agent/README.md#d5) | The system prompt comes from an extension | agent-runtime/agent |
 | [D6](architecture/agent-runtime/agent/README.md#d6) | Every Pi session starts with `-nc` and `--approve` | agent-runtime/agent |
-| [D7](architecture/cli/project/README.md#d7) | `init-project` runs `git init`, which bounds Pi's search for skills | cli/project |
+| [D7](architecture/cli/README.md#d7) | `init-project` runs `git init`, which bounds Pi's search for skills | cli |
 | [D11](architecture/agent-runtime/pi/pi-package/README.md#d11) | agentx's Pi package ships in the agentx package | agent-runtime/pi/pi-package |
 | [D12](architecture/cli/README.md#d12) | npm package `@cognisphere-sh/agentx`; the command is `agentx` | cli |
-| [D14](architecture/cli/project/README.md#d14) | `web/` and `agentx/` are independent packages | cli/project |
+| [D14](architecture/cli/README.md#d14) | `web/` and `agentx/` are independent packages | cli |
 | [D15](architecture/cli/README.md#d15) | Any `agentx` hands over to the copy the project pins | cli |
 | [D16](architecture/agent-runtime/pi/pi-package/README.md#d16) | Whoever starts Pi passes agentx's part of the config | agent-runtime/pi/pi-package |
 | [D17](architecture/agent-runtime/agent/README.md#d17) | One Pi agent directory per project, `agentx/.pi` | agent-runtime/agent |
@@ -131,12 +129,12 @@ Each decision is in the "Decisions" section of the module it affects. Numbers ar
 | [D102](architecture/coordinator-runtime/services/webhooks/README.md#d102) | The URL's token is every webhook's check, and the workflow confirms what a request says through Composio | coordinator-runtime/services/webhooks |
 | [D103](architecture/coordinator-runtime/services/webhooks/README.md#d103) | A webhook answers once the event is in the inbox, and never with an answer the agent computes | coordinator-runtime/services/webhooks |
 | [D104](architecture/agent-runtime/pi/pi-package/README.md#d104) | How to write a router, a workflow, a schedule or a webhook is a skill of the package, and the harness's rules name it | agent-runtime/pi/pi-package |
-| [D105](architecture/cli/deploy/README.md#d105) | Running a project on a laptop or a server is agentx's, and a project adds only its own scripts | cli/deploy |
-| [D106](architecture/cli/deploy/README.md#d106) | A server is Ubuntu, with Caddy for HTTPS and systemd user services | cli/deploy |
-| [D107](architecture/cli/deploy/README.md#d107) | The web app builds beside the running one, in two folders in turn | cli/deploy |
-| [D108](architecture/cli/deploy/README.md#d108) | The commands a person types start nothing without each agent's login, and ask for keys; `agentx serve` only logs a missing login | cli/deploy |
+| [D105](architecture/cli/README.md#d105) | Running a project on a laptop or a server is agentx's, and a project adds only its own scripts | cli |
+| [D106](architecture/cli/README.md#d106) | A server is Ubuntu, with Caddy for HTTPS and systemd user services | cli |
+| [D107](architecture/cli/README.md#d107) | The web app builds beside the running one, in two folders in turn | cli |
+| [D108](architecture/cli/README.md#d108) | The commands a person types start nothing without each agent's login, and ask for keys; `agentx serve` only logs a missing login | cli |
 | [D109](architecture/coordinator-runtime/README.md#d109) | `AGENTX_PUBLIC_URL` gives one run its own public address | coordinator-runtime |
-| [D111](architecture/cli/project/README.md#d111) | `agentx/` tells pnpm which install scripts to skip | cli/project |
+| [D111](architecture/cli/README.md#d111) | `agentx/` tells pnpm which install scripts to skip | cli |
 | [D112](architecture/agent-runtime/pi/pi-package/context/README.md#d112) | A summary of independent tasks has a part per task, which starts with its episodes' ids | agent-runtime/pi/pi-package/context |
 | [D113](architecture/agent-runtime/pi/pi-package/event-queue/README.md#d113) | A session that ends without closing gives its events back as its process exits | agent-runtime/pi/pi-package/event-queue |
 | [D114](architecture/coordinator-runtime/README.md#d114) | A service gives agents routes of their own, and the coordinator makes each agent a token at every start | coordinator-runtime |

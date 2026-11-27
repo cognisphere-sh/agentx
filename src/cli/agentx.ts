@@ -13,7 +13,7 @@ import { serve } from "./commands/serve.js";
 import { server } from "./commands/server.js";
 import { upgradeAgent } from "./commands/upgrade-agent.js";
 import { upgradeProject } from "./commands/upgrade-project.js";
-import { pinnedCli, runCli } from "./pinned-cli.js";
+import { pinnedCli, runCli } from "./project.js";
 
 const usage = `usage:
   agentx init-project [name]   create a project with web/ (Next.js) and agentx/, in ./<name> or the current directory
@@ -38,8 +38,22 @@ in a project's root, agentx/ or agentx/agents/:
                                delete a thread of an agent: its sessions and its episodes in the agent's memory; asks first, unless --yes
 `;
 
-const [command, name] = process.argv.slice(2);
-const args = process.argv.slice(3);
+// Each command takes the directory it runs in and its arguments, and may return its exit status.
+const commands: Record<string, (cwd: string, args: string[]) => unknown> = {
+	"init-project": initProject,
+	"init-agent": initAgent,
+	"remove-agent": removeAgent,
+	"upgrade-project": upgradeProject,
+	"upgrade-agent": upgradeAgent,
+	serve,
+	dev,
+	server,
+	login,
+	event: deliver,
+	"remove-thread": removeThread,
+};
+
+const [command = "", ...args] = process.argv.slice(2);
 const cwd = process.cwd();
 
 try {
@@ -48,19 +62,10 @@ try {
 	// Inside a project, the version it pins does the work, whichever `agentx` was started (a global install, a copy fetched from the registry).
 	// init-project creates a new project, so it runs from this copy.
 	const pinned = command === "init-project" ? undefined : pinnedCli(cwd);
-	if (pinned) process.exit(await runCli(pinned, process.argv.slice(2)));
-	if (command === "init-project") initProject(name ?? ".", cwd);
-	else if (command === "init-agent" && name) initAgent(name, cwd);
-	else if (command === "remove-agent") await removeAgent(cwd, args);
-	else if (command === "upgrade-project" && args.length === 0) process.exit(await upgradeProject(cwd));
-	else if (command === "upgrade-agent" && name && args.length === 1) upgradeAgent(name, cwd);
-	else if (command === "serve") await serve(cwd, args);
-	else if (command === "dev" && args.length === 0) await dev(cwd);
-	else if (command === "server") await server(cwd, args);
-	else if (command === "login") process.exit(login(cwd, args));
-	else if (command === "event" && name === "deliver") deliver(cwd, args.slice(1));
-	else if (command === "remove-thread") await removeThread(cwd, args);
-	else throw new Error(usage);
+	if (pinned) process.exit(await runCli(pinned, [command, ...args]));
+	if (!Object.hasOwn(commands, command)) throw new Error(usage);
+	const status = await commands[command](cwd, args);
+	if (typeof status === "number") process.exit(status);
 } catch (error) {
 	console.error((error as Error).message);
 	process.exit(1);

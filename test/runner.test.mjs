@@ -465,7 +465,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	const installed = join(agentX, "node_modules", "@cognisphere-sh", "agentx");
 	// Unlinked first: writing through the link would change this checkout.
 	unlinkSync(installed);
-	for (const [dir, command] of [[project.agent, ["event", "deliver", "hello"]], [dirname(agentX), ["init-agent", "other"]]]) {
+	for (const [dir, command] of [[join(agentX, "agents"), ["event", "deliver", "hello"]], [dirname(agentX), ["init-agent", "other"]]]) {
 		const result = await agentx({ agent: dir, env: project.env }, command);
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /not installed.*pnpm install/);
@@ -474,7 +474,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	// Another copy installed: a stand-in that prints where and with what it was started, and exits 3.
 	mkdirSync(join(installed, "dist", "cli"), { recursive: true });
 	writeFileSync(join(installed, "dist", "cli", "agentx.js"), "console.log(JSON.stringify([process.cwd(), ...process.argv.slice(2)])); process.exitCode = 3;");
-	for (const dir of [dirname(agentX), agentX, project.agent]) {
+	for (const dir of [dirname(agentX), agentX, join(agentX, "agents")]) {
 		const result = await agentx({ agent: dir, env: project.env }, ["event", "deliver", "--thread-id", "t", "hello"]);
 		assert.equal(result.status, 3);
 		// A process sees its working directory resolved, and on macOS the temp directory is a symlink.
@@ -482,7 +482,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	}
 	// A SIGTERM sent to the started agentx alone, as by a process manager, reaches the installed copy, and agentx ends with it.
 	writeFileSync(join(installed, "dist", "cli", "agentx.js"), 'process.on("SIGTERM", () => { console.log("stopped"); process.exit(4); }); console.log("ready"); setInterval(() => {}, 1000);');
-	const outer = spawn(process.execPath, [cli, "serve"], { cwd: project.agent, env: project.env, stdio: ["ignore", "pipe", "inherit"] });
+	const outer = spawn(process.execPath, [cli, "serve"], { cwd: agentX, env: project.env, stdio: ["ignore", "pipe", "inherit"] });
 	let said = "";
 	outer.stdout.on("data", (chunk) => (said += chunk));
 	await until(() => said.includes("ready"));

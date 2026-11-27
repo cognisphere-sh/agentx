@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { nameRule } from "../../agent-runtime/events/queue.js";
 import { configFile, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
 import { centralStorage, heartbeatMs, lastBeat } from "../../agent-runtime/storage.js";
-import { projectAgentX } from "../agent-root.js";
+import { projectAgentX } from "../project.js";
 import { confirmed } from "../confirmed.js";
 
 /** Runs `agentx remove-agent <name> [--yes]` in the project whose root, agentx/ or agentx/agents/ is `cwd`; without --yes, asks first. */

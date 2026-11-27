@@ -82,7 +82,7 @@ The Pi runner runs the Pi CLI, `dist/bundle/cli.js`, with agentx's own Node, the
 
 `model-login.ts` names the provider the agent's Pi starts with, `defaultProvider` in its `.pi/settings.json`, else in `agentx/.pi/settings.json`, and runs two of Pi's subcommands in the agent directory with the agent's environment and none of the flags above:
 
-- **`auth check --provider <provider>`** says whether the model can be reached. `agentx serve` logs each agent with no login; `agentx dev` and `agentx server` start nothing without it ([deploy](../../cli/deploy/README.md#logins-and-keys)).
+- **`auth check --provider <provider>`** says whether the model can be reached. `agentx serve` logs each agent with no login; `agentx dev` and `agentx server` start nothing without it ([deploy](../../cli/README.md#logins-and-keys)).
 - **`auth login <provider>`** logs in, in the person's terminal, with `--no-browser` over SSH. `agentx login [<provider>]` runs it, and so do `agentx dev` and `agentx server` when the check fails. The login is the project's, in `agentx/.pi/auth.json`, so every agent has it ([D17](../agent/README.md#d17)).
 
 ## Known limits

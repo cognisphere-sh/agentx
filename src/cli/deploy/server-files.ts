@@ -2,7 +2,7 @@
 // processes, the agents and the web app. Pure, so a test checks them on any machine.
 
 import { basename, dirname, join } from "node:path";
-import { installedCli } from "../pinned-cli.js";
+import { installedCli } from "../project.js";
 import { agentsPort, webPort } from "./ports.js";
 import { nextCli, webBuildFile } from "./web-build.js";
 

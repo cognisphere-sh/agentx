@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { publicUrlVariable } from "../../agent-runtime/project-config.js";
 import { onStopSignals } from "../../agent-runtime/supervisor/stop-signals.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
-import { projectAgentX } from "../agent-root.js";
+import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
 import { agentsPort } from "../deploy/ports.js";
 import { runProjectScript } from "../deploy/project-scripts.js";

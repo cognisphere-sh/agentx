@@ -5,7 +5,7 @@ description: The project's web app signs people in and calls the coordinator's p
 type: feature
 priority: none
 status: idea
-modules: [coordinator-runtime, cli/project]
+modules: [coordinator-runtime, cli]
 created: 2026-11-15
 updated: 2026-11-15
 ---

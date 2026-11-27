@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { setPackageFields } from "../dist/cli/copy-template.js";
 import { cli, createAgent, editSettings, projectRoot } from "./project.mjs";
 
 const checkout = fileURLToPath(new URL("..", import.meta.url));
@@ -23,7 +22,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 	const root = projectRoot(project);
 	const agentX = join(root, "agentx");
 	// A checkout linked in, as when developing agentx, is not looked up in the registry.
-	setPackageFields(agentX, { dependencies: { "@cognisphere-sh/agentx": `link:${checkout}` } });
+	const packageFile = join(agentX, "package.json");
+	writeFileSync(packageFile, JSON.stringify({ ...JSON.parse(readFileSync(packageFile, "utf8")), dependencies: { "@cognisphere-sh/agentx": `link:${checkout}` } }));
 	// An agent made by an older agentx, and changed by its developer.
 	const { agentx: defaults, packages } = JSON.parse(template("agent/.pi/settings.json"));
 	editSettings(project.agent, ({ agentx: { memory, ...agentx }, ...settings }) => ({

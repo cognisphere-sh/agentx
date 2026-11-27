@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { logInToModel, modelProvider } from "../../agent-runtime/pi/model-login.js";
 import { agentFolders } from "../../agent-runtime/project-config.js";
-import { projectAgentX } from "../agent-root.js";
+import { projectAgentX } from "../project.js";
 
 /**
  * Logs the project whose root, `agentx/` or `agentx/agents/` is `cwd` in to the provider `args` names, or to each provider its agents start with,
