@@ -7,7 +7,6 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 // Types only, which the build removes: the runner does not load Pi.
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
-import { agentEnv } from "../agent-env.js";
 import { piCli, sessionFlags } from "./pi-launch.js";
 import { Queue } from "../events/queue.js";
 
@@ -86,7 +85,6 @@ export class PiRunner {
 	private work(threadId: string): void {
 		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId)], {
 			cwd: this.agentRoot,
-			env: agentEnv(this.agentRoot),
 			detached: true,
 		});
 		this.workers.set(threadId, child);

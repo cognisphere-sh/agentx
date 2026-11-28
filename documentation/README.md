@@ -7,7 +7,7 @@ These docs are one file per module. Each fact is written in one file, and every 
 | Doc | Covers |
 |---|---|
 | [CLI](architecture/cli.md) | The developer's commands: create, upgrade and run a project |
-| [Agent runtime](architecture/agent-runtime/README.md) | What runs one agent: its directory, its storage, its process |
+| [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its directory, its storage, its process |
 
 The modules not yet moved here are in the old docs, [docs/](../docs/README.md), which are no longer updated.
 
@@ -43,7 +43,7 @@ flowchart LR
   DEV["developer"] -- "agentx commands" --> CLI
   CLI -- "starts" --> COORD["coordinator (agentx serve)"]
   OUT["outside: Telegram, Composio, webhooks, schedules"] --> COORD
-  COORD -- "starts, with its environment and agent.json" --> AGENT["an agent's process"]
+  COORD -- "writes agent.json, then starts" --> AGENT["an agent's process"]
   COORD -- "delivers events into the inbox" --> AGENT
   AGENT -- "calls services" --> COORD
   AGENT --> PI["Pi, one process per thread"]
@@ -52,7 +52,7 @@ flowchart LR
 
 - **A project** holds `web/`, the Next.js app, and `agentx/`, the agents ([the project](architecture/cli.md#the-project)).
 - **The coordinator** is the one always-running process. It reads `agentx/agentx.json` and `agentx/.env`, runs its services (the relay, the scheduler, Composio, Telegram, webhooks, outside APIs), and starts a process per agent.
-- **An agent's process** routes the agent's events, runs a Pi process for each thread that has events, and runs workflows ([agent runtime](architecture/agent-runtime/README.md)).
+- **An agent's process** routes the agent's events, runs a Pi process for each thread that has events, and runs workflows ([agent runtime](architecture/agent-runtime/runtime.md)).
 - **An event** is the only thing that reaches an agent. The coordinator puts it into the agent's inbox; the agent's router picks its thread; a workflow or Pi handles it.
 - **Sending** is a call to the coordinator's relay, which delivers the event or answers why not.
 

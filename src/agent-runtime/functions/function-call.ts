@@ -5,7 +5,6 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { Event, RouterContext } from "./contracts.js";
-import { agentEnv } from "../agent-env.js";
 
 const host = fileURLToPath(new URL("function-host.js", import.meta.url));
 
@@ -25,11 +24,11 @@ export interface Call {
 	stop(): void;
 }
 
-/** Calls the default export of `file` with the event, as the contracts give it, in the agent's directory, with the agent's environment (agent-env.ts). Its output goes to `output`. */
+/** Calls the default export of `file` with the event, as the contracts give it, in the agent's directory, with the agent's environment. Its output goes to `output`. */
 export function callFunction(agentRoot: string, file: string, event: Event, callee: Callee, timeoutMs: number, output: (chunk: Buffer) => void): Call {
 	// Only the contract's fields: a caller may pass a larger object, and the rest is not the code's to see.
 	const job: Job = { ...callee, file, event: { id: event.id, content: event.content, metadata: event.metadata, createdAt: event.createdAt } };
-	const child = spawn(process.execPath, [host], { cwd: agentRoot, env: agentEnv(agentRoot), detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+	const child = spawn(process.execPath, [host], { cwd: agentRoot, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
 	child.stdout?.on("data", output);
 	child.stderr?.on("data", output);
 	let answer: Outcome | undefined;

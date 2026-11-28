@@ -172,18 +172,9 @@ test("when Composio cannot be reached, the session starts without Composio tools
 	assert.equal(unavailable(before), "Composio tools are unavailable in this session: Composio could not be reached: fetch failed.");
 });
 
-test("an agent's processes have the environment the coordinator gave them and nothing of the project's agentx/.env; a Composio key there makes no session", async (t) => {
+test("a Composio key in an agent's own environment makes no session", async (t) => {
 	const project = await setup(t, false);
-	// The coordinator's file: no agent's process reads it.
-	writeFileSync(join(project.agent, "..", "..", ".env"), `COORDINATOR_ONLY=yes\nCOMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\n`);
-	Object.assign(project.env, { FROM_THE_COORDINATOR: "given", COMPOSIO_API_KEY: composio.env.COMPOSIO_API_KEY, COMPOSIO_BASE_URL: composio.url });
-	const [run] = await runWorkflows(t, project, {
-		env: `const { FROM_THE_COORDINATOR, COORDINATOR_ONLY } = process.env;
-(await import("node:fs")).writeFileSync("storage/workspace/env.json", JSON.stringify({ FROM_THE_COORDINATOR, COORDINATOR_ONLY }));`,
-	});
-	assert.equal(run.status, "done", run.error);
-	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "workspace", "env.json"), "utf8")), { FROM_THE_COORDINATOR: "given" });
-
+	Object.assign(project.env, { COMPOSIO_API_KEY: composio.env.COMPOSIO_API_KEY, COMPOSIO_BASE_URL: composio.url });
 	// A key of the agent's own is not used: only the coordinator's service reaches Composio, and it has none here.
 	const before = model.requests.length;
 	assert.equal((await work(project, "hello")).status, "done");

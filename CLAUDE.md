@@ -34,7 +34,7 @@ my-project/ (created by init-project)
         workflows/      workflows.json and the scripts: workflows handle events without the model
         schedules/schedules.json   cron patterns that send the agent events
         webhooks/webhooks.json     the agent's webhooks, which the webhooks service keeps for it; their tokens are each machine's own
-    storage             a link to agentx/storage/<agent>/, the agent's gitignored runtime state: sessions/<thread>/ (a folder per thread), workspace/ (with workflow, router and webhook logs, inbox/, and browser/, its browser's profile), event_queue.db, heartbeat, schedule-state.json, agent.json (what the coordinator gives the agent at each start: its address, the agent's token for it, the agents it may send to),
+    storage             a link to agentx/storage/<agent>/, the agent's gitignored runtime state: sessions/<thread>/ (a folder per thread), workspace/ (with workflow, router and webhook logs, inbox/, and browser/, its browser's profile), event_queue.db, heartbeat, schedule-state.json, agent.json (what the coordinator gives the agent at each start: its address, the agent's token for it, the agents it may send to, and the variables of its processes),
                         memory/index.db (the index of its episodes)
   agentx/storage/      every agent's runtime state, a folder per agent, which each agent's storage links to (a mount in a sandbox later); the coordinator uses it directly, and keeps there `.api-secrets.json` and `.webhooks-secrets.json`, the secrets people submitted for the agents' own APIs and webhooks, each with its use, and `.webhook-tokens.json`, this machine's token of each webhook; gitignored
   agentx/agentx.json   all of the project's config, the same on every machine: the agents, each one's description and canSendTo, which agentx serve runs; `publicUrl`, `apiToken` and each service's config under `services`, with what it gives each agent, such as its Composio user id, triggers and toolkits, with each machine's values and every secret as `"$NAME"`
@@ -59,7 +59,7 @@ What is built and what is planned: [docs/high_level_design.md](docs/high_level_d
 
 Docs are part of every change. A change is not done until the docs match the code.
 
-The docs are in `documentation/`: one `README.md` (what agentx is, the quick start, the design, links) and `architecture/`, with a file per module: `cli.md`, and a folder for a module that has independent modules of its own, such as `agent-runtime/`, with a `README.md` and a file for each. A file says what a person uses first, then how it works.
+The docs are in `documentation/`: one `README.md` (what agentx is, the quick start, the design, links) and `architecture/`, with a file per module: `cli.md`, and a folder for a module that has independent modules of its own, such as `agent-runtime/`, with a file for each, named after it (`runtime.md` for what they share). A file says what a person uses first, then how it works.
 
 - **One source of truth.** Each fact is written in one file. Every other file, this one included, names the thing or links to it. A change to a module changes that module's file and no other.
 - **Few files.** A new part of a module is a section in the module's file, not a new file.

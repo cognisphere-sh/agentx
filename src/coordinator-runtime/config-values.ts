@@ -27,8 +27,8 @@ export function resolved(config: unknown, values: Record<string, string>): unkno
 }
 
 /** Each variable that agentx.json, `config`, names in publicUrl, apiToken and the services' config, once, with where, as a dotted path. */
-export function configVariables({ publicUrl, apiToken, services }: ProjectConfig): { name: string; at: string }[] {
-	const all = variablesIn({ publicUrl, apiToken, services }, "");
+export function configVariables({ publicUrl, apiToken, agents, services }: ProjectConfig): { name: string; at: string }[] {
+	const all = variablesIn({ publicUrl, apiToken, agents, services }, "");
 	return all.filter(({ name }, at) => all.findIndex((other) => other.name === name) === at);
 }
 

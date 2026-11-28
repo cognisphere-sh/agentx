@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { callCoordinator, callService, agentConfigFile } from "../dist/agent-runtime/coordinator-call.js";
+import { agentEnv } from "../dist/coordinator-runtime/agent-env.js";
 import { markerId, pending, read } from "../dist/agent-runtime/events/mailbox.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
@@ -66,6 +67,8 @@ export const projectRoot = ({ agent }) => join(agent, "..", "..", "..");
 export function addAgent(project, name, agentx = {}) {
 	setUp(["init-agent", name], projectRoot(project), project.env);
 	const dir = join(project.agent, "..", name);
+	// Pi's own switches, which under agentx serve reach the agent only as its variables in agentx.json.
+	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, [name]: { ...config.agents[name], env: { PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" } } } }));
 	// No retries inside Pi, so a failing model call fails the run at once.
 	editSettings(dir, (settings) => ({ ...settings, defaultProvider: "fake", defaultModel: "fake-model", retry: { enabled: false }, agentx: { ...settings.agentx, ...agentx } }));
 	return dir;
@@ -178,7 +181,7 @@ export async function servicesFor(t, roots, composio) {
 	const url = await api.listen(0, routes, undefined, tokens);
 	for (const { agent, token } of tokens) {
 		mkdirSync(agent.storage, { recursive: true });
-		writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: [] }));
+		writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: [], env: agentEnv(agent.root) }));
 	}
 	t.after(() => api.close());
 	return url;
@@ -206,6 +209,9 @@ export function background(cwd, env, args, entry = cli) {
  */
 export function runner({ agent, env }, maxThreads = 4, stallSeconds) {
 	editSettings(agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, runner: { ...settings.agentx?.runner, maxThreads, ...(stallSeconds === undefined ? {} : { stallSeconds }) } } }));
+	// What the coordinator writes before it starts an agent; a test's own stand-in for the coordinator has written its own.
+	const config = agentConfigFile(join(agent, "storage"));
+	if (!existsSync(config)) writeFileSync(config, JSON.stringify({ url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent) }));
 	const started = background(agent, env, [], agentProcess);
 	return {
 		...started,

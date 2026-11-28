@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { type AgentConfig, agentConfigFile } from "../agent-runtime/coordinator-call.js";
 import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
 import { centralStorage, ensureStorage, storageProblem } from "../agent-runtime/storage.js";
+import { agentEnv } from "./agent-env.js";
 import { AgentManager } from "./agent-manager.js";
 import { deliverTo } from "./deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
@@ -79,13 +80,11 @@ export class Coordinator {
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
 		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
-		for (const { agent, token } of tokens) writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: canSendTo(agent.root) } satisfies AgentConfig), { mode: 0o600 });
-		// What a deployment sets in the coordinator's environment for agentx.json stays the coordinator's.
-		const hidden = new Set(variables.map(({ name }) => name));
-		for (const agent of this.agents) {
-			agent.hidden = (name) => hidden.has(name);
-			agent.start();
+		for (const { agent, token } of tokens) {
+			const env = agentEnv(agent.root, resolved(this.config.agents[agent.name]?.env ?? {}, values) as Record<string, string>);
+			writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: canSendTo(agent.root), env } satisfies AgentConfig), { mode: 0o600 });
 		}
+		for (const agent of this.agents) agent.start();
 		return url;
 	}
 

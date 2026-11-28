@@ -13,6 +13,8 @@ export interface AgentEntry {
 	description?: string;
 	/** The agents it may send events to; every other agent of the project when left out. */
 	canSendTo?: string[];
+	/** The variables of its processes, each a value or a "$NAME"; no secret, since the agent can read them. */
+	env?: Record<string, string>;
 }
 
 /** The project's agentx config. */

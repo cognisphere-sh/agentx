@@ -26,7 +26,7 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	ensureStorage(root);
 	// Listed with an empty description, which the developer fills in: the agents that may send to it see it. An entry already there is kept.
 	const config: ProjectConfig = existsSync(configFile(agentX)) ? projectConfig(agentX) : { agents: {} };
-	config.agents[name] ??= { description: "" };
+	config.agents[name] ??= { description: "", env: {} };
 	const services = (config.services ??= {}) as Record<string, { agents?: Record<string, unknown> }>;
 	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
 	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one. No triggers, until its

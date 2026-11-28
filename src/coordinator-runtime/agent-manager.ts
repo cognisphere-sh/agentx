@@ -7,6 +7,7 @@ import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { lastBeat } from "../agent-runtime/storage.js";
+import { baseEnv } from "./agent-env.js";
 
 /** Where the agent is: `starting` until its first heartbeat, `failed` after it was started again too often. */
 export type AgentState = "starting" | "running" | "restarting" | "failed" | "stopping" | "stopped";
@@ -60,8 +61,6 @@ export class AgentManager {
 	private killedFor: string | undefined;
 	private timer: NodeJS.Timeout | undefined;
 	private watch: NodeJS.Timeout | undefined;
-	/** Whether the variable `name` of the coordinator's environment is kept from the agent's process: the coordinator says which are its secrets. */
-	hidden: (name: string) => boolean = () => false;
 	private stopped: Promise<void> = Promise.resolve();
 	private resolveStopped: () => void = () => {};
 
@@ -92,9 +91,8 @@ export class AgentManager {
 		this.killedFor = undefined;
 		// A process group of its own, so a terminal's Ctrl-C reaches only the coordinator, which decides what it means.
 		// The IPC channel is the agent's lifeline: the agent's process ends at once when it closes, as when the coordinator is killed.
-		// Without the coordinator's own secrets, which a deployment may set in its environment: an agent's processes hold none of them.
-		const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !this.hidden(name)));
-		const child = spawn(process.execPath, this.args, { cwd: this.root, env, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+		// Nothing of the coordinator's environment but what a process needs: the rest of the agent's variables are in its agent.json.
+		const child = spawn(process.execPath, this.args, { cwd: this.root, env: baseEnv(), detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
 		this.child = child;
 		this.set("starting");
 		createInterface({ input: child.stdout! }).on("line", (line) => console.log(`${this.agent}: ${line}`));

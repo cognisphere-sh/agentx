@@ -6,11 +6,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { storageOf } from "./storage.js";
 
-/** What the coordinator gives the agent at each start: where it is reached, the agent's token for it, and the agents it may send events to. */
+/** What the coordinator gives the agent at each start: where it is reached, the agent's token for it, the agents it may send events to, and the variables of its processes. */
 export interface AgentConfig {
 	url: string;
 	token: string;
 	canSendTo: { name: string; description: string }[];
+	env: Record<string, string>;
 }
 
 /** The file the coordinator writes it to, in the agent's storage folder `storage`: `storageOf` inside the agent, `centralStorage` in the coordinator. */

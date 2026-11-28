@@ -3,7 +3,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentEnv } from "../agent-env.js";
 import { agentXOf } from "../storage.js";
 import { piCli } from "./pi-launch.js";
 
@@ -31,7 +30,7 @@ function settingOf(file: string): unknown {
 /** Whether Pi has a login or a key for `provider` where the agent runs. Pi refreshes an expired login on the way. */
 export function hasModelLogin(agentRoot: string, provider: string): Promise<boolean> {
 	return new Promise((resolve) => {
-		const check = spawn(process.execPath, [piCli, "auth", "check", "--provider", provider], { cwd: agentRoot, env: agentEnv(agentRoot), stdio: "ignore" });
+		const check = spawn(process.execPath, [piCli, "auth", "check", "--provider", provider], { cwd: agentRoot, env: { ...process.env, PI_CODING_AGENT_DIR: join(agentXOf(agentRoot), ".pi") }, stdio: "ignore" });
 		check.on("error", () => resolve(false));
 		check.on("exit", (code) => resolve(code === 0));
 	});
