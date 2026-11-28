@@ -11,6 +11,7 @@ These docs are one file per module. Each fact is written in one file, and every 
 | [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its directory, its storage, its process |
 | [Events](architecture/agent-runtime/events.md) | An agent's inbox, its queue and its router |
 | [Workflows](architecture/agent-runtime/workflows.md) | Events handled by a script, with no model |
+| [Pi](architecture/agent-runtime/pi.md) | Events handled by the model: a Pi process per thread |
 
 The modules not yet moved here are in the old docs, [docs/](../docs/README.md), which are no longer updated.
 

@@ -35,6 +35,7 @@ This file is the only doc of the CLI: a change to the CLI changes this file and 
 | `project.ts` | Finds the project's `agentx/` and the CLI it pins, and runs that CLI |
 | `templates.ts` | Copies a template, and for an upgrade adds what a template has and a file lacks |
 | `confirmed.ts` | Asks a person to confirm a delete |
+| `model-login.ts` | An agent's model provider, whether Pi has a login for it, and Pi's own login |
 | `commands/<name>.ts` | One file per command |
 | `deploy/` | The parts of `dev` and `server`: the logins, the project's scripts, the ngrok tunnel, the server's setup, the files it writes, and running its commands |
 

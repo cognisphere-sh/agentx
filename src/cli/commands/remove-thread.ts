@@ -5,7 +5,7 @@ import { existsSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { isThreadId } from "../../contract/event-and-inbox.js";
 import { type Queue, withQueue } from "../../agent-runtime/events/queue.js";
-import { threadFolder } from "../../agent-runtime/pi/pi-launch.js";
+import { threadFolder } from "../../agent-runtime/pi/pi-runner.js";
 import { agentIn } from "../../coordinator-runtime/project-config.js";
 import { forgetThread } from "../../agent-runtime/pi/pi-package/extensions/memory/index-db.js";
 import { projectAgentX } from "../project.js";

@@ -1,10 +1,11 @@
-// An agent's model login: whether Pi has one for the agent's provider (`auth check`), and logging in (`auth login`), each run as the agent runs Pi.
+// An agent's model login, for the commands that check it or make it: whether Pi has one for the agent's provider (`auth check`), and logging in
+// (`auth login`), each with the project's Pi agent directory, as the agent runs Pi.
 
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentXOf } from "../../contract/agent-storage.js";
-import { piCli } from "./pi-launch.js";
+import { piCli } from "../agent-runtime/pi/pi-runner.js";
+import { agentXOf } from "../contract/agent-storage.js";
 
 /**
  * The provider the agent's Pi starts with: `defaultProvider` in its .pi/settings.json, else in the project's agentx/.pi/settings.json; undefined when

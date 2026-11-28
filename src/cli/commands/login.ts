@@ -1,7 +1,7 @@
 // `agentx login [<provider>] [--api-key] [--no-browser]`: logs the project in to a model provider, with Pi's own login, for all its agents.
 
 import { join } from "node:path";
-import { logInToModel, modelProvider } from "../../agent-runtime/pi/model-login.js";
+import { logInToModel, modelProvider } from "../model-login.js";
 import { agentFolders } from "../../coordinator-runtime/project-config.js";
 import { projectAgentX } from "../project.js";
 

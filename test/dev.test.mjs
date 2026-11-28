@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
-import { modelProvider } from "../dist/agent-runtime/pi/model-login.js";
+import { modelProvider } from "../dist/cli/model-login.js";
 import { addAgent, alive, background, createAgent, editSettings, projectRoot, stub, until } from "./project.mjs";
 
 test("an agent's model provider is its defaultProvider, else the project's; a settings file that is not JSON names none", () => {

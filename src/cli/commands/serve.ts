@@ -1,7 +1,7 @@
 // `agentx serve`: runs every agent of the project and the coordinator's services until it is stopped, and serves their health and the services over HTTP.
 
 import { parseArgs } from "node:util";
-import { hasModelLogin, modelProvider } from "../../agent-runtime/pi/model-login.js";
+import { hasModelLogin, modelProvider } from "../model-login.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { agentsPort } from "../deploy/server-files.js";

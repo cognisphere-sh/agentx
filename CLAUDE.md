@@ -16,7 +16,8 @@ Each module's doc is the only place its facts are written. This table only point
 | `src/agent-runtime/` | What runs one agent | [runtime.md](documentation/architecture/agent-runtime/runtime.md) |
 | `src/agent-runtime/events/` | The inbox, the queue, the router loop | [events.md](documentation/architecture/agent-runtime/events.md) |
 | `src/agent-runtime/workflows/` | Events handled by a script | [workflows.md](documentation/architecture/agent-runtime/workflows.md) |
-| `src/agent-runtime/pi/` | Pi, the Pi runner and the Pi package | not moved yet: `docs/architecture/agent-runtime/pi/` |
+| `src/agent-runtime/pi/` | The Pi runner: a Pi process per thread | [pi.md](documentation/architecture/agent-runtime/pi.md) |
+| `src/agent-runtime/pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills | not moved yet: `docs/architecture/agent-runtime/pi/pi-package/` |
 | `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | not moved yet: `docs/architecture/coordinator-runtime/` |
 | `test/` | Tests, against the built `dist/`, with a fake model | |
 
@@ -36,7 +37,7 @@ The docs are in `documentation/`: one `README.md` (what agentx is, the quick sta
 ### Working on this repo
 
 - Read [documentation/README.md](documentation/README.md) first, then the doc of the module you change; for a module not moved yet, its old doc in `docs/architecture/`.
-- Check Pi's behavior in its source or docs (`node_modules/@earendil-works/pi-coding-agent`) before relying on it, and record what we rely on in [docs/architecture/agent-runtime/pi/](docs/architecture/agent-runtime/pi/pi-reference/README.md).
+- Check Pi's behavior in its source or docs (`node_modules/@earendil-works/pi-coding-agent`) before relying on it, and record what we rely on in the [Pi reference](documentation/architecture/agent-runtime/pi-reference.md).
 - Code: TypeScript, ESM, Node >= 26, tabs. One concept per file, a first-line comment saying what the file is for, a one-line doc comment on every export. Comments explain why, not what. No `any`, no inline imports. Exact dependency versions.
 - After code changes: `pnpm run check`, and `pnpm test` when the queue, the agent's process, `agentx serve` or the Pi package changed. `pnpm run build` writes `dist/`, which the CLI runs from.
 - Instructions, the CLI's hints and the docs use pnpm, and name the command itself (`agentx dev`), not a package script.

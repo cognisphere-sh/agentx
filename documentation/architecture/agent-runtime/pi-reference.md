@@ -1,6 +1,6 @@
 # Pi reference
 
-What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0. Paths are in the Pi repo, under `packages/coding-agent/`. Check them again when upgrading Pi.
+What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0. Paths are in the [Pi repo](https://github.com/earendil-works/pi), under `packages/coding-agent/`; its documentation is the [`docs/` folder](https://github.com/earendil-works/pi/tree/main/packages/coding-agent/docs) there, and the pinned copy has the same files in `node_modules/@earendil-works/pi-coding-agent/docs/`. Check them again when upgrading Pi.
 
 ## Config locations
 
@@ -123,7 +123,7 @@ Sources: `docs/mcp.md`, `docs/extensions.md`, `dist/extensions/mcp/` and pi-mcp'
 
 ## RPC mode
 
-What the Pi runner relies on when it starts Pi for a thread ([Pi runner](../README.md#starting-a-threads-pi-process)). Sources: `docs/rpc.md`, `docs/rpc-extension-ui.md`, `src/modes/rpc/rpc-mode.ts`.
+What the Pi runner relies on when it starts Pi for a thread ([Pi runner](pi.md#a-threads-run)). Sources: `docs/rpc.md`, `docs/rpc-extension-ui.md`, `src/modes/rpc/rpc-mode.ts`.
 
 - `--mode rpc` keeps Pi running with no terminal. It takes the other flags as usual. It reads commands from its input and writes records to its output: one JSON object per line, each ended by a line feed only. Pi waits when nobody reads its output. Diagnostics go to its error output.
 - A session works with no command sent: its extensions start and their timers run. The Pi runner needs nothing more, because the event queue extension delivers the events.

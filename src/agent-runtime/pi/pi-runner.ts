@@ -4,14 +4,36 @@
 // The runner changes an event's status only when a thread's process ends with a failure. Workflow threads are the WorkflowRunner's.
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 // Types only, which the build removes: the runner does not load Pi.
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
-import { piCli, sessionFlags } from "./pi-launch.js";
 import { Queue } from "../events/queue.js";
 
 // How often the queue is checked for threads with work.
 const pollMs = 1000;
+
+/** The Pi CLI this harness pins: Pi's own dependency, never a global `pi` on PATH, so every agent runs the same version. */
+export const piCli = fileURLToPath(new URL("bundle/cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
+
+// agentx's Pi package. Pi loads it from source, so this is the folder in src/, also when this file runs from dist/.
+const piPackage = fileURLToPath(new URL("../../../src/agent-runtime/pi/pi-package", import.meta.url));
+
+/** The folder of the thread `threadId`'s Pi sessions, of the agent in `agentRoot`. */
+export const threadFolder = (agentRoot: string, threadId: string) => join(agentRoot, "storage", "sessions", threadId);
+
+/**
+ * Pi's arguments for a session of the agent in `agentRoot` on the thread `threadId`: agentx's part of the config, so the agent's .pi/settings.json holds only
+ * what its author wrote.
+ */
+export function sessionFlags(agentRoot: string, threadId: string): string[] {
+	// -nc: no AGENTS.md or CLAUDE.md from the agent or its parents.
+	// --approve: trust the agent's .pi/ for this run. Without a terminal Pi cannot ask and would skip .pi/ otherwise.
+	// A thread is a folder of Pi sessions, and its latest session goes on: Pi continues it, or starts one in an empty folder.
+	// RPC mode: Pi stays open until its input closes, and tells its host, the Pi runner, what it does.
+	return ["-nc", "--approve", "-e", piPackage, "--session-dir", threadFolder(agentRoot, threadId), "--continue", "--mode", "rpc"];
+}
 
 // The records in Pi's RPC output that the runner acts on. All others report the session's activity. Pi exports no type for an extension's error.
 type PiRecord = RpcExtensionUIRequest | { type: "extension_error"; event: string; extensionPath: string; error: string };
