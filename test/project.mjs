@@ -205,18 +205,22 @@ export function background(cwd, env, args, entry = cli) {
 
 /**
  * Starts the agent's process, as the coordinator starts it, with `agentx.runner` in its settings: `maxThreads` Pi threads at a time, and a stall time unless the default.
- * `end()` asks it to finish and resolves to its exit status; `stop()` kills it; `exited` resolves to its exit status.
+ * `tell(state)` tells it `drain` or `stop`, as the coordinator does; `end()` asks it to finish and resolves to its exit status; `stop()` kills it; `exited` resolves to its exit status.
  */
 export function runner({ agent, env }, maxThreads = 4, stallSeconds) {
 	editSettings(agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, runner: { ...settings.agentx?.runner, maxThreads, ...(stallSeconds === undefined ? {} : { stallSeconds }) } } }));
 	// What the coordinator writes before it starts an agent; a test's own stand-in for the coordinator has written its own.
 	const config = agentConfigFile(join(agent, "storage"));
 	if (!existsSync(config)) writeFileSync(config, JSON.stringify({ url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent) }));
+	// What the coordinator tells a running agent, in control.json; dated far ahead, so this agent does not take its coordinator for gone.
+	const tell = (state) => writeFileSync(join(agent, "storage", "control.json"), JSON.stringify({ state, at: Date.now() + 86_400_000 }));
+	tell("run");
 	const started = background(agent, env, [], agentProcess);
 	return {
 		...started,
+		tell,
 		end: () => {
-			started.child.kill("SIGINT");
+			tell("drain");
 			return started.exited;
 		},
 		stop: () => {

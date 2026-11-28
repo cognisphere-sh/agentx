@@ -5,17 +5,19 @@ import { hasModelLogin, modelProvider } from "../../agent-runtime/pi/model-login
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { agentsPort } from "../deploy/server-files.js";
-import { onStopSignals } from "../../agent-runtime/supervisor/stop-signals.js";
 
 /**
- * Starts `coordinator` at `port` and says what runs; `stopped` resolves once it has stopped. The first SIGINT or SIGTERM lets running work
- * finish; the second stops it.
+ * Starts `coordinator` at `port` and says what runs; `stopped` resolves once it has stopped. A SIGTERM, as a service manager's stop, lets
+ * running work finish; a SIGINT, as a terminal's Ctrl-C, stops it now.
  */
 export async function runCoordinator(coordinator: Coordinator, port: number): Promise<{ address: string; stopped: Promise<void> }> {
-	const stopped = new Promise<void>((resolve) => onStopSignals((force) => coordinator.stop(force).then(resolve)));
+	const stopped = new Promise<void>((resolve) => {
+		process.on("SIGTERM", () => void coordinator.stop().then(resolve));
+		process.on("SIGINT", () => void coordinator.stop(true).then(resolve));
+	});
 	const address = await coordinator.start(port);
 	const names = coordinator.agents.map((agent) => agent.agent);
-	console.log(`Agents ${names.length === 0 ? "none" : names.join(", ")} on ${address} with services ${coordinator.servicesOn().join(", ")}. Ctrl-C lets running work finish; a second Ctrl-C stops it.`);
+	console.log(`Agents ${names.length === 0 ? "none" : names.join(", ")} on ${address} with services ${coordinator.servicesOn().join(", ")}. Ctrl-C stops it.`);
 	return { address, stopped };
 }
 

@@ -57,7 +57,7 @@ The `EventRouter` takes the inbox one event at a time, and looks again a second 
 
 1. An event whose id is on the queue already is a copy: its marker is deleted, and no router is asked.
 2. An event that names a thread keeps it.
-3. An event without one goes to the agent's router, `.pi/knowledge/router/event_router.ts`, called in a child process for each event, with up to `routerSeconds`. Without the file, or when the router returns nothing, the event goes to `main`.
+3. An event without one goes to the agent's router, `.pi/knowledge/router/event_router.ts`, called in a child process for each event, with up to a minute. Without the file, or when the router returns nothing, the event goes to `main`.
 4. The event goes on the queue with its thread, id and send time. On the thread `pass` it goes on as `passed`, and nothing runs it.
 
 A router that fails (it throws, runs out of time, or names a workflow the agent lacks) counts as one that picked nothing: the event goes to `main` with `agentX-RouterError: <why>`, so no event is stuck and the agent learns that its router broke.
@@ -78,7 +78,7 @@ export default route;
 
 `agentx init-agent` writes one that sends every event to `main`. The developer and the agent both change it, and an edit applies to the next event. A router may read the event's files, import the project's packages, and ask a model.
 
-The first stop signal stops routing after the call in progress. The second ends the call, and its event waits in the inbox for the next start.
+Told to drain, the loop stops after the router call in progress. Told to stop, it ends the call, and its event waits in the inbox for the next start ([the agent's process](runtime.md#the-agents-process)).
 
 ## The queue
 

@@ -26,7 +26,6 @@ export class WorkflowRunner {
 	// The run in progress on each workflow thread.
 	private readonly runs = new Map<string, Call>();
 	private stopping = false;
-	private roundAt = Date.now();
 
 	constructor(private readonly agentRoot: string) {
 		this.queue = new Queue(agentRoot);
@@ -35,7 +34,6 @@ export class WorkflowRunner {
 	/** Runs workflows until `stop` is called and the running ones have ended. */
 	async run(): Promise<void> {
 		while (!this.stopping || this.runs.size > 0) {
-			this.roundAt = Date.now();
 			for (const thread of this.runs.keys()) this.queue.renew(thread);
 			// A thread looked at in this round and not started, such as one whose only event was cut off, is not offered again in it.
 			const looked: string[] = [];
@@ -54,11 +52,6 @@ export class WorkflowRunner {
 	stop(force = false): void {
 		this.stopping = true;
 		if (force) for (const call of this.runs.values()) call.stop();
-	}
-
-	/** When the loop last looked at the queue. Runs go on apart from it. */
-	lastRound(): number {
-		return this.roundAt;
 	}
 
 	private start(thread: string): void {

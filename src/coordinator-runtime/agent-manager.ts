@@ -1,13 +1,10 @@
-// AgentManager: runs one agent's process for the coordinator, which runs the agent in its directory, and keeps it running.
-// It starts the process again after it exits, with a backoff, gives up after repeated restarts, and kills a process whose heartbeat stops.
-// The process is where the agent's sandbox will be: the sandbox step changes how it is started, not the coordinator.
+// AgentManager: keeps one agent running for the coordinator, on a host (agent-host.ts): a process today, a sandbox later.
+// It starts the agent again after it ends, with a backoff, gives up after repeated restarts, and kills one whose heartbeat stops.
+// It tells the agent what to do through control.json in its storage: go on, finish the running work and stop, or stop now.
 
-import { type ChildProcess, spawn } from "node:child_process";
 import { basename } from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-import { lastBeat } from "../agent-runtime/storage.js";
-import { baseEnv } from "./agent-env.js";
+import { lastBeat, writeControl } from "../agent-runtime/storage.js";
+import { type AgentHost, type HostedAgent, processHost } from "./agent-host.js";
 
 /** Where the agent is: `starting` until its first heartbeat, `failed` after it was started again too often. */
 export type AgentState = "starting" | "running" | "restarting" | "failed" | "stopping" | "stopped";
@@ -36,20 +33,19 @@ export interface ManagerLimits {
 	hungMs: number;
 	/** Restarts with no good run between them, after which the agent is failed. */
 	maxRestarts: number;
-	/** How often the heartbeat is checked. */
+	/** How often the heartbeat is checked, and the agent told again what to do, which also tells it that the coordinator is alive. */
 	checkMs: number;
+	/** An agent told to stop now that has not ended after this long is killed. */
+	stopMs: number;
 }
 
 // The limits the coordinator uses.
-const managerLimits: ManagerLimits = { firstDelayMs: 1000, lastDelayMs: 60_000, goodRunMs: 600_000, hungMs: 60_000, maxRestarts: 5, checkMs: 5000 };
-
-// The agent runtime's own entry, run with this Node, so the agent runs the same agentx as the coordinator, without the CLI.
-const agentProcess = fileURLToPath(new URL("../agent-runtime/supervisor/agent-process.js", import.meta.url));
+const managerLimits: ManagerLimits = { firstDelayMs: 1000, lastDelayMs: 60_000, goodRunMs: 600_000, hungMs: 60_000, maxRestarts: 5, checkMs: 5000, stopMs: 10_000 };
 
 /** Runs and watches the agent in `root`. */
 export class AgentManager {
 	readonly agent: string;
-	private child: ChildProcess | undefined;
+	private child: HostedAgent | undefined;
 	private state: AgentState = "stopped";
 	private since = Date.now();
 	private restarts = 0;
@@ -57,7 +53,9 @@ export class AgentManager {
 	private startedAt = 0;
 	// Whether to start the agent once it has stopped, for a restart; a stop in between clears it.
 	private startWhenStopped = false;
-	// Why the manager killed the process itself, when it did.
+	// What the agent was last told to do.
+	private told: "run" | "drain" | "stop" = "run";
+	// Why the manager killed the agent itself, when it did.
 	private killedFor: string | undefined;
 	private timer: NodeJS.Timeout | undefined;
 	private watch: NodeJS.Timeout | undefined;
@@ -67,9 +65,9 @@ export class AgentManager {
 	constructor(
 		/** The agent's directory. */
 		readonly root: string,
-		/** The agent's storage folder, where it writes its heartbeat. */
+		/** The agent's storage folder, where it writes its heartbeat and reads what it is told. */
 		private readonly storage: string,
-		private readonly args: string[] = [agentProcess],
+		private readonly host: AgentHost = processHost(),
 		private readonly limits: ManagerLimits = managerLimits,
 	) {
 		this.agent = basename(root);
@@ -81,38 +79,35 @@ export class AgentManager {
 		this.restarts = 0;
 		this.stopped = new Promise((resolve) => (this.resolveStopped = resolve));
 		clearInterval(this.watch);
-		this.watch = setInterval(() => this.checkHeartbeat(), this.limits.checkMs);
+		this.watch = setInterval(() => this.check(), this.limits.checkMs);
 		this.launch();
 	}
 
-	// Starts the process, the first time or again after it exited.
+	// Starts the agent, the first time or again after it ended.
 	private launch(): void {
 		this.startedAt = Date.now();
 		this.killedFor = undefined;
-		// A process group of its own, so a terminal's Ctrl-C reaches only the coordinator, which decides what it means.
-		// The IPC channel is the agent's lifeline: the agent's process ends at once when it closes, as when the coordinator is killed.
-		// Nothing of the coordinator's environment but what a process needs: the rest of the agent's variables are in its agent.json.
-		const child = spawn(process.execPath, this.args, { cwd: this.root, env: baseEnv(), detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
-		this.child = child;
+		// Before it starts, so it never reads what an earlier one was told.
+		this.told = "run";
+		writeControl(this.storage, "run");
 		this.set("starting");
-		createInterface({ input: child.stdout! }).on("line", (line) => console.log(`${this.agent}: ${line}`));
-		createInterface({ input: child.stderr! }).on("line", (line) => console.error(`${this.agent}: ${line}`));
-		child.once("error", (error) => console.error(`${this.agent}: could not start: ${error.message}`));
-		child.once("exit", (code, signal) => this.exited(code, signal));
+		this.child = this.host.start(this.root, (how) => this.exited(how));
 	}
 
-	/** First call: the agent finishes its running work and stops. With `force`: it stops running work now. Resolves when its process has exited. */
+	/** First call: the agent finishes its running work and stops. With `force`: it stops running work now. Resolves when it has ended. */
 	stop(force = false): Promise<void> {
 		this.startWhenStopped = false;
 		if (this.state === "stopped") return this.stopped;
-		clearTimeout(this.timer);
 		if (this.child === undefined) {
+			// It waited to be started again.
+			clearTimeout(this.timer);
 			this.finish();
 			return this.stopped;
 		}
-		// The agent's process takes a first SIGTERM as a drain and a second as a stop.
-		if (this.state !== "stopping") this.child.kill("SIGTERM");
-		if (force) this.child.kill("SIGTERM");
+		// A stop now is not taken back by a later stop that would let work finish.
+		if (force && this.told !== "stop") this.timer = setTimeout(() => this.child?.kill(), this.limits.stopMs);
+		if (this.told !== "stop") this.told = force ? "stop" : "drain";
+		writeControl(this.storage, this.told);
 		this.set("stopping");
 		return this.stopped;
 	}
@@ -128,7 +123,7 @@ export class AgentManager {
 
 	/** The agent's state, for `/agents`. */
 	status(): AgentStatus {
-		return { agent: this.agent, state: this.state, since: this.since, restarts: this.restarts, lastExit: this.lastExit, pid: this.child?.pid ?? null };
+		return { agent: this.agent, state: this.state, since: this.since, restarts: this.restarts, lastExit: this.lastExit, pid: this.child?.id ?? null };
 	}
 
 	private set(state: AgentState): void {
@@ -136,9 +131,10 @@ export class AgentManager {
 		this.state = state;
 	}
 
-	private exited(code: number | null, signal: NodeJS.Signals | null): void {
+	private exited(how: string): void {
 		this.child = undefined;
-		this.lastExit = this.killedFor ?? (signal === null ? `exited with code ${code}` : `stopped by ${signal}`);
+		this.lastExit = this.killedFor ?? how;
+		clearTimeout(this.timer);
 		if (this.state === "stopping") return this.finish();
 		if (Date.now() - this.startedAt >= this.limits.goodRunMs) this.restarts = 0;
 		if (this.restarts >= this.limits.maxRestarts) {
@@ -159,18 +155,16 @@ export class AgentManager {
 		this.resolveStopped();
 	}
 
-	// Only a heartbeat written since this process started counts, so a file an earlier process left says nothing about this one.
-	private checkHeartbeat(): void {
-		if ((this.state !== "starting" && this.state !== "running") || this.child?.pid === undefined) return;
+	// Tells the agent again what to do, so it knows the coordinator is alive, and checks its heartbeat. Only a heartbeat written since this
+	// agent started counts, so a file an earlier one left says nothing about this one.
+	private check(): void {
+		if (this.child === undefined) return;
+		writeControl(this.storage, this.told);
+		if (this.state !== "starting" && this.state !== "running") return;
 		const beat = lastBeat(this.storage);
 		if (beat >= this.startedAt && this.state === "starting") this.set("running");
 		if (Date.now() - Math.max(beat, this.startedAt) <= this.limits.hungMs) return;
 		this.killedFor = `was hung: no heartbeat for ${this.limits.hungMs / 1000} s, and was killed`;
-		try {
-			// The whole group, so what it started goes too.
-			process.kill(-this.child.pid, "SIGKILL");
-		} catch {
-			// It has just ended.
-		}
+		this.child.kill();
 	}
 }

@@ -1,5 +1,5 @@
 // `agentx dev`: runs a project on a laptop. It logs in each agent that lacks a model login, runs the project's deploy/check.sh, opens an ngrok tunnel so outside services
-// reach the agents, and runs the agents, as agentx serve does, and the web app, with next dev. The first Ctrl-C lets running work finish.
+// reach the agents, and runs the agents, as agentx serve does, and the web app, with next dev. Ctrl-C stops it at once.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";

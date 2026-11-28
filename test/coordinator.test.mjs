@@ -11,6 +11,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { callService } from "../dist/agent-runtime/coordinator-call.js";
 import { read } from "../dist/agent-runtime/events/event-router.js";
+import { processHost } from "../dist/coordinator-runtime/agent-host.js";
 import { AgentManager } from "../dist/coordinator-runtime/agent-manager.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { Service } from "../dist/coordinator-runtime/service.js";
@@ -26,14 +27,14 @@ before(async () => {
 after(() => model.close());
 
 /** Limits that make a test of the AgentManager quick. */
-const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, maxRestarts: 5, checkMs: 50 };
+const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, maxRestarts: 5, checkMs: 50, stopMs: 100 };
 
 /** An AgentManager for a scratch agent directory whose process runs `script`, stopped when the test ends. */
 function manager(t, script) {
 	const root = mkdtempSync(join(tmpdir(), "agentx-manager-"));
 	mkdirSync(join(root, "storage"));
 	writeFileSync(join(root, "process.mjs"), script);
-	const managed = new AgentManager(root, join(root, "storage"), [join(root, "process.mjs")], quick);
+	const managed = new AgentManager(root, join(root, "storage"), processHost(join(root, "process.mjs")), quick);
 	t.after(() => managed.stop(true));
 	return { root, managed };
 }
@@ -345,7 +346,7 @@ test("the scheduler fires nothing while the coordinator stops", () => {
 	assert.ok(existsSync(join(main, "storage", "schedule-state.json")));
 });
 
-test("a killed agent process is started again; the API stops and starts an agent; Ctrl-C lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
+test("a killed agent process is started again; the API stops and starts an agent; a SIGTERM lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
 	const project = createAgent(model.port);
 	// An agent whose the agent's process stops at once: its settings are wrong.
 	addAgent(project, "broken", { runner: { maxThreads: -1 } });
@@ -373,19 +374,19 @@ test("a killed agent process is started again; the API stops and starts an agent
 
 	const id = await send(project, "--thread-id", "main", "[sleep 2] finish me");
 	await until(() => events(project.agent).find((found) => found.id === id)?.entryId);
-	// To the whole process group, as a terminal sends it.
-	process.kill(-server.child.pid, "SIGINT");
+	// As a service manager stops it.
+	server.child.kill("SIGTERM");
 	assert.equal(await server.exited, 0);
 	assert.equal(events(project.agent).find((found) => found.id === id).status, "done");
 	assert.equal(alive(again.pid), false);
 });
 
-test("killing agentx serve ends the agents' processes", async (t) => {
+test("killing agentx serve ends the agents' processes, once they have not heard from it for half a minute", async (t) => {
 	const project = createAgent(model.port);
 	const server = await serve(t, project);
 	const pid = await until(async () => (await server.get("/agents")).body.agents[0]?.pid);
 	server.child.kill("SIGKILL");
-	await until(() => !alive(pid), 10_000);
+	await until(() => !alive(pid), 45_000);
 });
 
 test("services start with their config, with the value of each \"$NAME\" in it and without one that has none, and the public URL, poll without overlap, serve their routes under /services/<name>/, private with the API token or public, and stop last; one that fails to start is off", async (t) => {
@@ -965,7 +966,7 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 
 	// An album on its way in when the service stops goes in before it stops, after the agent has: it waits in the inbox, with its file.
 	assert.equal(await post(part(14, 24, "g2", "last")), 200);
-	process.kill(-server.child.pid, "SIGINT");
+	server.child.kill("SIGTERM");
 	assert.equal(await server.exited, 0);
 	const inbox = join(project.agent, "storage", "workspace", "inbox");
 	const waiting = readdirSync(join(inbox, ".pending")).map((name) => read(inbox, name.replace(/^\d+-/, "")));

@@ -313,11 +313,10 @@ test("a forced stop ends the running threads at once, and their events wait for 
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 30] long" });
 	const server = start();
 	await until(() => event(id).entryId);
-	// The first signal lets the run finish; the second stops it.
-	server.child.kill("SIGINT");
-	await sleep(500);
+	// Told to stop, not to drain: the run is ended.
 	const stoppedAt = Date.now();
-	assert.equal(await server.end(), 0);
+	server.tell("stop");
+	assert.equal(await server.exited, 0);
 	assert.ok(Date.now() - stoppedAt < 10_000, "the run is not waited for");
 	assert.deepEqual([event(id).status, event(id).attempts], ["queued", 1]);
 });
@@ -556,7 +555,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 			["knowledge/skills"],
 			{
 				systemPrompt: ["knowledge/system_prompt"],
-				runner: { maxThreads: 4, stallSeconds: 600, routerSeconds: 60 },
+				runner: { maxThreads: 4, stallSeconds: 600 },
 				memory: { compaction: { enabled: true, foldNudgeEvery: 0.1 } },
 			},
 		],

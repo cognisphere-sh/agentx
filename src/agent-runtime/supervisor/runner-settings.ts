@@ -10,11 +10,9 @@ export interface RunnerSettings {
 	maxThreads: number;
 	/** A Pi process that writes nothing this long is stopped. */
 	stallSeconds: number;
-	/** How long the router may take for one event. */
-	routerSeconds: number;
 }
 
-const defaults: RunnerSettings = { maxThreads: 4, stallSeconds: 600, routerSeconds: 60 };
+const defaults: RunnerSettings = { maxThreads: 4, stallSeconds: 600 };
 
 /** The agent's limits: its settings over the defaults, key by key. Throws on a value that is not a number above 0. */
 export function runnerSettings(agentRoot: string): RunnerSettings {

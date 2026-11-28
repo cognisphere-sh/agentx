@@ -1,11 +1,15 @@
-// The process the coordinator starts for one agent, in the agent's directory: it runs the agent until it is stopped, routing its events and running
-// its Pi threads and its workflows. The first SIGINT or SIGTERM lets running work finish; the second stops it.
+// The process that runs one agent, in the agent's directory, until the coordinator tells it to stop: it routes the agent's events and runs its Pi threads
+// and its workflows. Everything between it and the coordinator is in the agent's storage, so it runs the same in a sandbox: agent.json, what the
+// coordinator gave it; control.json, whether to go on, finish the running work and stop, or stop now; and its own heartbeat.
 
 import { basename } from "node:path";
 import { agentConfig } from "../coordinator-call.js";
+import { control, storageOf } from "../storage.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
 import { runnerSettings } from "./runner-settings.js";
-import { onStopSignals } from "./stop-signals.js";
+
+// How often the agent reads what the coordinator tells it.
+const controlMs = 1000;
 
 try {
 	const agentRoot = process.cwd();
@@ -14,15 +18,16 @@ try {
 	const settings = runnerSettings(agentRoot);
 	const supervisor = new AgentSupervisor(agentRoot, settings);
 	console.log(`Running agent "${basename(agentRoot)}", up to ${settings.maxThreads} Pi threads at once.`);
-	onStopSignals((force) => supervisor.stop(force));
-	// The IPC channel closes when the coordinator is gone, even killed, and the agent ends with it at once. Its Pi processes end as their input closes,
-	// and its router and workflow processes as their own channels close.
-	const lifeline = () => process.exit(1);
-	process.once("disconnect", lifeline);
+	let told = "run";
+	const watch = setInterval(() => {
+		const state = control(storageOf(agentRoot));
+		if (state === told || state === "run") return;
+		told = state;
+		// `drain`: no new work, and running work finishes. `stop`, also when the coordinator is gone: running work stops now.
+		supervisor.stop(state === "stop");
+	}, controlMs);
 	await supervisor.run();
-	// An open channel would keep this process running.
-	process.off("disconnect", lifeline);
-	process.disconnect?.();
+	clearInterval(watch);
 } catch (error) {
 	console.error((error as Error).message);
 	process.exit(1);

@@ -21,9 +21,9 @@ This file is the only doc of the CLI: a change to the CLI changes this file and 
 | `agentx init-project [name]` | Creates `<name>/` from the project template, or fills the current directory, which must be empty. Pins agentx at its own version and runs `git init`, which keeps Pi from loading skills of the folders above. |
 | `agentx init-agent <name>` | Creates `agentx/agents/<name>` from the agent template, with its storage, and lists it in `agentx.json`, with its Composio and Telegram entries. Adds a commented-out line to `agentx/.env` for each variable `agentx.json` now names. |
 | `agentx upgrade-project` | Installs the latest agentx with pnpm, then lets the new copy add to the project and each agent what its templates have and they lack. Prints each change. |
-| `agentx serve [--port <port>]` | Runs the [coordinator](../../docs/architecture/coordinator-runtime/README.md): every agent and the services, with the API on `127.0.0.1:3100`. Asks nothing, and logs each agent with no model login. |
+| `agentx serve [--port <port>]` | Runs the [coordinator](../../docs/architecture/coordinator-runtime/README.md): every agent and the services, with the API on `127.0.0.1:3100`. Asks nothing, and logs each agent with no model login. A SIGTERM, as a service manager's stop, lets running work finish; Ctrl-C stops at once. |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |
-| `agentx server setup\|start\|stop\|status\|logs` | Runs the project on an Ubuntu server ([below](#agentx-server)). |
+| `agentx server setup\|start\|stop [--force]\|status\|logs` | Runs the project on an Ubuntu server ([below](#agentx-server)). |
 | `agentx login [<provider>]` | Logs the project in to a model provider with Pi's own login, or without a name to each provider its agents use. Every agent uses the login. |
 | `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a thread of an agent: its sessions and its episodes in the agent's memory. Asks first, and refuses while the thread is running or has events waiting. |
 
@@ -75,7 +75,7 @@ Then they run the project's `deploy/check.sh`, and a failure stops them. `server
 2. Does the checks above.
 3. Runs the coordinator and `next dev`.
 
-The first Ctrl-C lets the agents finish their running work. A Telegram bot and a Composio project each send to one address, so a laptop's `agentx/.env` holds bots and a Composio key of its own.
+Ctrl-C stops everything at once; an event whose run was cut off is tried again at the next start. A Telegram bot and a Composio project each send to one address, so a laptop's `agentx/.env` holds bots and a Composio key of its own.
 
 ### `agentx server`
 
@@ -87,7 +87,7 @@ For Ubuntu, as the user who runs the project; it calls `sudo` itself for what ne
 |---|---|
 | `setup` | Makes the server ready, doing only what is missing: lingering, so the services start at boot; Caddy, with a certificate for the domain of `publicUrl`; the system libraries of the agents' Chrome; `deploy/setup.sh`. |
 | `start` | Does the checks above, builds the web app, and starts both services, again when they run. Running agents finish their work first. |
-| `stop` | Stops both, and they stay stopped after a reboot. |
+| `stop [--force]` | Stops both, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services with their latest log lines. |
 | `logs` | Follows both logs. |
 

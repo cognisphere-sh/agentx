@@ -2,7 +2,7 @@
 // It lives in the project's central folder, agentx/storage/<agent>/, and the agent reaches it as storage/ in its own directory: a link, and in a sandbox a mount.
 // So everything inside the agent says storage/, and the coordinator uses the central folder.
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
 /** The `agentx/` directory of the agent in `agentRoot`, which is agentx/agents/<name>. */
@@ -54,5 +54,33 @@ export function lastBeat(storage: string): number {
 		return Number(readFileSync(heartbeatFile(storage), "utf8"));
 	} catch {
 		return 0;
+	}
+}
+
+/** What the coordinator tells a running agent, in its storage: go on, finish the running work and stop, or stop now; and when it last said so. */
+export interface Control {
+	state: "run" | "drain" | "stop";
+	at: number;
+}
+
+/** How long an agent goes on without hearing from the coordinator, which writes the control file every few seconds: after that the coordinator is gone, and the agent stops. */
+export const goneMs = 30_000;
+
+const controlFile = (storage: string) => join(storage, "control.json");
+
+/** Tells the agent whose storage folder is `storage` its `state`, now. Written beside and renamed, so the agent never reads half of it. */
+export function writeControl(storage: string, state: Control["state"]): void {
+	const file = controlFile(storage);
+	writeFileSync(`${file}.new`, JSON.stringify({ state, at: Date.now() } satisfies Control));
+	renameSync(`${file}.new`, file);
+}
+
+/** What the agent whose storage folder is `storage` is to do now: what the coordinator last said, or `stop` when it said nothing for `goneMs`, or never. */
+export function control(storage: string): Control["state"] {
+	try {
+		const { state, at } = JSON.parse(readFileSync(controlFile(storage), "utf8")) as Control;
+		return Date.now() - at > goneMs ? "stop" : state;
+	} catch {
+		return "stop";
 	}
 }

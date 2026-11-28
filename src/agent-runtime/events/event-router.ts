@@ -17,6 +17,8 @@ import { loadWorkflows, type WorkflowDefinition } from "../workflows/workflows.j
 
 // How often the inbox is checked when it is empty.
 const pollMs = 1000;
+// How long the router may take for one event.
+const routerMs = 60_000;
 
 // The router, from the agent directory, which its developer and the agent both edit. It may be missing.
 const router = join(".pi", "knowledge", "router", "event_router.ts");
@@ -60,19 +62,14 @@ export function read(box: string, id: string): Mail | undefined {
 	return mail as Mail;
 }
 
-/** Takes the inbox of the agent in `agentRoot` into its queue, oldest first, with up to `routerMs` for each router call of an event without a thread. */
+/** Takes the inbox of the agent in `agentRoot` into its queue, oldest first, with up to a minute for each router call of an event without a thread. */
 export class EventRouter {
 	private readonly queue: Queue;
 	private readonly inbox: string;
 	private stopping = false;
 	private call: Call | undefined;
-	// When the loop last looked at the inbox.
-	private roundAt = Date.now();
 
-	constructor(
-		private readonly agentRoot: string,
-		private readonly routerMs: number,
-	) {
+	constructor(private readonly agentRoot: string) {
 		this.queue = new Queue(agentRoot);
 		this.inbox = inbox(storageOf(agentRoot));
 	}
@@ -80,14 +77,12 @@ export class EventRouter {
 	/** Takes events until `stop` is called. A router call in progress ends first. */
 	async run(): Promise<void> {
 		while (!this.stopping) {
-			this.roundAt = Date.now();
 			let took = false;
 			// The markers are listed once, so a backlog costs one listing.
 			for (const marker of pending(this.inbox)) {
 				took = true;
 				await this.takeOne(marker);
 				if (this.stopping) break;
-				this.roundAt = Date.now();
 			}
 			if (!took) await sleep(pollMs);
 		}
@@ -98,11 +93,6 @@ export class EventRouter {
 	stop(force = false): void {
 		this.stopping = true;
 		if (force) this.call?.stop();
-	}
-
-	/** When the loop last looked at the inbox; now while it waits for a router call, which has a time limit of its own. */
-	lastRound(): number {
-		return this.call === undefined ? this.roundAt : Date.now();
 	}
 
 	// Adds the event of a marker to the queue, and ends its wait: deletes the marker.
@@ -148,7 +138,7 @@ export class EventRouter {
 
 	// What the router answered: a thread, none, or why it failed; undefined when the call was stopped.
 	private async ask(event: Event, workflows: Map<string, WorkflowDefinition>): Promise<{ thread?: string } | { why: string } | undefined> {
-		this.call = callFunction(this.agentRoot, join(this.agentRoot, router), event, { kind: "router", workflows: [...workflows.values()].map(({ name, description }) => ({ name, description })) }, this.routerMs, () => {});
+		this.call = callFunction(this.agentRoot, join(this.agentRoot, router), event, { kind: "router", workflows: [...workflows.values()].map(({ name, description }) => ({ name, description })) }, routerMs, () => {});
 		const outcome = await this.call.done;
 		this.call = undefined;
 		if ("kind" in outcome && outcome.kind === "stopped") return undefined;

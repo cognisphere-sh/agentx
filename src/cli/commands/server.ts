@@ -17,7 +17,8 @@ import { run } from "../deploy/system.js";
 const usage = `usage, on the server, in the project's root, agentx/ or agentx/agents/:
   agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, the model logins, then deploy/setup.sh
   agentx server start      build the web app, then start it and the agents, again when they run, and at every boot from now on
-  agentx server stop       stop both, the agents once their running work is done, and keep them stopped
+  agentx server stop [--force]
+                           stop both, the agents once their running work is done, or now with --force, and keep them stopped
   agentx server status     whether each runs, with its latest log lines
   agentx server logs [journalctl options]
                            follow both logs, such as with --since today`;
@@ -25,7 +26,8 @@ const usage = `usage, on the server, in the project's root, agentx/ or agentx/ag
 /** Runs `agentx server <action> ...` for the project whose root, agentx/ or agentx/agents/ is `cwd`. */
 export async function server(cwd: string, args: string[]): Promise<void> {
 	const [action, ...rest] = args;
-	if (!["setup", "start", "stop", "status", "logs"].includes(action ?? "") || (action !== "logs" && rest.length > 0)) throw new Error(usage);
+	const force = action === "stop" && rest.length === 1 && rest[0] === "--force";
+	if (!["setup", "start", "stop", "status", "logs"].includes(action ?? "") || (action !== "logs" && rest.length > 0 && !force)) throw new Error(usage);
 	if (process.platform !== "linux") throw new Error("agentx server runs on the project's Ubuntu server. On this machine, run the project with agentx dev.");
 	if (process.getuid?.() === 0) throw new Error("Run agentx server as the user who runs the project, without sudo: it asks for the sudo password when it needs it.");
 	const agentX = projectAgentX(cwd);
@@ -34,7 +36,9 @@ export async function server(cwd: string, args: string[]): Promise<void> {
 	if (action === "setup") await setUpServer(agentX);
 	else if (action === "start") await start(agentX, agents, web);
 	else if (action === "stop") {
-		console.log("Stopping the web app, and the agents once their running work is done (up to 10 minutes).");
+		console.log(force ? "Stopping the web app and the agents now." : "Stopping the web app, and the agents once their running work is done (up to 10 minutes).");
+		// agentx serve takes a SIGINT as a stop now, when it runs; the stop that follows is its SIGTERM, which then finds nothing left to finish.
+		if (force) run("systemctl", ["--user", "kill", "--signal=SIGINT", "--kill-whom=main", agents], true);
 		systemctl("disable", "--now", web, agents);
 	} else if (action === "status") systemctl("status", "--no-pager", "--lines=20", web, agents);
 	else run("journalctl", ["--user", `--unit=${web}`, `--unit=${agents}`, "--follow", "--lines=100", ...rest]);

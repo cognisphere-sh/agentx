@@ -115,25 +115,22 @@ test("the router's answer puts the event on its thread, the router can import th
 	assert.equal(event(given).metadata["agentX-RouterError"], undefined);
 });
 
-test("a router that throws, hangs or names a missing workflow sends the event to main with agentX-RouterError, and the event keeps why", async (t) => {
+test("a router that throws or names a missing workflow sends the event to main with agentX-RouterError, and the event keeps why", async (t) => {
 	const { project, event, send, start, reach, file } = await setup(t);
 	file(routerFile, testRouter);
-	editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, runner: { routerSeconds: 2 } } }));
-	const [threw, hung, missing, bad] = [await send("route: throw"), await send("route: hang"), await send("route: workflow.nope"), await send("route: no/good")];
+	const [threw, missing, bad] = [await send("route: throw"), await send("route: workflow.nope"), await send("route: no/good")];
 	start();
-	for (const id of [threw, hung, missing, bad]) await reach("done", id);
+	for (const id of [threw, missing, bad]) await reach("done", id);
 	assert.deepEqual(
-		[threw, hung, missing, bad].map((id) => [event(id).threadId, event(id).metadata["agentX-RouterError"].split(": ")[1]]),
+		[threw, missing, bad].map((id) => [event(id).threadId, event(id).metadata["agentX-RouterError"].split(": ")[1]]),
 		[
 			["main", "failed"],
-			["main", "timeout"],
 			["main", "unknown workflow"],
 			["main", "bad answer"],
 		],
 	);
 	// Why, in one line the model sees with the event.
 	assert.equal(event(threw).metadata["agentX-RouterError"], `${routerFile}: failed: the router broke`);
-	assert.match(event(hung).metadata["agentX-RouterError"], /^\.pi\/knowledge\/router\/event_router\.ts: timeout: it took longer than 2 s/);
 
 	// No sender can name it, so a router failure cannot be faked.
 	await assert.rejects(send("--meta", "agentX-RouterError=fake", "hello"), { message: /Invalid metadata name "agentX-RouterError"/ });
@@ -287,37 +284,23 @@ test("after the agent's process is killed during a run, the next one fails the e
 	assert.equal(event(id).attempts, 1);
 });
 
-test("a terminal's Ctrl-C lets a running thread finish, also with a SIGTERM right after it, and the agent's process then exits 0", async (t) => {
+test("told to drain, the agent's process lets a running thread finish and exits 0; one whose coordinator is gone stops", async (t) => {
 	const { project, event, send, start, reach } = await setup(t);
 	const id = await send("--thread-id", "main", "[sleep 2] finish me");
 	const server = start();
 	await until(() => event(id)?.entryId);
 	assert.ok(Date.now() - Number(readFileSync(join(project.agent, "storage", "heartbeat"), "utf8")) < 15_000, "the heartbeat is fresh");
-	// To the whole process group, as a terminal sends it: Pi has a group of its own, so only the agent's process gets it.
-	process.kill(-server.child.pid, "SIGINT");
-	process.kill(-server.child.pid, "SIGTERM");
-	assert.equal(await server.exited, 0);
+	assert.equal(await server.end(), 0);
 	assert.equal(event(id).status, "done");
+
+	// The coordinator writes control.json every few seconds: one written a minute ago means it is gone.
+	const orphan = start();
+	await until(() => /Running agent/.test(orphan.output()));
+	writeFileSync(join(project.agent, "storage", "control.json"), JSON.stringify({ state: "run", at: Date.now() - 60_000 }));
+	assert.equal(await orphan.exited, 0);
 });
 
-test("a SIGINT and a SIGTERM within a second of each other are one stop, also in the other order, and a later one stops the work", () => {
-	// In a process of its own, with the signals emitted in a set order: a busy process can take the real ones in either.
-	const stopSignals = new URL("../dist/agent-runtime/supervisor/stop-signals.js", import.meta.url).href;
-	const script = `
-		const { onStopSignals } = await import(${JSON.stringify(stopSignals)});
-		const forces = [];
-		onStopSignals((force) => forces.push(force));
-		process.emit("SIGTERM");
-		process.emit("SIGINT");
-		await new Promise((resolve) => setTimeout(resolve, 1100));
-		process.emit("SIGINT");
-		console.log(JSON.stringify(forces));
-	`;
-	const { stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-	assert.equal(stdout.trim(), "[false,true]", stderr);
-});
-
-test("a loop that crashes is started again, and its work goes on", async (t) => {
+test("a loop that crashes ends the agent's process, which says why, and the next process takes the work up", async (t) => {
 	const { project, event, send, start, reach, file } = await setup(t);
 	// The inbox's markers cannot be listed while .pending is a file, so the router's loop crashes.
 	file(routerFile, testRouter);
@@ -325,11 +308,13 @@ test("a loop that crashes is started again, and its work goes on", async (t) => 
 	const markers = join(project.agent, "storage", "workspace", "inbox", ".pending");
 	renameSync(markers, `${markers}-aside`);
 	writeFileSync(markers, "");
-	const server = start();
-	await until(() => /router: the loop crashed/.test(server.output()));
-	assert.match(server.output(), /router: starting the loop again in 1 s/);
+	const crashed = start();
+	assert.equal(await crashed.exited, 1);
+	assert.match(crashed.output(), /router: the loop crashed/);
+	// The coordinator starts the agent's process again.
 	rmSync(markers);
 	renameSync(`${markers}-aside`, markers);
+	start();
 	await reach("done", id);
 	assert.equal(event(id).threadId, "main");
 });

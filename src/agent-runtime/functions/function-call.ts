@@ -1,6 +1,6 @@
 // Calls code the agent or its developer wrote, a router or a workflow, in a child process of its own (function-host.ts), so the code cannot stall or crash the agent's process.
 // The job goes to the child and the outcome comes back over the IPC channel, because the code may print anything. The child has its own process group,
-// so a terminal's Ctrl-C reaches only the agent's process, and a kill ends whatever the code started too.
+// so a terminal's Ctrl-C does not reach it, and a kill ends whatever the code started too.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";

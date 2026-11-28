@@ -27,8 +27,6 @@ export class PiRunner {
 	// When each Pi process last wrote to its output. Pi writes while a run makes progress: the model's text, tool calls, tool output.
 	private readonly heardAt = new Map<ChildProcessWithoutNullStreams, number>();
 	private stopping = false;
-	// When the loop last looked at the queue.
-	private roundAt = Date.now();
 
 	constructor(
 		private readonly agentRoot: string,
@@ -41,7 +39,6 @@ export class PiRunner {
 	/** Serves the queue until `stop` is called and the running threads have finished. */
 	async run(): Promise<void> {
 		while (!this.stopping || this.workers.size > 0) {
-			this.roundAt = Date.now();
 			// The runner starts no second process for a thread it is running, so a worker that is stuck would keep its thread and its place forever.
 			for (const [threadId, child] of this.workers) {
 				// Its lease ran out: its main thread is blocked, and only SIGKILL ends it. Its exit is handled as any death.
@@ -74,14 +71,9 @@ export class PiRunner {
 		if (force) for (const child of this.workers.values()) child.kill("SIGTERM");
 	}
 
-	/** When the loop last looked at the queue. */
-	lastRound(): number {
-		return this.roundAt;
-	}
-
 	// One worker: the thread's Pi session in a process of its own.
 	// In RPC mode Pi stays open until its input closes, so a session ends when it decides to, and at the latest with the runner.
-	// In a process group of its own, so that a terminal's Ctrl-C reaches only the agent's process, which lets the run finish; Pi ends on SIGINT at once.
+	// In a process group of its own, so that a terminal's Ctrl-C does not reach Pi, which ends on SIGINT at once: the agent's process decides when a session stops.
 	private work(threadId: string): void {
 		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId)], {
 			cwd: this.agentRoot,

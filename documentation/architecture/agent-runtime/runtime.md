@@ -2,12 +2,11 @@
 
 The code that runs one agent, in `src/agent-runtime/`. The coordinator starts one process per agent; that process routes the agent's events and runs its Pi threads and workflows, with nobody watching.
 
-This file covers what every part of the runtime shares: what the coordinator gives an agent, its storage, its browser, and the small helpers. Each module below gets a file of its own in this folder, named after it; until it is moved, its link goes to the old docs.
+This file covers what every part of the runtime shares: the contract with the coordinator, the agent's process, its storage, its browser, and the small helpers. Each module below gets a file of its own in this folder, named after it; until it is moved, its link goes to the old docs.
 
 | Module | Code | Covers |
 |---|---|---|
 | [agent](../../../docs/architecture/agent-runtime/agent/README.md) | `templates/agent/` | The agent directory: its settings and its knowledge |
-| [supervisor](../../../docs/architecture/agent-runtime/supervisor/README.md) | `supervisor/` | The agent's process: three loops, the heartbeat, stopping |
 | [events](events.md) | `events/` | The inbox, the queue and the router loop |
 | [workflows](../../../docs/architecture/agent-runtime/workflows/README.md) | `workflows/` | Events handled by a script |
 | [functions](../../../docs/architecture/agent-runtime/functions/README.md) | `functions/` | Calling a router or a workflow in a child process |
@@ -17,10 +16,49 @@ This file covers what every part of the runtime shares: what the coordinator giv
 ## Design
 
 - **The agent reads no project config.** `agentx.json` and `agentx/.env` are the coordinator's. Everything an agent needs from them, the coordinator writes into `storage/agent.json` before it starts the agent, its variables included.
+- **Files and calls, nothing else, between the coordinator and an agent.** So an agent runs the same as a process on the coordinator's machine or in a sandbox: only what starts and kills it differs ([the contract](#the-contract-with-the-coordinator)).
+- **One way to restart.** A loop that crashes ends the agent's process, and the coordinator starts it again.
 - **The agent holds no secret.** It calls the coordinator's services, which add the credentials.
 - **State is apart from the definition.** What is checked in is the agent's directory. What changes while it runs is in its storage, which is gitignored.
 - **One time zone.** Every process runs in the project's, so no code passes a zone around.
 - **Tools as they are.** Pi and the browser are the pinned ones, set up through their own settings and variables, with no code of agentx's around them.
+
+## The contract with the coordinator
+
+| Direction | Carrier | Says |
+|---|---|---|
+| Coordinator to agent | `storage/agent.json` | What the agent is given, once, before it starts ([below](#agentjson)) |
+| Coordinator to agent | `storage/workspace/inbox/` | Events ([events](events.md#the-inbox)) |
+| Coordinator to agent | `storage/control.json` | What to do: `run`, `drain` (finish the running work and stop) or `stop` (stop now); and that the coordinator is alive |
+| Agent to coordinator | `storage/heartbeat` | That the agent's process is alive |
+| Agent to coordinator | HTTP, with the agent's token | Calls to the coordinator's services ([below](#calling-the-coordinators-services)) |
+
+Everything is a file in the agent's storage or a call out, so it holds whether the storage is a folder or a sandbox's mount. What cannot be a file is starting the agent and ending it hard. That is the coordinator's `AgentHost` (`src/coordinator-runtime/agent-host.ts`): `start(root, onExit)`, which returns a `kill()`. The one host today runs the agent as a process on the coordinator's machine; a sandbox will be another host, and nothing else changes.
+
+- **`control.json`** is `{ "state", "at" }`. The coordinator writes it before it starts the agent and every 5 s after, and at once when the state changes. The agent reads it every second. One not written for 30 s means the coordinator is gone, and the agent stops as if told to.
+- **`heartbeat`** holds the time. The agent's process writes it every 10 s. An agent is `starting` until its first one; with none for a minute the coordinator kills it and starts it again.
+- An agent told to stop that has not ended after 10 s is killed.
+
+## The agent's process
+
+`supervisor/agent-process.ts` is what a host runs, in the agent's directory. It sets the variables of `agent.json` on itself, then runs the `AgentSupervisor` (`supervisor/agent-supervisor.ts`), which runs three loops side by side until it is told to stop:
+
+| Loop | Does |
+|---|---|
+| `EventRouter` | Moves the inbox into the queue, asking the agent's router for a thread ([events](events.md#routing)) |
+| `PiRunner` | Runs a Pi process for each thread with events, `maxThreads` at a time |
+| `WorkflowRunner` | Runs each workflow event in a child process |
+
+- **Drain.** No loop takes new work, running work finishes, and the process exits 0.
+- **Stop.** Running work ends now: a Pi run is cut off and its events wait for the next start; a workflow run in progress fails.
+- **A crash.** A loop that throws ends the process with why. The coordinator starts it again, after 1 s, doubled each time up to a minute, and marks the agent `failed` after 5 restarts with no 10-minute run between them.
+
+The agent's own limits are `agentx.runner` in its `.pi/settings.json` (`supervisor/runner-settings.ts`), since they depend on its tools:
+
+| Setting | Default | Means |
+|---|---|---|
+| `maxThreads` | 4 | Pi threads that run at once |
+| `stallSeconds` | 600 | A Pi process that writes nothing this long is stopped |
 
 ## What the coordinator gives an agent
 
@@ -65,13 +103,13 @@ storage/
   sessions/<thread>/  the thread's Pi sessions
   event_queue.db      the event queue
   memory/index.db     the index of its episodes
-  heartbeat           the time the agent's process last saw all its loops working
+  control.json        what the coordinator tells the agent to do, and when it last said so
+  heartbeat           the time the agent's process last wrote it
   workspace/          the agent's working files: inbox/, logs, browser/
 ```
 
 - `agentx init-agent` makes the folder and the link, and `agentx serve` makes them again when they are missing, as after a fresh clone.
 - A `storage` that is a folder of its own is never moved or deleted, and its agent is not run: the coordinator would not see its heartbeat.
-- The agent's process writes the time to `heartbeat` every 10 s while all its loops work. The coordinator reads it to tell a hung process.
 
 ## Time
 
