@@ -2,7 +2,7 @@
 	"name": "project",
 	"private": true,
 	"scripts": {
-		"install": "node -e \"for (const dir of ['agentx', 'web']) require('child_process').execSync((process.env.npm_config_user_agent || 'npm').split('/')[0] + ' install', { cwd: dir, stdio: 'inherit' })\"",
+		"install": "node -e \"const { execSync } = require('child_process'); for (const dir of ['agentx', 'web']) execSync((process.env.npm_config_user_agent || 'npm').split('/')[0] + ' install', { cwd: dir, stdio: 'inherit' }); execSync(require('fs').realpathSync('agentx/node_modules/@cognisphere-sh/agentx') + '/node_modules/.bin/agent-browser install', { stdio: 'inherit' })\"",
 		"dev": "node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js dev",
 		"build": "npm run build --prefix web",
 		"agentx": "node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js"

@@ -32,7 +32,7 @@ agentx server setup     # once, and again when the domain changes
 agentx server start
 ```
 
-Without a global `agentx`, use `pnpm agentx server ...` in the project root. `setup` asks for the sudo password. It keeps the project's services running after you log out, installs Caddy for HTTPS on the domain with a certificate it renews itself, installs Chrome for the agents' browser, logs you in to each model provider the agents lack a login for, and runs `deploy/setup.sh`. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 <server>`, so it completes by itself.
+Without a global `agentx`, use `pnpm agentx server ...` in the project root. `setup` asks for the sudo password. It keeps the project's services running after you log out, installs Caddy for HTTPS on the domain with a certificate it renews itself, installs the system libraries of the agents' Chrome, logs you in to each model provider the agents lack a login for, and runs `deploy/setup.sh`. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 <server>`, so it completes by itself.
 
 `start` starts nothing while an agent has no model login, runs `deploy/check.sh`, builds the web app, and runs both as systemd user services, which start at boot and restart after a crash. Caddy sends `/services/*` to the agents and the rest to the web app; the agents' own routes stay off the internet.
 

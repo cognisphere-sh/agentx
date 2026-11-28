@@ -44,7 +44,7 @@ export const publicUrlVariable = "AGENTX_PUBLIC_URL";
 export const saveProjectConfig = (agentX: string, config: ProjectConfig) => writeFileSync(configFile(agentX), `${JSON.stringify(config, null, "\t")}\n`);
 
 /** Whether `dir` is an agent's folder: it holds the agent's checked-in settings. */
-export const isAgentFolder = (dir: string) => existsSync(join(dir, ".pi", "settings.json"));
+const isAgentFolder = (dir: string) => existsSync(join(dir, ".pi", "settings.json"));
 
 /** The names of the agent folders in agents/ of the project whose `agentx/` directory is `agentX`, listed in agentx.json or not, sorted. */
 export function agentFolders(agentX: string): string[] {

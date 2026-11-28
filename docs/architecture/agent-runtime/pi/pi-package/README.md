@@ -13,7 +13,7 @@ src/agent-runtime/pi/pi-package/
   extensions/context/         index.ts: folds and fold nudges
   extensions/memory/          index.ts, episode-index.ts, the index of every thread's episodes, transcript.ts, an episode as Markdown, and index-db.ts, the index's file: episode_search, episode_read
   extensions/services/        index.ts: the service tool, and the routes the agent may call as a section of the system prompt
-  skills/browser/             SKILL.md: the agent's browser, with agentx-browser
+  skills/browser/             SKILL.md: the agent's browser, agent-browser
   skills/telegram/            SKILL.md: how to answer on Telegram through the Telegram service, send files, and ask with buttons
   skills/routing/             SKILL.md: how to write the agent's router
   skills/workflows/           SKILL.md: how to write a workflow, with ctx.service
@@ -70,7 +70,7 @@ Each folder of `skills/` with a `SKILL.md` is a skill of every agent, listed bes
 
 | Skill | Teaches |
 |---|---|
-| `browser` | The agent's [browser](../../browser/README.md), for a task that Composio, a command line tool or another tool cannot do, or that the person asks a browser for: `agentx-browser` and agent-browser's own guide, and profiles |
+| `browser` | The agent's [browser](../../browser/README.md), for a task that Composio, a command line tool or another tool cannot do, or that the person asks a browser for: `agent-browser` and its own guide, and the one profile |
 | `telegram` | Answering a person on [Telegram](../../../coordinator-runtime/services/telegram/README.md) through the `service` tool's `telegram` `bot/<method>`, uploading files, asking with inline buttons and how a tap comes back, never with a poll. Every agent has it, so only agents that get Telegram events read it |
 | `routing` | The agent's [router](../../events/README.md#routing), `.pi/knowledge/router/event_router.ts`: a thread or nothing, `pass`, and how Node runs TypeScript |
 | `workflows` | [Workflows](../../workflows/README.md): `.pi/knowledge/workflows/workflows.json`, a script's contract, `ctx.service` for sending, Composio and every other service, its log and babysitter thread, and sending what needs judgement to a thread |

@@ -1,11 +1,11 @@
 // `agentx server setup`: makes an Ubuntu server ready to run the project. Each step does only what is missing, so it runs again any time, such as
-// after the domain changes: user services that outlive the login, Caddy with HTTPS for publicUrl, Chrome for the agents' browser,
+// after the domain changes: user services that outlive the login, Caddy with HTTPS for publicUrl, the system libraries of the agents' Chrome,
 // the model logins, and the project's own deploy/setup.sh.
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { installBrowser } from "../../agent-runtime/browser/agent-browser.js";
+import { fileURLToPath } from "node:url";
 import { publicUrl } from "../../coordinator-runtime/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
@@ -22,7 +22,10 @@ export async function setUpServer(agentX: string): Promise<void> {
 	keepUserServices();
 	const domain = ownDomain(agentX);
 	await serveWithCaddy(root, domain);
-	if (installBrowser() !== 0) console.error("Chrome is not installed, so the agents' browser does not work; the rest goes on. Run this again to try once more.");
+	// The project's install downloads Chrome; its system libraries need apt, so root.
+	if (!run(process.execPath, [fileURLToPath(import.meta.resolve("agent-browser/bin/agent-browser.js")), "install", "--with-deps"], true)) {
+		console.error("Chrome's system libraries are not installed, so the agents' browser does not work; the rest goes on. Run this again to try once more.");
+	}
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "setup");
 	console.log(`Set up: https://${domain}/services/* goes to the agents, the rest to the web app. Start them with agentx server start.`);

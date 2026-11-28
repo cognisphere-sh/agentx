@@ -69,8 +69,9 @@ The Pi runner runs the Pi CLI, `dist/bundle/cli.js`, with agentx's own Node, the
 | `cwd` | the agent directory | Pi reads `.pi/` from `cwd` ([D2](../agent/README.md#d2)) |
 | `PI_CODING_AGENT_DIR` | `agentx/.pi` | one per project, without `~/.pi/agent` ([D17](../agent/README.md#d17)) |
 | environment | agentx's own, plus the agent's `.env` | the agent's variables ([D43](../agent/README.md#d43)) |
-| `PATH` | `agentx/node_modules/.bin` first | `agentx` in Pi's bash is the pinned one |
-| `AGENTX_AGENT` | the agent's name | `agentx-browser` runs as the agent, and the `agentx` command, which is for people, refuses in Pi's bash ([Events](../events/README.md#sending-and-delivering)) |
+| `PATH` | `agentx/node_modules/.bin` first, then that of agentx's own dependencies | `agentx` and `agent-browser` in Pi's bash are the pinned ones |
+| `AGENT_BROWSER_…` | the agent's profile, session, namespace and folders | `agent-browser` is the agent's own [browser](../browser/README.md) |
+| `AGENTX_AGENT` | the agent's name | the `agentx` command, which is for people, refuses in Pi's bash ([Events](../events/README.md#sending-and-delivering)) |
 | `TZ` | the agent's `agentx.timezone`, when it names one | the agent's processes tell the time in its time zone ([D98](../agent/README.md#d98)) |
 | `-nc`, `--approve` | | skip `AGENTS.md` and `CLAUDE.md`; trust `.pi/` ([D6](../agent/README.md#d6)) |
 | `-e <agentx>/src/agent-runtime/pi/pi-package` | | load agentx's Pi package ([D16](pi-package/README.md#d16)) |

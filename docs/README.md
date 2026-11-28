@@ -29,7 +29,7 @@ New here: [quick start](user_guides/quick_start.md).
 | [agent-runtime/pi/pi-package/memory](architecture/agent-runtime/pi/pi-package/memory/README.md) | Episodic memory: the index of every thread's episodes, searched by keyword and read back |
 | [agent-runtime/pi/pi-package/services](architecture/agent-runtime/pi/pi-package/services/README.md) | The model's `service` tool, and the routes it may call as a section of its prompt |
 | [agent-runtime/pi/pi-reference](architecture/agent-runtime/pi/pi-reference/README.md) | Pi behavior agentx relies on |
-| [agent-runtime/browser](architecture/agent-runtime/browser/README.md) | The agent's browser: `agentx-browser` and its profiles |
+| [agent-runtime/browser](architecture/agent-runtime/browser/README.md) | The agent's browser: the pinned `agent-browser` on its one profile |
 | [coordinator-runtime](architecture/coordinator-runtime/README.md) | `agentx serve`: runs every agent and the services, reports health, serves the services' requests |
 | [coordinator-runtime/services/relay](architecture/coordinator-runtime/services/relay/README.md) | Service: delivers each event an agent sends with its `send` route into the receiver's inbox |
 | [coordinator-runtime/services/scheduler](architecture/coordinator-runtime/services/scheduler/README.md) | Service: fires each agent's schedules |
@@ -100,8 +100,8 @@ Each decision is in the "Decisions" section of the module it affects; the CLI ha
 | [D74](architecture/agent-runtime/functions/README.md#d74) | Routers, workflows and the project's services are TypeScript, which Node runs by stripping the types | agent-runtime/functions |
 | [D75](architecture/coordinator-runtime/README.md#d75) | A project's developer writes services of its own in `agentx/services/`, on the same contract, in the coordinator's process | coordinator-runtime |
 | [D76](architecture/coordinator-runtime/services/composio/README.md#d76) | Each agent's entry names its toolkits; the service names none | coordinator-runtime/services/composio |
-| [D78](architecture/agent-runtime/browser/README.md#d78) | An agent's browser is the agent-browser agentx pins, run with `agentx-browser` | agent-runtime/browser |
-| [D79](architecture/agent-runtime/browser/README.md#d79) | A profile is a Chrome profile in the agent's storage, and one browser | agent-runtime/browser |
+| [D78](architecture/agent-runtime/browser/README.md#d78) | An agent's browser is the agent-browser agentx pins, set up by the agent's environment | agent-runtime/browser |
+| [D79](architecture/agent-runtime/browser/README.md#d79) | An agent has one Chrome profile, in its storage, and one browser | agent-runtime/browser |
 | [D83](architecture/agent-runtime/agent/README.md#d83) | A new agent lists Pi packages, at exact versions, in its own settings | agent-runtime/agent |
 | [D84](architecture/coordinator-runtime/services/telegram/README.md#d84) | The agent asks a question with fixed answers on inline buttons, which the service closes at the first tap | coordinator-runtime/services/telegram |
 | [D85](architecture/agent-runtime/pi/pi-package/README.md#d85) | Each skill is a section of the system prompt of its own, with its version, read again on every run | agent-runtime/pi/pi-package |
@@ -153,7 +153,7 @@ Each decision is in the "Decisions" section of the module it affects; the CLI ha
 | [send_events.md](user_guides/send_events.md) | Run an agent, give it events and files, route them, write workflows |
 | [run_on_a_server.md](user_guides/run_on_a_server.md) | Run a project on an Ubuntu server with `agentx server`, or another host with `agentx serve`: health, restarts, stopping, state, keys, Composio's events, Telegram, webhooks, outside APIs, secrets an agent asks for |
 | [customize_an_agent.md](user_guides/customize_an_agent.md) | Prompt, skills, extensions, MCP, Composio, workflows, schedules, `canSendTo`, time zone |
-| [give_an_agent_a_browser.md](user_guides/give_an_agent_a_browser.md) | The agent's browser: setting it up, and its profiles |
+| [give_an_agent_a_browser.md](user_guides/give_an_agent_a_browser.md) | The agent's browser: setting it up, and its profile |
 | [write_a_service.md](user_guides/write_a_service.md) | A service of the project's own in `agentx/services/`: a webhook, its config, secrets and routes, and routes for the agents |
 | [upgrade_agentx.md](user_guides/upgrade_agentx.md) | Move a project to the latest agentx, with the settings and keys it adds |
 | [develop_agentx.md](user_guides/develop_agentx.md) | Work on agentx itself: build, test, branches, pull requests and releases |

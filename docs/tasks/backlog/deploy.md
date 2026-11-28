@@ -41,7 +41,7 @@ Nothing runs in production yet, so nothing here has to stay compatible.
 - **One target: an Ubuntu 24.04 VPS (Contabo).** Other hosts, such as AWS or GCP, come later as other targets.
 - **Caddy** as the HTTPS reverse proxy. It gets and renews the Let's Encrypt certificate itself, its config is a few lines, and it already runs lps. nginx would need certbot, a renewal timer and a longer config, for nothing a single VPS uses.
 - **systemd user services**, with lingering on, so they start at boot and outlive the SSH session. systemd is on every Ubuntu, logs to the journal with rotation, and drains a stop with `KillMode=mixed` and `TimeoutStopSec`. pm2 would sit on a systemd unit all the same (`pm2 startup`), and its defaults signal every child and kill after 1.6 s. Docker would need volumes for storage, Pi's login and the browser profiles, and an image build on each deploy.
-- **Node from NodeSource's apt repository, pnpm from `npm -g`.** Node and pnpm land in `/usr/bin`, on systemd's default PATH, so the units set none: the agents' own commands, `agentx` and `agentx-browser`, are already first on their PATH (`agent-env.ts`). `apt upgrade` patches Node. nvm puts Node on the PATH of interactive shells only. Corepack leaves Node after 24.
+- **Node from NodeSource's apt repository, pnpm from `npm -g`.** Node and pnpm land in `/usr/bin`, on systemd's default PATH, so the units set none: the agents' own commands, `agentx` and `agent-browser`, are already first on their PATH (`agent-env.ts`). `apt upgrade` patches Node. nvm puts Node on the PATH of interactive shells only. Corepack leaves Node after 24.
 
 ## `agentx dev`, on a laptop
 

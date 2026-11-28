@@ -44,7 +44,7 @@ What `init-project` creates from `templates/project/`:
 
 ```
 my-project/
-  package.json          scripts only: install, dev (agentx dev), build, agentx
+  package.json          scripts only: install (both packages, and the agents' Chrome), dev (agentx dev), build, agentx
   deploy/               the project's own check.sh and setup.sh
   web/                  the Next.js app; its own package
   agentx/               agentx's part of the project; its own package, which pins agentx
@@ -85,7 +85,7 @@ For Ubuntu, as the user who runs the project; it calls `sudo` itself for what ne
 
 | Action | Does |
 |---|---|
-| `setup` | Makes the server ready, doing only what is missing: lingering, so the services start at boot; Caddy, with a certificate for the domain of `publicUrl`; Chrome for the agents' browser; `deploy/setup.sh`. |
+| `setup` | Makes the server ready, doing only what is missing: lingering, so the services start at boot; Caddy, with a certificate for the domain of `publicUrl`; the system libraries of the agents' Chrome; `deploy/setup.sh`. |
 | `start` | Does the checks above, builds the web app, and starts both services, again when they run. Running agents finish their work first. |
 | `stop` | Stops both, and they stay stopped after a reboot. |
 | `status` | Shows both services with their latest log lines. |
