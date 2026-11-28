@@ -3,8 +3,10 @@
 // So everything inside the agent says storage/, and the coordinator uses the central folder.
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
-import { basename, join, relative } from "node:path";
-import { agentXOf } from "./project-config.js";
+import { basename, dirname, join, relative } from "node:path";
+
+/** The `agentx/` directory of the agent in `agentRoot`, which is agentx/agents/<name>. */
+export const agentXOf = (agentRoot: string) => dirname(dirname(agentRoot));
 
 /** The agent's state as the agent sees it: `storage/` in its directory. */
 export const storageOf = (agentRoot: string) => join(agentRoot, "storage");

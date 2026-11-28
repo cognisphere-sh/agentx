@@ -8,7 +8,6 @@
 import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Queue } from "../../../../events/queue.js";
-import { knownTimeZone } from "../../../../time-zone.js";
 import { eventIds, render } from "./render.js";
 
 // How often an idle session looks for events, and every session checks that it still holds its thread. Pi has no event for "a queued event arrived"; a timer is how an extension waits.
@@ -29,8 +28,6 @@ export default function (pi: ExtensionAPI) {
 	// Whether the run's events are settled: at its first settle, before any turn that another extension continues the run with, such as the context
 	// extension's turn to fold. Nothing joins the run after it: what comes in meanwhile starts the next run.
 	let settled = false;
-	// The time zone for the time shown on events: `agentx.timezone` in the agent's .pi/settings.json, or the machine's when that is null or missing.
-	let timeZone: string | undefined;
 
 	// From then on the session takes nothing from the queue and no input.
 	const letGo = () => {
@@ -77,7 +74,7 @@ export default function (pi: ExtensionAPI) {
 		const refusal = steer ? undefined : await cannotRun(ctx);
 		if (refusal !== undefined) return queue?.fail(threadId, refusal);
 		// "steer" joins a run in progress and starts one when Pi is idle.
-		pi.sendUserMessage(render(batch, timeZone), { deliverAs: "steer" });
+		pi.sendUserMessage(render(batch), { deliverAs: "steer" });
 		trouble = undefined;
 	};
 
@@ -134,10 +131,6 @@ export default function (pi: ExtensionAPI) {
 		// The thread is the folder that holds the session, storage/sessions/<thread>/.
 		threadId = basename(ctx.sessionManager.getSessionDir());
 		seen = ctx.sessionManager.getEntries().length;
-		const zone = (pi.getSettings() as { agentx?: { timezone?: string | null } }).agentx?.timezone;
-		// A zone that Node does not know would fail every delivery.
-		timeZone = knownTimeZone(zone);
-		if (zone && timeZone === undefined) say(ctx, `Unknown time zone "${zone}" in agentx.timezone of .pi/settings.json, so events show the machine's time. Use a name such as "Asia/Kolkata".`);
 		queue = new Queue(ctx.cwd);
 		if (!queue.acquire(threadId)) {
 			letGo();

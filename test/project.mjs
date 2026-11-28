@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { callCoordinator, callService, connectionFile } from "../dist/agent-runtime/coordinator-call.js";
+import { callCoordinator, callService, agentConfigFile } from "../dist/agent-runtime/coordinator-call.js";
 import { markerId, pending, read } from "../dist/agent-runtime/events/mailbox.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
@@ -178,7 +178,7 @@ export async function servicesFor(t, roots, composio) {
 	const url = await api.listen(0, routes, undefined, tokens);
 	for (const { agent, token } of tokens) {
 		mkdirSync(agent.storage, { recursive: true });
-		writeFileSync(connectionFile(agent.storage), JSON.stringify({ url, token }));
+		writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: [] }));
 	}
 	t.after(() => api.close());
 	return url;

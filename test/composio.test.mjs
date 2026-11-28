@@ -9,10 +9,10 @@ import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { trimSearch } from "../dist/agent-runtime/pi/pi-package/extensions/composio/trim.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { connectionFile } from "../dist/agent-runtime/coordinator-call.js";
+import { agentConfigFile } from "../dist/agent-runtime/coordinator-call.js";
 import { composioAgents } from "../dist/coordinator-runtime/services/composio/composio-agents.js";
 import { subscribe } from "../dist/coordinator-runtime/services/composio/composio-subscription.js";
-import { addAgent, createAgent, editConfig, editSettings, events, onlySession, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
+import { addAgent, createAgent, editConfig, events, onlySession, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
 
 // agentx's default policy, and the toolkits a new agent's settings enable: copies, so a test pins exactly what goes to Composio.
 const defaults = {
@@ -172,18 +172,17 @@ test("when Composio cannot be reached, the session starts without Composio tools
 	assert.equal(unavailable(before), "Composio tools are unavailable in this session: Composio could not be reached: fetch failed.");
 });
 
-test("the agent's own .env gives its processes its variables, the project's agentx/.env does not, and a variable already in the environment wins; a Composio key there makes no session", async (t) => {
+test("an agent's processes have the environment the coordinator gave them and nothing of the project's agentx/.env; a Composio key there makes no session", async (t) => {
 	const project = await setup(t, false);
 	// The coordinator's file: no agent's process reads it.
 	writeFileSync(join(project.agent, "..", "..", ".env"), `COORDINATOR_ONLY=yes\nCOMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\n`);
-	writeFileSync(join(project.agent, ".env"), `OF_THE_AGENT=from-file\nSET_ALREADY=from-file\nCOMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\nCOMPOSIO_BASE_URL=${composio.url}\n`);
-	project.env.SET_ALREADY = "from-the-environment";
+	Object.assign(project.env, { FROM_THE_COORDINATOR: "given", COMPOSIO_API_KEY: composio.env.COMPOSIO_API_KEY, COMPOSIO_BASE_URL: composio.url });
 	const [run] = await runWorkflows(t, project, {
-		env: `const { OF_THE_AGENT, SET_ALREADY, COORDINATOR_ONLY } = process.env;
-(await import("node:fs")).writeFileSync("storage/workspace/env.json", JSON.stringify({ OF_THE_AGENT, SET_ALREADY, COORDINATOR_ONLY }));`,
+		env: `const { FROM_THE_COORDINATOR, COORDINATOR_ONLY } = process.env;
+(await import("node:fs")).writeFileSync("storage/workspace/env.json", JSON.stringify({ FROM_THE_COORDINATOR, COORDINATOR_ONLY }));`,
 	});
 	assert.equal(run.status, "done", run.error);
-	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "workspace", "env.json"), "utf8")), { OF_THE_AGENT: "from-file", SET_ALREADY: "from-the-environment" });
+	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "workspace", "env.json"), "utf8")), { FROM_THE_COORDINATOR: "given" });
 
 	// A key of the agent's own is not used: only the coordinator's service reaches Composio, and it has none here.
 	const before = model.requests.length;
@@ -247,7 +246,8 @@ const trimmedResults = [
 
 test("a search's answer reaches the model trimmed, with its time in the agent's time zone, and the thread's Pi session keeps it so", async (t) => {
 	const project = await setup(t);
-	editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "Asia/Tokyo" } }));
+	// The project's time zone, which the coordinator gives every process of an agent.
+	project.env.TZ = "Asia/Tokyo";
 	const answer = searchAnswer(true);
 	composio.searchAnswer = JSON.stringify(answer);
 	assert.equal((await work(project, "[tool mcp__composio__COMPOSIO_SEARCH_TOOLS {}]")).status, "done");
@@ -348,7 +348,7 @@ test("a Composio session is its agent's alone: another agent's token gets 404 at
 	assert.notEqual(JSON.parse((await call(project.agent, "session", {}, "other")).stdout).sessionId, mine);
 
 	// The MCP address takes the session only with its own agent's token.
-	const token = (agent) => JSON.parse(readFileSync(connectionFile(join(agent, "storage")), "utf8")).token;
+	const token = (agent) => JSON.parse(readFileSync(agentConfigFile(join(agent, "storage")), "utf8")).token;
 	const mcp = (agent, session) =>
 		fetch(`${address}/services/composio/mcp/${session}`, {
 			method: "POST",

@@ -4,7 +4,7 @@
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ProjectConfig } from "../agent-runtime/project-config.js";
+import type { ProjectConfig } from "../coordinator-runtime/project-config.js";
 import { configVariables } from "../coordinator-runtime/config-values.js";
 
 /** The harness's package root: dist/cli/templates.js -> two levels up. */

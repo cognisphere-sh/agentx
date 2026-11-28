@@ -1,10 +1,11 @@
 // The project's agentx config, `agentx/agentx.json`: its agents, each with what it does and the agents it may send events to.
 // An agent is an agent of the project when it is listed there and has its folder in agents/. Read again each time, so an edit applies at once.
-// Loaded twice, like events/queue.ts: compiled, and from source, by the system prompt extension in pi/pi-package, which Pi loads as source. So it imports only queue.ts, which ships as source too.
+// The coordinator's and the CLI's: no agent reads it.
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { nameRule } from "./events/queue.js";
+import { basename, join } from "node:path";
+import { nameRule } from "../agent-runtime/events/queue.js";
+import { agentXOf } from "../agent-runtime/storage.js";
 
 /** An agent as the project's config lists it. */
 export interface AgentEntry {
@@ -21,6 +22,8 @@ export interface ProjectConfig {
 	services?: Record<string, unknown>;
 	/** Where the coordinator's API server is reached from outside, such as https://agents.example.com, for services that register webhooks; "$AGENTX_PUBLIC_URL" in a new project. */
 	publicUrl?: string;
+	/** The project's time zone, such as "Asia/Kolkata", which the coordinator and every agent run in; null or left out for the machine's. */
+	timezone?: string | null;
 	/** The token of the coordinator's private routes, "$AGENTX_API_TOKEN" in a new project. */
 	apiToken?: string;
 }
@@ -58,11 +61,8 @@ export function agentIn(agentX: string, name: string): string | undefined {
 	return nameRule.test(name) && Object.hasOwn(projectConfig(agentX).agents, name) && isAgentFolder(dir) ? dir : undefined;
 }
 
-/** The `agentx/` directory of the agent in `agentRoot`, which is agentx/agents/<name>. */
-export const agentXOf = (agentRoot: string) => dirname(dirname(agentRoot));
-
 /**
- * The agents of the project that the agent in `agentRoot` may send events to, by name and description: from the config alone, which is all a sandbox will see.
+ * The agents of the project that the agent in `agentRoot` may send events to, by name and description.
  * Throws when the config cannot be read.
  */
 export function canSendTo(agentRoot: string): { name: string; description: string }[] {

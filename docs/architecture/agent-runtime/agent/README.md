@@ -27,7 +27,7 @@ agentx/agents/<name>/
     workspace/          the agent's files; workflow-logs/, router-logs/, webhook-logs/, inbox/, browser/ (its browser's profile)
     event_queue.db      the event queue
     heartbeat           the time the agent's process last saw all its loops working
-    coordinator.json    the coordinator's address and the agent's token for it, written at each start of agentx serve
+    coordinator.json    what the coordinator gives the agent at each start of agentx serve: its address, the agent's token for it, the agents it may send to
     schedule-state.json what the coordinator fired of each schedule
 ```
 
@@ -37,7 +37,7 @@ An agent's runtime state is in `agentx/storage/<name>/`, and the agent reaches i
 
 - `init-agent` makes the folder and the link (`ensureStorage` in `src/agent-runtime/storage.ts`). `agentx serve` makes them again when missing, as after a fresh clone.
 - A `storage` that is already there, a link or a folder of its own, is used as it is; agentx never moves or deletes one. But `agentx serve` does not run an agent whose `storage` is not its central folder, since the coordinator reaches the agent through the central folder.
-- `agentx remove-thread <thread-id> --agent <name>` deletes a thread's sessions and its episodes in the memory index, after asking ([CLI](../../cli/README.md#commands)).
+- `agentx remove-thread <thread-id> --agent <name>` deletes a thread's sessions and its episodes in the memory index, after asking ([CLI](../../../../documentation/architecture/cli.md#commands)).
 
 ## .pi/settings.json
 
@@ -50,7 +50,6 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 	"prompts": [],
 	"packages": ["npm:pi-web-access@0.48.0", "npm:pi-doc-reader@0.3.2"],
 	"agentx": {
-		"timezone": null,
 		"systemPrompt": ["knowledge/system_prompt"],
 		"runner": { "maxThreads": 4, "stallSeconds": 600, "routerSeconds": 60 },
 		"memory": {
@@ -74,10 +73,9 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 |---|---|
 | `systemPrompt` | Folders whose `*.md` files follow the harness's sections in the system prompt, each a section `agentx-knowledge-<file name>`, resolved from `.pi/`. The template lists the knowledge's `system_prompt/`. |
 | `runner` | The limits of the agent's process ([supervisor](../supervisor/README.md#settings)). |
-| `timezone` | The agent's time zone: its processes run in it, every time the harness shows the agent is in it, and so are its schedules ([D98](#d98)). `null` means the machine's; an IANA name such as `Asia/Kolkata` fixes it. |
 | `memory` | `compaction`: folds, fold nudges and summaries ([context](../pi/pi-package/context/README.md#settings)). |
 
-- A later agentx may add settings. `agentx upgrade-project` adds them ([CLI](../../cli/README.md#commands)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
+- A later agentx may add settings. `agentx upgrade-project` adds them ([CLI](../../../../documentation/architecture/cli.md#commands)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
 
 ## System prompt
 
@@ -111,7 +109,7 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 
 `agentx/.pi/` is gitignored state that Pi writes, shared by all agents of the project ([D17](#d17)):
 
-- `auth.json`: one login per model provider for all agents, which `agentx login` makes ([CLI](../../cli/README.md#commands)). The harness prompt forbids reading it.
+- `auth.json`: one login per model provider for all agents, which `agentx login` makes ([CLI](../../../../documentation/architecture/cli.md#commands)). The harness prompt forbids reading it.
 - `settings.json`: Pi's user settings, such as the model last chosen. An agent's `.pi/settings.json` overrides it key by key.
 - Packages installed with `pi install` without `-l`, which load in every agent.
 
@@ -178,7 +176,7 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 <a id="d36"></a>
 ### D36. agentx's own settings for an agent are under `agentx` in its `.pi/settings.json`
 
-- **Decision.** An `agentx` object in the agent's `.pi/settings.json` holds what the agent's own process reads: `timezone`, `systemPrompt`, `runner` and `memory`. agentx's extensions read it with `pi.getSettings()`; code outside Pi reads the file as JSON. What a coordinator service gives the agent is in that service's config in `agentx.json`.
+- **Decision.** An `agentx` object in the agent's `.pi/settings.json` holds what the agent's own process reads: `systemPrompt`, `runner` and `memory`. agentx's extensions read it with `pi.getSettings()`; code outside Pi reads the file as JSON. What a coordinator service gives the agent is in that service's config in `agentx.json`.
 - **Why.** One settings file per agent. Pi keeps keys it does not know and hands them to extensions. A service reads its config once, at its start, and checks it there.
 - **Consequence.** Outside Pi, `agentx` keys in the shared `agentx/.pi/settings.json` do not apply.
 
@@ -207,12 +205,13 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 - **Rejected.** Adding them to agentx's Pi package, which loads in every agent and which a developer cannot leave out. Listing them in the shared `agentx/.pi/settings.json`, which is gitignored and written by Pi ([D17](#d17)).
 
 <a id="d98"></a>
-### D98. Every time the agent sees is in its time zone: its processes run with `TZ`, and the harness writes its times in it
+### D98. Every time an agent sees is in the project's time zone: the coordinator and every agent process run with `TZ`
 
 - **Problem.** The agent reasons about when things happened and when to act. Times in other zones mislead it: UTC from services, and the machine's from `date` or a workflow's `new Date()`, which on a server is often UTC.
-- **Decision.** The agent's time zone is `agentx.timezone`, or the machine's when it is `null`. `agent-env.ts` sets `TZ` to it for every process of the agent: Pi, the commands its bash runs, its routers and its workflows. The harness writes every time it shows the agent in it too, read from the agent's settings (`time-zone.ts`): the times on events, the times of episodes in memory, Composio's `event-time`, and the time in Composio's search answers.
-- **Why.** One variable reaches everything the agent runs, commands and scripts agentx does not write included. The coordinator runs every agent in one process, so what it writes for an agent, such as a Composio event, takes the zone from that agent's settings.
-- **Consequence.** A changed time zone applies to each process from its next start. A zone Node does not know is the machine's, and the event queue extension says so in the log of the agent's process.
+- **Decision.** The project has one time zone, `timezone` in `agentx.json`, or the machine's when it is `null`. The coordinator sets `TZ` to it for itself when it starts, and every process it starts has it: each agent's process, Pi, the commands its bash runs, its routers and its workflows. So every time is in it with no code that passes a zone: the times on events, the times of episodes in memory, schedules' cron patterns, Composio's `event-time`, the time in Composio's search answers, and the logs.
+- **Why.** One variable reaches everything, commands and scripts agentx does not write included. One zone for the project is one setting to know, and the agent reads no config for it.
+- **Rejected.** A zone per agent, in each agent's settings: a setting per agent that the coordinator, which writes times for every agent in one process, must read for each.
+- **Consequence.** A changed time zone applies when `agentx serve` starts again. A zone Node does not know is the machine's, and the coordinator logs it.
 
 <a id="d124"></a>
 ### D124. A person reaches an agent only through events; no command opens a Pi session for a person

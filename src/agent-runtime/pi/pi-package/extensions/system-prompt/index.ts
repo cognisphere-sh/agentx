@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { canSendTo } from "../../../../project-config.js";
+import { agentConfig } from "../../../../coordinator-call.js";
 
 const preamble = fileURLToPath(new URL("preamble.md", import.meta.url));
 const core = fileURLToPath(new URL("core", import.meta.url));
@@ -56,13 +56,14 @@ function agentSections(dir: string, prefix: string): [string, string][] {
 	return existsSync(dir) ? sections(dir, prefix) : [];
 }
 
-// The agents of the project the agent may send events to, each with what it does, from agentx/agentx.json; nothing when there is none.
+// The agents of the project the agent may send events to, each with what it does, as the coordinator wrote them into the agent's storage at its start;
+// nothing when there is none, or no coordinator runs.
 function fellowAgents(agent: string): string {
 	let agents: { name: string; description: string }[];
 	try {
-		agents = canSendTo(agent);
-	} catch (error) {
-		return `# Agents you can send events to\n\nThe list cannot be read: ${(error as Error).message}`;
+		agents = agentConfig(agent).canSendTo;
+	} catch {
+		return "";
 	}
 	if (agents.length === 0) return "";
 	const lines = agents.map(({ name, description }) => (description === "" ? `- \`${name}\`` : `- \`${name}\`: ${description}`));

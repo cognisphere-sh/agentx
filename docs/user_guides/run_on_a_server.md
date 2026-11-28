@@ -9,7 +9,7 @@ A project runs as two processes, side by side:
 
 `agentx serve` runs every agent that `agentx/agentx.json` lists, restarts an agent that stops, delivers what the agents send, and fires their schedules. To add or remove an agent, start it again.
 
-On an Ubuntu server, such as a Contabo VPS, `agentx server` sets the server up and runs both ([how it works](../architecture/cli/README.md#agentx-server)). On a laptop, `agentx dev` runs them with a tunnel ([quick start](quick_start.md)).
+On an Ubuntu server, such as a Contabo VPS, `agentx server` sets the server up and runs both ([how it works](../../documentation/architecture/cli.md#agentx-server)). On a laptop, `agentx dev` runs them with a tunnel ([quick start](quick_start.md)).
 
 ## With `agentx server`
 

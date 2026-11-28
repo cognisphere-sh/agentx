@@ -4,7 +4,7 @@
 import { basename } from "node:path";
 import { type EventFile, hostInbox, newMail, put, withFilesLine } from "../agent-runtime/events/mailbox.js";
 import type { NewEvent } from "../agent-runtime/events/queue.js";
-import { agentIn } from "../agent-runtime/project-config.js";
+import { agentIn } from "./project-config.js";
 import { centralStorage, storageProblem } from "../agent-runtime/storage.js";
 import { missingWorkflow } from "../agent-runtime/workflows/workflows.js";
 

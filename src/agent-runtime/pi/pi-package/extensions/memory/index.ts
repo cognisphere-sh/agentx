@@ -5,7 +5,7 @@
 // - `episode_read` gives back an episode, and those before and after it in its thread, folded and compacted ones too.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dayDateTime, knownTimeZone } from "../../../../time-zone.js";
+import { dayDateTime } from "../../../../utils/time.js";
 import { plural } from "../episodes/episodes.js";
 import { EpisodeIndex, type StoredEpisode } from "./episode-index.js";
 
@@ -17,10 +17,10 @@ const answer = (text: string) => ({ content: [{ type: "text" as const, text }], 
 // A count the agent gives, whole and at least 0: SQLite takes a negative LIMIT as none.
 const count = (value: number) => Math.max(0, Math.trunc(value));
 
-// How far `timeZone` is ahead of UTC at `at`, in milliseconds, from the offset Intl gives it, such as "GMT+05:30". Near a change of the clocks, a wall time
+// How far this process's time zone, the agent's, is ahead of UTC at `at`, in milliseconds, from the offset Intl gives it, such as "GMT+05:30". Near a change of the clocks, a wall time
 // read with the offset of the other side is an hour off.
-function offsetOf(at: number, timeZone: string | undefined): number {
-	const name = new Intl.DateTimeFormat("en", { timeZone, timeZoneName: "longOffset" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? "";
+function offsetOf(at: number): number {
+	const name = new Intl.DateTimeFormat("en", { timeZoneName: "longOffset" }).formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? "";
 	const [, sign = "+", hours = "0", minutes = "0"] = /GMT([+-])(\d{2}):(\d{2})/.exec(name) ?? [];
 	return (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
 }
@@ -30,10 +30,7 @@ export default function (pi: ExtensionAPI) {
 	let index: EpisodeIndex | undefined;
 	const opened = (ctx: ExtensionContext) => (index ??= new EpisodeIndex(ctx.cwd));
 
-	// Times in the agent's time zone, `agentx.timezone`, as on its events; the event queue extension reports a zone that Node does not know.
-	const zone = () => knownTimeZone((pi.getSettings() as { agentx?: { timezone?: string | null } }).agentx?.timezone);
-	const when = (time: number) => dayDateTime(time, zone());
-	const heading = (episode: StoredEpisode) => `## Episode ${episode.id}\n\nThread \`${episode.thread}\`, from ${when(episode.startedAt)} to ${when(episode.endedAt)}.`;
+	const heading = (episode: StoredEpisode) => `## Episode ${episode.id}\n\nThread \`${episode.thread}\`, from ${dayDateTime(episode.startedAt)} to ${dayDateTime(episode.endedAt)}.`;
 	// A time the agent gives. One without an offset is in its time zone, as its events show times: JavaScript would read a date in UTC, and a date and
 	// time in the machine's zone.
 	const time = (value: string | undefined) => {
@@ -41,7 +38,7 @@ export default function (pi: ExtensionAPI) {
 		const zoned = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
 		const parsed = Date.parse(zoned ? value : `${value.includes("T") ? value : `${value}T00:00`}Z`);
 		if (Number.isNaN(parsed)) throw new Error(`"${value}" is not a time: use ISO 8601, such as 2026-11-20 or 2026-11-20T14:00+05:30.`);
-		return zoned ? parsed : parsed - offsetOf(parsed, zone());
+		return zoned ? parsed : parsed - offsetOf(parsed);
 	};
 
 	// Within the handler, which Pi awaits: a worker session may end once its run has settled.

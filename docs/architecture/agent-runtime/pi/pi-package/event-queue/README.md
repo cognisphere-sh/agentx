@@ -8,7 +8,7 @@ It claims the thread's events, sends them to Pi, records the session entry each 
 
 | When | What it does |
 |---|---|
-| `session_start` | Reads the agent's time zone, opens the queue, takes the thread's lease. Without the lease, it tells its host that another process runs the thread, and ends the session. |
+| `session_start` | Opens the queue, takes the thread's lease. Without the lease, it tells its host that another process runs the thread, and ends the session. |
 | `resources_discover` | Starts a one-second timer, once every extension has started ([D44](#d44)). |
 | every second | Checks the lease. If Pi is idle, claims the queued events and sends them as one user message, which starts a run. With no work left on the thread, it ends the session. |
 | `context` (before every model call) | Writes the session entry id of each new user message to the events it holds. |
@@ -43,7 +43,7 @@ The event itself.
 ```
 
 - The opening tag carries the event's id, by which the extension finds delivered events.
-- `agentX-SentTime` is when the event was sent, `agentX-CurrentTime` when it is delivered, in the agent's time zone ([settings](../../../agent/README.md#pisettingsjson)).
+- `agentX-SentTime` is when the event was sent, `agentX-CurrentTime` when it is delivered, in the project's time zone ([D98](../../../agent/README.md#d98)).
 - `agentX-RetryAttempt` appears only on retries, `agentX-IsSilent: true` only on silent events.
 - The other lines are the event's metadata: the sender's facts, and the harness's own, which no sender can set: `agentX-RouterError`, `agentX-FromAgent`, `agentX-FromThread`, `agentX-FromWorkflow`, `agentX-Schedule`, `agentX-Service`.
 

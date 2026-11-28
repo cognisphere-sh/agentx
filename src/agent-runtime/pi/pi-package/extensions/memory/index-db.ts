@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openDatabase, transaction } from "../../../../sqlite.js";
+import { openDatabase, transaction } from "../../../../utils/sqlite.js";
 
 // `sessions`: for each session file, by its path relative to storage/sessions/, the id of the last end message indexed: what follows is indexed next. An
 // episode's text is in `chunks`, in order, and `chunks_text` is FTS5's index of them, which the triggers keep in step.

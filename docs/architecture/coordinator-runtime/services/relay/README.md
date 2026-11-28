@@ -33,4 +33,4 @@ A refusal is the answer to the call, so it is the error of the `service` tool's 
 
 - **Decision.** An agent's `canSendTo` in `agentx.json` lists the agents it may send to; without it, every agent of the project. The coordinator refuses a send to any other. The agent's system prompt lists the same agents, with their descriptions.
 - **Why.** The list the agent is shown and the list it is held to are one list. It is outside the agent's directory, which is the only place the agent writes.
-- **Consequence.** A receiver cannot turn away an agent that lists it; its developer changes the sender's entry.
+- **Consequence.** A receiver cannot turn away an agent that lists it; its developer changes the sender's entry. The relay reads the entry at each send; the prompt's list is the one the coordinator wrote into the agent's storage at its start, since no agent reads `agentx.json`.

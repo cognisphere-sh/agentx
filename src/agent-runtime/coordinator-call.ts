@@ -6,14 +6,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { storageOf } from "./storage.js";
 
-/** Where the coordinator is reached, and the agent's token for it. */
-export interface Connection {
+/** What the coordinator gives the agent at each start: where it is reached, the agent's token for it, and the agents it may send events to. */
+export interface AgentConfig {
 	url: string;
 	token: string;
+	canSendTo: { name: string; description: string }[];
 }
 
-/** The file of the agent's connection to the coordinator, in its storage folder `storage`: `storageOf` inside the agent, `centralStorage` in the coordinator. */
-export const connectionFile = (storage: string) => join(storage, "coordinator.json");
+/** The file the coordinator writes it to, in the agent's storage folder `storage`: `storageOf` inside the agent, `centralStorage` in the coordinator. */
+export const agentConfigFile = (storage: string) => join(storage, "agent.json");
 
 /** The headers of a call that name the thread it comes from, and the workflow, when one calls. */
 export const threadHeader = "agentx-thread";
@@ -25,8 +26,8 @@ export interface Caller {
 	workflow?: string;
 }
 
-/** The agent's connection to the coordinator, from its storage. Throws when agentx serve has written none. */
-export const connectionOf = (agentRoot: string) => JSON.parse(readFileSync(connectionFile(storageOf(agentRoot)), "utf8")) as Connection;
+/** What the coordinator gave the agent in `agentRoot`, from its storage. Throws when agentx serve has written none. */
+export const agentConfig = (agentRoot: string) => JSON.parse(readFileSync(agentConfigFile(storageOf(agentRoot)), "utf8")) as AgentConfig;
 
 // A call may run a tool that takes long, such as an upload; the caller's own time limit bounds it too.
 const timeoutMs = 120_000;
@@ -42,7 +43,7 @@ export async function callCoordinator(agentRoot: string, method: "GET" | "POST",
 	let response: Response;
 	const { thread, workflow } = caller;
 	try {
-		const connection = connectionOf(agentRoot);
+		const connection = agentConfig(agentRoot);
 		response = await fetch(`${connection.url}/${path}`, {
 			method,
 			headers: { authorization: `Bearer ${connection.token}`, "content-type": "application/json", ...(thread === undefined ? {} : { [threadHeader]: thread }), ...(workflow === undefined ? {} : { [workflowHeader]: workflow }) },
@@ -50,7 +51,7 @@ export async function callCoordinator(agentRoot: string, method: "GET" | "POST",
 			signal: AbortSignal.timeout(timeoutMs),
 		});
 	} catch (error) {
-		// No connection file, or nothing listens where it says.
+		// No config file, or nothing listens where it says.
 		throw new Error((error as Error).name === "TimeoutError" ? `The coordinator did not answer /${path} in ${timeoutMs / 1000} s.` : notRunning);
 	}
 	const answer = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;

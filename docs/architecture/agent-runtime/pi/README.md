@@ -72,7 +72,6 @@ The Pi runner runs the Pi CLI, `dist/bundle/cli.js`, with agentx's own Node, the
 | `PATH` | `agentx/node_modules/.bin` first, then that of agentx's own dependencies | `agentx` and `agent-browser` in Pi's bash are the pinned ones |
 | `AGENT_BROWSER_…` | the agent's profile, session, namespace and folders | `agent-browser` is the agent's own [browser](../browser/README.md) |
 | `AGENTX_AGENT` | the agent's name | the `agentx` command, which is for people, refuses in Pi's bash ([Events](../events/README.md#sending-and-delivering)) |
-| `TZ` | the agent's `agentx.timezone`, when it names one | the agent's processes tell the time in its time zone ([D98](../agent/README.md#d98)) |
 | `-nc`, `--approve` | | skip `AGENTS.md` and `CLAUDE.md`; trust `.pi/` ([D6](../agent/README.md#d6)) |
 | `-e <agentx>/src/agent-runtime/pi/pi-package` | | load agentx's Pi package ([D16](pi-package/README.md#d16)) |
 | `--session-dir storage/sessions/<thread>` | the event's thread | the thread is the folder of its sessions ([D21](#d21)) |
@@ -83,7 +82,7 @@ The Pi runner runs the Pi CLI, `dist/bundle/cli.js`, with agentx's own Node, the
 
 `model-login.ts` names the provider the agent's Pi starts with, `defaultProvider` in its `.pi/settings.json`, else in `agentx/.pi/settings.json`, and runs two of Pi's subcommands in the agent directory with the agent's environment and none of the flags above:
 
-- **`auth check --provider <provider>`** says whether the model can be reached. `agentx serve`, `agentx dev` and `agentx server` run it ([CLI](../../cli/README.md#logins-and-the-api-token)).
+- **`auth check --provider <provider>`** says whether the model can be reached. `agentx serve`, `agentx dev` and `agentx server` run it ([CLI](../../../../documentation/architecture/cli.md#logins-and-the-api-token)).
 - **`auth login <provider>`** logs in, in the person's terminal, with `--no-browser` over SSH. `agentx login`, `agentx dev` and `agentx server` run it. The login is the project's, in `agentx/.pi/auth.json`, so every agent has it ([D17](../agent/README.md#d17)).
 
 ## Known limits

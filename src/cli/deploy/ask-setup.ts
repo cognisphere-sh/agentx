@@ -4,10 +4,9 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { readEnvFile } from "../../agent-runtime/agent-env.js";
 import { hasModelLogin, logInToModel, modelProvider } from "../../agent-runtime/pi/model-login.js";
-import { projectConfig } from "../../agent-runtime/project-config.js";
-import { variableOf } from "../../coordinator-runtime/config-values.js";
+import { projectConfig } from "../../coordinator-runtime/project-config.js";
+import { readEnvFile, variableOf } from "../../coordinator-runtime/config-values.js";
 import type { Coordinator } from "../../coordinator-runtime/coordinator.js";
 
 /** Logs the project in `agentX` in for each agent `coordinator` runs that lacks a login, else throws, and makes the API token in agentx/.env when it has none. */

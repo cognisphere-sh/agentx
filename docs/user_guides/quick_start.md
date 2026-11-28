@@ -1,6 +1,6 @@
 # Quick start
 
-You need Node 24.12 or later, pnpm and git.
+You need Node 26 or later, pnpm and git.
 
 ```sh
 pnpm add -g @cognisphere-sh/agentx      # once: the agentx command

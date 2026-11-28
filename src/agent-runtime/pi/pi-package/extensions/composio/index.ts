@@ -7,18 +7,13 @@
 
 import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { callService, connectionOf } from "../../../../coordinator-call.js";
-import { knownTimeZone } from "../../../../time-zone.js";
+import { callService, agentConfig } from "../../../../coordinator-call.js";
 import { trimSearch } from "./trim.js";
 
 // The system prompt section that says why Composio is unavailable.
 const section = "composio";
 // The variable Pi fills into the MCP server's header: the agent's token for the coordinator.
 const tokenVariable = "AGENTX_COORDINATOR_TOKEN";
-
-interface Settings {
-	agentx?: { timezone?: string | null };
-}
 
 /** Gives every session of the agent the tools of its thread's Composio session. */
 export default function (pi: ExtensionAPI) {
@@ -30,7 +25,7 @@ export default function (pi: ExtensionAPI) {
 	const connect = async (ctx: ExtensionContext): Promise<void> => {
 		const agentRoot = process.cwd();
 		const { sessionId } = (await callService(agentRoot, "composio", "session", {}, { thread: basename(ctx.sessionManager.getSessionDir()) })) as { sessionId: string };
-		const { url, token } = connectionOf(agentRoot);
+		const { url, token } = agentConfig(agentRoot);
 		// The header names the variable, so the token is not in the server's config, which every extension can read. Pi fills it in when it connects.
 		process.env[tokenVariable] = token;
 		// "direct": the model sees the meta tools as ordinary tools, instead of reaching them through codemode scripts.
@@ -55,7 +50,7 @@ export default function (pi: ExtensionAPI) {
 	// Before the model reads the answer and before Pi saves it, so the session file keeps the answer as the model read it.
 	pi.on("tool_result", (event) => {
 		if (event.toolName !== "mcp__composio__COMPOSIO_SEARCH_TOOLS" || event.isError || event.content.length !== 1 || event.content[0].type !== "text") return;
-		const text = trimSearch(event.content[0].text, knownTimeZone((pi.getSettings() as Settings).agentx?.timezone));
+		const text = trimSearch(event.content[0].text);
 		return text === undefined ? undefined : { content: [{ type: "text", text }] };
 	});
 }

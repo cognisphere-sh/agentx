@@ -1,3 +1,0 @@
-# Variables of this agent's own processes: Pi, its router, its workflows and its browser. Gitignored; a variable already in the environment wins.
-# The agent can read what is here, so no secret belongs in it: a service's key goes into agentx/.env, or a person submits it when the agent asks,
-# and the agent calls the service through agentx serve.

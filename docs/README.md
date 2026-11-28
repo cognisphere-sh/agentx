@@ -13,7 +13,7 @@ New here: [quick start](user_guides/quick_start.md).
 
 | Module | Covers |
 |---|---|
-| [cli](architecture/cli/README.md) | The `agentx` command, the project `init-project` creates, and `agentx dev` and `agentx server`: a project on a laptop and on an Ubuntu server |
+| [cli](../documentation/architecture/cli.md) | The `agentx` command, the project `init-project` creates, and `agentx dev` and `agentx server`: a project on a laptop and on an Ubuntu server |
 | [agent-runtime](architecture/agent-runtime/README.md) | What runs one agent |
 | [agent-runtime/agent](architecture/agent-runtime/agent/README.md) | An agent directory: definition, knowledge, storage |
 | [agent-runtime/supervisor](architecture/agent-runtime/supervisor/README.md) | The agent's process: three loops, settings, heartbeat, stopping |
@@ -115,7 +115,7 @@ Each decision is in the "Decisions" section of the module it affects; the CLI ha
 | [D95](architecture/agent-runtime/pi/pi-package/episodes/README.md#d95) | An episode's tokens come from the model's usage: what its last answer used, less what its first answer read, plus its event | agent-runtime/pi/pi-package/episodes |
 | [D96](architecture/agent-runtime/events/README.md#d96) | The thread `pass` drops an event, which stays on the queue as `passed` | agent-runtime/events |
 | [D97](architecture/agent-runtime/pi/pi-package/composio/README.md#d97) | The Composio extension trims a search's answer by removing the fields it names | agent-runtime/pi/pi-package/composio |
-| [D98](architecture/agent-runtime/agent/README.md#d98) | Every time the agent sees is in its time zone: its processes run with `TZ`, and the harness writes its times in it | agent-runtime/agent |
+| [D98](architecture/agent-runtime/agent/README.md#d98) | Every time an agent sees is in the project's time zone: the coordinator and every agent process run with `TZ` | agent-runtime/agent |
 | [D101](architecture/coordinator-runtime/services/webhooks/README.md#d101) | An agent's webhook is a URL with a random token, which the agent makes and keeps through the webhooks service, and each request runs one of its workflows | coordinator-runtime/services/webhooks |
 | [D102](architecture/coordinator-runtime/services/webhooks/README.md#d102) | The URL's token is every webhook's check, and the workflow confirms what a request says through Composio | coordinator-runtime/services/webhooks |
 | [D103](architecture/coordinator-runtime/services/webhooks/README.md#d103) | A webhook answers once the event is in the inbox, and never with an answer the agent computes | coordinator-runtime/services/webhooks |

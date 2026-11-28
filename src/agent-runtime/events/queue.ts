@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openDatabase, transaction } from "../sqlite.js";
+import { openDatabase, transaction } from "../utils/sqlite.js";
 
 /** What a sender puts on the queue. */
 export interface NewEvent {

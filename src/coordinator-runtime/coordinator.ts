@@ -8,8 +8,8 @@
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Connection, connectionFile } from "../agent-runtime/coordinator-call.js";
-import { agentFolders, agentIn, configFile, type ProjectConfig, projectConfig } from "../agent-runtime/project-config.js";
+import { type AgentConfig, agentConfigFile } from "../agent-runtime/coordinator-call.js";
+import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
 import { centralStorage, ensureStorage, storageProblem } from "../agent-runtime/storage.js";
 import { AgentManager } from "./agent-manager.js";
 import { deliverTo } from "./deliver-event.js";
@@ -39,6 +39,15 @@ export class Coordinator {
 		private readonly builtIn: Record<string, ServiceClass> = builtInServices,
 	) {
 		const config = (this.config = projectConfig(agentX));
+		// The project's time zone, for this process and every one it starts: every time an agent sees is in it.
+		if (typeof config.timezone === "string") {
+			try {
+				new Intl.DateTimeFormat("en-US", { timeZone: config.timezone });
+				process.env.TZ = config.timezone;
+			} catch {
+				console.error(`${configFile(agentX)}: unknown "timezone" ${JSON.stringify(config.timezone)}, so times are the machine's. Use a name such as "Asia/Kolkata".`);
+			}
+		}
 		// The agents agentx.json lists, found once, so adding one means starting agentx serve again. A folder it does not list is not run.
 		const listed = Object.keys(config.agents).sort();
 		const folders = agentFolders(agentX);
@@ -70,7 +79,7 @@ export class Coordinator {
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
 		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
-		for (const { agent, token } of tokens) writeFileSync(connectionFile(agent.storage), JSON.stringify({ url, token } satisfies Connection), { mode: 0o600 });
+		for (const { agent, token } of tokens) writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: canSendTo(agent.root) } satisfies AgentConfig), { mode: 0o600 });
 		// What a deployment sets in the coordinator's environment for agentx.json stays the coordinator's.
 		const hidden = new Set(variables.map(({ name }) => name));
 		for (const agent of this.agents) {
@@ -152,7 +161,7 @@ export class Coordinator {
 			await Promise.all(this.agents.map((agent) => agent.stop(force)));
 			for (const runner of [...this.services].reverse()) await runner.stop();
 			await this.api.close();
-			for (const { root } of this.agents) rmSync(connectionFile(centralStorage(root)), { force: true });
+			for (const { root } of this.agents) rmSync(agentConfigFile(centralStorage(root)), { force: true });
 		})();
 		return this.stopping;
 	}

@@ -6,7 +6,6 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Cron } from "croner";
 import { checkEvent, nameRule, type NewEvent, withoutBlockTag, workflowPrefix } from "../../../agent-runtime/events/queue.js";
-import { agentTimeZone } from "../../../agent-runtime/time-zone.js";
 import { deliverEvent } from "../../deliver-event.js";
 import { forEachAgent, Service, type ServiceContext } from "../../service.js";
 
@@ -51,11 +50,9 @@ export class Scheduler {
 	readonly agent: string;
 	// The agent's list of schedules.
 	private readonly list: string;
-	// The agent's settings, which hold the time zone the patterns are in.
-	private readonly settings: string;
 	private readonly stateFile: string;
-	// When the list and the settings were last changed, as last read; a missing file is 0.
-	private readonly seen = new Map<string, number>();
+	// When the list was last changed, as last read; a missing file is 0.
+	private seen = 0;
 	private schedules = new Map<string, Schedule>();
 	private state: Record<string, State> | undefined;
 
@@ -66,14 +63,13 @@ export class Scheduler {
 	) {
 		this.agent = basename(agentRoot);
 		this.list = join(agentRoot, ".pi", "knowledge", "schedules", "schedules.json");
-		this.settings = join(agentRoot, ".pi", "settings.json");
 		this.stateFile = join(storage, "schedule-state.json");
 	}
 
 	/** Fires the schedules that are due at `now`. Throws on a file that cannot be written; what was not done is done on the next call. */
 	tick(now = Date.now()): void {
 		this.state ??= existsSync(this.stateFile) ? (JSON.parse(readFileSync(this.stateFile, "utf8")) as Record<string, State>) : {};
-		if ([this.list, this.settings].some((file) => changedAt(file) !== this.seen.get(file))) this.load();
+		if (changedAt(this.list) !== this.seen) this.load();
 		let changed = false;
 		for (const [name, schedule] of this.schedules) {
 			let state = this.state[name];
@@ -96,8 +92,7 @@ export class Scheduler {
 
 	// Reads the schedules again. A broken entry is left out and reported on the agent's main thread.
 	private load(): void {
-		for (const file of [this.list, this.settings]) this.seen.set(file, changedAt(file));
-		const timeZone = agentTimeZone(this.agentRoot);
+		this.seen = changedAt(this.list);
 		const schedules = new Map<string, Schedule>();
 		// Set first, so a list that is missing or cannot be read leaves no schedules.
 		this.schedules = schedules;
@@ -109,7 +104,7 @@ export class Scheduler {
 			return this.report("", `${(error as Error).message}. Its schedules are skipped.`);
 		}
 		for (const [name, entry] of Object.entries(entries ?? {})) {
-			const checked = check(name, entry, timeZone);
+			const checked = check(name, entry);
 			if (typeof checked === "string") this.report(name, `schedule "${name}" is skipped: ${checked}`);
 			else schedules.set(name, checked);
 		}
@@ -134,7 +129,7 @@ export class Scheduler {
 }
 
 // The entry `name` as a schedule, or what is wrong with it.
-function check(name: string, entry: unknown, timeZone: string | undefined): Schedule | string {
+function check(name: string, entry: unknown): Schedule | string {
 	if (!nameRule.test(name)) return "a name has only letters, digits and dashes.";
 	const { cron, content, threadId, metadata, isSilent = false, isActive = true, fireOnce = false, catchUp = false } = (entry ?? {}) as Record<string, unknown>;
 	if (typeof cron !== "string") return "it needs a cron pattern, such as \"0 9 * * 1-5\".";
@@ -146,7 +141,7 @@ function check(name: string, entry: unknown, timeZone: string | undefined): Sche
 	const event: NewEvent = { threadId: threadId as string | undefined, content: text, metadata: { ...(metadata as Record<string, unknown>), source: "schedule" }, isSilent: isSilent as boolean };
 	try {
 		checkEvent(event);
-		return { cron: new Cron(cron, { timezone: timeZone, paused: true }), event, isActive: isActive as boolean, fireOnce: fireOnce as boolean, catchUp: catchUp as boolean, entry: JSON.stringify(entry) };
+		return { cron: new Cron(cron, { paused: true }), event, isActive: isActive as boolean, fireOnce: fireOnce as boolean, catchUp: catchUp as boolean, entry: JSON.stringify(entry) };
 	} catch (error) {
 		return (error as Error).message;
 	}

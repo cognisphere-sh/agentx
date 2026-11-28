@@ -12,6 +12,7 @@ src/coordinator-runtime/
   deliver-event.ts   deliverEvent, deliverTo: put an event into an inbox, the only code that does
   agent-file.ts      agentFile: a file an agent names in a call, checked to be inside its directory or storage
   auth.ts            AuthScheme: a bearer token, a header or an HMAC-SHA256, added to a call or checked on a request
+  project-config.ts  agentx.json: the project's agents, who each may send to, and its other settings; no agent reads it
   config-values.ts   the values agentx.json names as "$NAME", from the environment and agentx/.env; each variable it names; publicUrl
   secret-store.ts    class SecretStore: one service's secrets that people submit for agents, in agentx/storage/.<service>-secrets.json, each with its one use;
                      readPrivate and writePrivate, for the coordinator's private JSON files
@@ -98,12 +99,13 @@ The context gives a service its `config`, with the value of each `"$NAME"` in it
 
 ### Config and values
 
-`agentx.json` holds every setting of the project, the same on every machine ([D68](#d68)): the agents, `publicUrl`, `apiToken`, and each service's config, `services.<name>`, `{}` when there is none, which the service checks. A new project's, with one agent:
+`agentx.json` holds every setting of the project, the same on every machine ([D68](#d68)): the agents, `publicUrl`, `apiToken`, `timezone` ([D98](../agent-runtime/agent/README.md#d98)), and each service's config, `services.<name>`, `{}` when there is none, which the service checks. A new project's, with one agent:
 
 ```json
 {
 	"publicUrl": "$AGENTX_PUBLIC_URL",
 	"apiToken": "$AGENTX_API_TOKEN",
+	"timezone": null,
 	"agents": { "main": { "description": "" } },
 	"services": {
 		"composio": {
@@ -162,7 +164,7 @@ People are never authenticated here. The web app signs them in, and calls the co
 
 ### An agent's calls
 
-At each start, once its services are on and the API server listens, the coordinator makes a random token for each agent and writes it, with the address the agent reaches it at on this host, to `coordinator.json` in the agent's central storage, readable by its owner alone. Then it starts the agents. It deletes the files when it has stopped. The agent's processes read the file as `storage/coordinator.json` and call with `callService` ([agent runtime](../agent-runtime/README.md#calling-the-coordinators-services)). A file a call names, such as one to send or upload, is checked with `agentFile` (`agent-file.ts`): its real path must be inside the agent's directory or its storage ([D117](#d117)).
+At each start, once its services are on and the API server listens, the coordinator makes a random token for each agent and writes it, with the address the agent reaches it at on this host and the agents it may send to, to `coordinator.json` in the agent's central storage, readable by its owner alone. Then it starts the agents. It deletes the files when it has stopped. The agent's processes read the file as `storage/coordinator.json` and call with `callService` ([agent runtime](../agent-runtime/README.md#calling-the-coordinators-services)). A file a call names, such as one to send or upload, is checked with `agentFile` (`agent-file.ts`): its real path must be inside the agent's directory or its storage ([D117](#d117)).
 
 | Route | Access | Answers |
 |---|---|---|

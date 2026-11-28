@@ -8,7 +8,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import { agentTimeZone, dayDateTime } from "../../../agent-runtime/time-zone.js";
+import { dayDateTime } from "../../../agent-runtime/utils/time.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
 import { fields } from "../../auth.js";
 import { Service, type ServiceContext } from "../../service.js";
@@ -182,7 +182,7 @@ export class ComposioService extends Service {
 		if (agent === undefined) return ignore(`no agent has Composio user id ${JSON.stringify(userId)}.`);
 		// Composio gives the event's time in UTC; the agent reads every time in its own time zone. One that does not parse goes in as it is.
 		const sentAt = Date.parse(String(event.timestamp));
-		const eventTime = Number.isNaN(sentAt) ? event.timestamp : dayDateTime(sentAt, agentTimeZone(agent.root));
+		const eventTime = Number.isNaN(sentAt) ? event.timestamp : dayDateTime(sentAt);
 		try {
 			const delivered = this.context.deliver(
 				agent.name,

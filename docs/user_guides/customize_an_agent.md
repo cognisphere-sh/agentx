@@ -150,7 +150,7 @@ A schedule sends the agent an event at the times a cron pattern names. Schedules
 }
 ```
 
-A schedule can run a [workflow](send_events.md#workflows) instead of the model: its `threadId` is `workflow.<name>`. It then needs no `content`, and the workflow reads its `metadata` as `event.metadata`. `cron` is in the agent's time zone (below). Schedules fire only under `agentx serve`, and an edit applies within a second. All the keys, such as `catchUp` for fires missed while it was down: [coordinator](../architecture/coordinator-runtime/services/scheduler/README.md).
+A schedule can run a [workflow](send_events.md#workflows) instead of the model: its `threadId` is `workflow.<name>`. It then needs no `content`, and the workflow reads its `metadata` as `event.metadata`. `cron` is in the project's time zone (below). Schedules fire only under `agentx serve`, and an edit applies within a second. All the keys, such as `catchUp` for fires missed while it was down: [coordinator](../architecture/coordinator-runtime/services/scheduler/README.md).
 
 ## Removing an agent
 
@@ -181,12 +181,10 @@ The agent's system prompt lists the agents it may send to, each with its `descri
 
 ## Time zone
 
-Every time the agent sees is in its time zone: when its events were sent and what time it is, when its past episodes ran, the times Composio gives, and what `date` says in its bash and `new Date()` in its workflows. Its schedules' crons are in it too. A new agent's `.pi/settings.json` has `"timezone": null`, the machine's time zone. Name a zone to fix it, for example so that an agent on a UTC server keeps your time:
+Every time an agent sees is in the project's time zone: when its events were sent and what time it is, when its past episodes ran, the times Composio gives, and what `date` says in its bash and `new Date()` in its workflows. Its schedules' crons are in it too. A new project's `agentx/agentx.json` has `"timezone": null`, the machine's time zone. Name a zone to fix it, for example so that agents on a UTC server keep your time, and start `agentx serve` again:
 
 ```json
-"agentx": {
-	"timezone": "Asia/Kolkata"
-}
+"timezone": "Asia/Kolkata"
 ```
 
 ## Context

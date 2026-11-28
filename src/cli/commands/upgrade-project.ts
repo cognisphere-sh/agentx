@@ -3,8 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { agentEnvFile } from "../../agent-runtime/agent-env.js";
-import { agentFolders, configFile, projectConfig, saveProjectConfig } from "../../agent-runtime/project-config.js";
+import { agentFolders, configFile, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project-config.js";
 import { agentxDependency, agentxPackage, installedCli, projectAgentX, runCli } from "../project.js";
 import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText, writeJson } from "../templates.js";
 
@@ -61,8 +60,7 @@ function upgradeAgent(root: string): Change[] {
 		});
 	}
 	if (changes.length > 0) writeJson(file, settings);
-	const env = agentEnvFile(root);
-	return [...changes, ...added(env, addMissingEnv(env, templateText("agent/env")))];
+	return changes;
 }
 
 // A Pi package source without its version: npm:@scope/name@1.2.3 -> npm:@scope/name, git:github.com/a/b@v1 -> git:github.com/a/b.

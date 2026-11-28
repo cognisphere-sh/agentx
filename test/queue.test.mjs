@@ -137,13 +137,17 @@ test("an event is rendered with the harness's metadata, then the sender's, then 
 	queue.close();
 });
 
-test("the time on an event is shown in the time zone that is asked for", () => {
+test("the time on an event is shown in the time zone of the process", (t) => {
+	const zone = process.env.TZ;
+	t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)));
 	const queue = new Queue(agentRoot());
 	queue.acquire("main");
 	queue.enqueue({ threadId: "main", content: "hello" });
 	const taken = queue.claim("main");
-	assert.match(render(taken, "Asia/Tokyo"), /\nagentX-CurrentTime: \w+day \d{4}-\d\d-\d\d \d\d:\d\d:\d\d GMT\+9\n/);
-	assert.match(render(taken, "Asia/Kolkata"), /\nagentX-CurrentTime: [^\n]+ GMT\+5:30\n/);
+	process.env.TZ = "Asia/Tokyo";
+	assert.match(render(taken), /\nagentX-CurrentTime: \w+day \d{4}-\d\d-\d\d \d\d:\d\d:\d\d GMT\+9\n/);
+	process.env.TZ = "Asia/Kolkata";
+	assert.match(render(taken), /\nagentX-CurrentTime: [^\n]+ GMT\+5:30\n/);
 	queue.close();
 });
 

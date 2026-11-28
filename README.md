@@ -10,7 +10,7 @@ agentx is a harness around the [pi coding agent](https://github.com/earendil-wor
 
 ## Quick start
 
-You need Node 24.12 or later, pnpm and git.
+You need Node 26 or later, pnpm and git.
 
 ```sh
 pnpm add -g @cognisphere-sh/agentx      # once: the agentx command
@@ -31,7 +31,7 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 
 ## Commands
 
-Every command is in the [CLI doc](docs/architecture/cli/README.md#commands). `agentx` with no command prints every option.
+Every command is in the [CLI doc](documentation/architecture/cli.md#commands). `agentx` with no command prints every option.
 
 ## A project
 

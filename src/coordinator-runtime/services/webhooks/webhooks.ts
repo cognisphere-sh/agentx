@@ -7,7 +7,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../agent-runtime/events/queue.js";
-import { agentTimeZone, dayDateTime } from "../../../agent-runtime/time-zone.js";
+import { dayDateTime } from "../../../agent-runtime/utils/time.js";
 import { loadWorkflows } from "../../../agent-runtime/workflows/workflows.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { authentic } from "../../auth.js";
@@ -289,7 +289,7 @@ function logRequest(agent: ServiceAgent, name: string, status: number, what: str
 	try {
 		const file = hookLog(agent.storage, name);
 		mkdirSync(dirname(file), { recursive: true });
-		appendFileSync(file, `${dayDateTime(Date.now(), agentTimeZone(agent.root))} ${status} ${what}\n`);
+		appendFileSync(file, `${dayDateTime(Date.now())} ${status} ${what}\n`);
 	} catch (error) {
 		console.error(`webhooks: ${agent.name}: the log of webhook ${name} cannot be written: ${(error as Error).message}`);
 	}

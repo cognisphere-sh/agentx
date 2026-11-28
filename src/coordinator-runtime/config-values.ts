@@ -2,16 +2,20 @@
 // address, and every secret, so that the checked-in file holds neither. Each comes from the coordinator's environment or agentx/.env, the first
 // that has one; an empty one is none.
 
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { withEnvFile } from "../agent-runtime/agent-env.js";
-import { type ProjectConfig, projectConfig, publicUrlVariable } from "../agent-runtime/project-config.js";
+import { parseEnv } from "node:util";
+import { type ProjectConfig, projectConfig, publicUrlVariable } from "./project-config.js";
 
 /** The variable that the config value `value` names, `NAME` for "$NAME"; undefined for a value of its own. */
 export const variableOf = (value: unknown): string | undefined => (typeof value === "string" ? /^\$([A-Za-z_][A-Za-z0-9_]*)$/.exec(value)?.[1] : undefined);
 
+/** The variables the env file `file` sets, empty ones too; none when it is missing. */
+export const readEnvFile = (file: string): NodeJS.Dict<string> => (existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {});
+
 /** The values of the environment and of agentx/.env in `agentX`, which only the coordinator reads; the environment wins, and an empty one is none. */
 export function envValues(agentX: string): Record<string, string> {
-	return Object.fromEntries(Object.entries(withEnvFile(join(agentX, ".env"))).filter((entry): entry is [string, string] => Boolean(entry[1])));
+	return Object.fromEntries(Object.entries({ ...readEnvFile(join(agentX, ".env")), ...process.env }).filter((entry): entry is [string, string] => Boolean(entry[1])));
 }
 
 /** `config` with each "$NAME" in its objects replaced by its value in `values`, and left out where it has none. */

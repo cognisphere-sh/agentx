@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentEnv } from "../agent-env.js";
-import { agentXOf } from "../project-config.js";
+import { agentXOf } from "../storage.js";
 import { piCli } from "./pi-launch.js";
 
 /**

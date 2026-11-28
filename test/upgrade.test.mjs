@@ -31,19 +31,18 @@ test("upgrade-project adds what the templates have and the project and its agent
 		packages: ["npm:pi-web-access@0.1.0", "npm:@someone/pi-tools@1.0.0"],
 		agentx: { ...agentx, systemPrompt: [], runner: { maxThreads: 8 } },
 	}));
-	rmSync(join(project.agent, ".env"));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token\n");
 	// An agentx.json of an older agentx: no Composio or API token.
 	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["x"] } } };
 	const services = { telegram: { agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } }, api: { shop } };
 	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main: { description: "" } }, services, publicUrl: "https://agents.example.com" }));
-	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.env\n", "");
+	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.pi/git/\n", "");
 	writeFileSync(join(root, ".gitignore"), oldGitignore);
 
 	const first = run(root, project.env, "upgrade-project");
 	assert.equal(first.status, 0, first.stderr);
 	assert.match(first.stdout, /^agentx is pinned as link:/);
-	assert.match(first.stdout, /^\.gitignore: added agentx\/agents\/\*\/\.env$/m);
+	assert.match(first.stdout, /^\.gitignore: added agentx\/agents\/\*\/\.pi\/git\/$/m);
 	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
 
 	const config = JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8"));
@@ -59,15 +58,14 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.equal(settings.defaultModel, "fake-model");
 	// Only the versions of the packages it uses: a package the template adds and the agent left out stays out.
 	assert.deepEqual(settings.packages, [packages.find((source) => source.startsWith("npm:pi-web-access@")), "npm:@someone/pi-tools@1.0.0"]);
-	assert.equal(readFileSync(join(project.agent, ".env"), "utf8"), template("agent/env"));
 	const env = readFileSync(join(agentX, ".env"), "utf8");
 	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Deployment: the project's address from outside/);
 	for (const name of ["AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
 	assert.match(env, /\n# The value of services\.api\.shop\.auth\.secret in agentx\.json\.\n# API_SECRET_SHOP=\n/);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
-	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.env\n`);
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.pi/git/\n`);
 
-	const files = () => [join(project.agent, ".pi", "settings.json"), join(project.agent, ".env"), join(agentX, ".env"), join(root, ".gitignore"), join(agentX, "agentx.json")].map((file) => readFileSync(file, "utf8"));
+	const files = () => [join(project.agent, ".pi", "settings.json"), join(agentX, ".env"), join(root, ".gitignore"), join(agentX, "agentx.json")].map((file) => readFileSync(file, "utf8"));
 	const before = files();
 	const second = run(root, project.env, "upgrade-project");
 	assert.equal(second.status, 0, second.stderr);

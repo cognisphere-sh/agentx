@@ -21,7 +21,7 @@ This file is the only doc of the CLI: a change to the CLI changes this file and 
 | `agentx init-project [name]` | Creates `<name>/` from the project template, or fills the current directory, which must be empty. Pins agentx at its own version and runs `git init`, which keeps Pi from loading skills of the folders above. |
 | `agentx init-agent <name>` | Creates `agentx/agents/<name>` from the agent template, with its storage, and lists it in `agentx.json`, with its Composio and Telegram entries. Adds a commented-out line to `agentx/.env` for each variable `agentx.json` now names. |
 | `agentx upgrade-project` | Installs the latest agentx with pnpm, then lets the new copy add to the project and each agent what its templates have and they lack. Prints each change. |
-| `agentx serve [--port <port>]` | Runs the [coordinator](../coordinator-runtime/README.md): every agent and the services, with the API on `127.0.0.1:3100`. Asks nothing, and logs each agent with no model login. |
+| `agentx serve [--port <port>]` | Runs the [coordinator](../../docs/architecture/coordinator-runtime/README.md): every agent and the services, with the API on `127.0.0.1:3100`. Asks nothing, and logs each agent with no model login. |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |
 | `agentx server setup\|start\|stop\|status\|logs` | Runs the project on an Ubuntu server ([below](#agentx-server)). |
 | `agentx login [<provider>]` | Logs the project in to a model provider with Pi's own login, or without a name to each provider its agents use. Every agent uses the login. |
@@ -79,7 +79,7 @@ The first Ctrl-C lets the agents finish their running work. A Telegram bot and a
 
 ### `agentx server`
 
-For Ubuntu, as the user who runs the project; it calls `sudo` itself for what needs root. Caddy serves HTTPS, and the agents and the web app are systemd user services, which need no root to start and stop. The [server guide](../../user_guides/run_on_a_server.md) has what a server needs before it, and the commands.
+For Ubuntu, as the user who runs the project; it calls `sudo` itself for what needs root. Caddy serves HTTPS, and the agents and the web app are systemd user services, which need no root to start and stop. The [server guide](../../docs/user_guides/run_on_a_server.md) has what a server needs before it, and the commands.
 
 <a id="setup"></a>
 

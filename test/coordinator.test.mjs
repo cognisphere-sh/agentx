@@ -17,7 +17,7 @@ import { Service } from "../dist/coordinator-runtime/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, editSettings, events, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
+import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -95,6 +95,13 @@ async function serve(t, project, secrets = "") {
 	return { ...server, address, get: call("GET"), post: call("POST") };
 }
 
+test("a time zone in agentx.json that Node does not know is logged, and the machine's is used", async (t) => {
+	const project = createAgent(model.port);
+	editConfig(project, (config) => ({ ...config, timezone: "Mars/Olympus" }));
+	const server = await serve(t, project);
+	assert.match(server.output(), /unknown "timezone" "Mars\/Olympus", so times are the machine's/);
+});
+
 test("the relay names the sender by its token, takes a file of the agent but none outside it, keeps one key to two agents apart, and says why it refuses", async (t) => {
 	const project = createAgent(model.port);
 	const main = project.agent;
@@ -135,7 +142,7 @@ test("the relay names the sender by its token, takes a file of the agent but non
 	assert.equal(await sendEvent(main, { content: "hi", key: "k" }, { to: "b" }), toB);
 	assert.equal(inboxEvents(b).length, 1);
 	// Without an agent's token, nothing is sent, and b, which the relay does not serve here, finds no coordinator.
-	const { url } = JSON.parse(readFileSync(join(main, "storage", "coordinator.json"), "utf8"));
+	const { url } = JSON.parse(readFileSync(join(main, "storage", "agent.json"), "utf8"));
 	assert.equal((await fetch(`${url}/services/relay/send`, { method: "POST", headers: { authorization: "Bearer not-a-token" }, body: "{}" })).status, 401);
 	await assert.rejects(sendEvent(b, { content: "x" }, { to: "main" }), /agentx serve is not running for this project/);
 });
@@ -265,10 +272,13 @@ test("a workflow sends from its babysitter thread, which the receiver answers, a
 	await until(() => events(project.agent).find((found) => found.id === run)?.status === "failed");
 });
 
-test("a schedule fires when its cron pattern is due, once with fireOnce, never when inactive, and missed fires once with catchUp; a broken entry, and a fire the agent refuses, are reported on main", () => {
+test("a schedule fires when its cron pattern is due, once with fireOnce, never when inactive, and missed fires once with catchUp; a broken entry, and a fire the agent refuses, are reported on main", (t) => {
 	const project = createAgent(model.port);
 	const main = project.agent;
-	editSettings(main, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "UTC" } }));
+	// The patterns are in the time zone the coordinator runs in.
+	const zone = process.env.TZ;
+	process.env.TZ = "UTC";
+	t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)));
 	const list = join(main, ".pi", "knowledge", "schedules", "schedules.json");
 	writeFileSync(
 		list,
@@ -581,13 +591,13 @@ function composioHeaders(secret, id, body, seconds = Math.floor(Date.now() / 100
 	return { "webhook-id": id, "webhook-timestamp": String(seconds), "webhook-signature": `v1,${signature}` };
 }
 
-test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and its time in the agent's time zone; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
+test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and its time in the project's time zone; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	editSettings(b, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "Asia/Kolkata" } }));
 	const userId = readConfig(project).services.composio.agents.b.userId;
 	// The other agent has no Composio entry, so no user id: an event that names none is still no one's.
 	editConfig(project, (config) => {
+		config.timezone = "Asia/Kolkata";
 		delete config.services.composio.agents.main;
 		return config;
 	});

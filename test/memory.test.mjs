@@ -30,8 +30,9 @@ function indexOf(t, project) {
 
 /** A fresh project (see `scratch`) with the agent's process started as `server`, and `run(thread, content)`, which queues an event and resolves to the id of its
  * episode, once that episode's end message is written. */
-function setup(t, settings = {}) {
+function setup(t, settings = {}, env = {}) {
 	const base = scratch(t, model.port);
+	Object.assign(base.project.env, env);
 	editSettings(base.project.agent, (current) => ({ ...current, ...settings, agentx: { ...current.agentx, ...settings.agentx } }));
 	const queue = new Queue(base.project.agent);
 	t.after(() => queue.close());
@@ -135,10 +136,10 @@ test("episode_read gives a long answer in pages and says which is the last, refu
 	assert.equal(await read({ page: 3 }), "There is no page 3: the answer has 2 pages.");
 });
 
-test("a time without an offset is in the agent's time zone, as its events show times", async (t) => {
+test("a time without an offset is in the time zone the agent runs in, as its events show times", async (t) => {
 	// UTC+14, far from the machine's own zone.
 	const timeZone = "Pacific/Kiritimati";
-	const { project, run } = setup(t, { agentx: { timezone: timeZone, memory: { compaction: { enabled: false } } } });
+	const { project, run } = setup(t, { agentx: { memory: { compaction: { enabled: false } } } }, { TZ: timeZone });
 	const giraffe = await run("other", "the giraffe task");
 	await ended(project, "other");
 	const startedAt = Number(indexOf(t, project).prepare("SELECT started_at FROM episodes WHERE id = ?").get(giraffe).started_at);

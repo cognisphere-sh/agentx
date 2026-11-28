@@ -12,7 +12,7 @@ Write only in `.pi/knowledge/` and `storage/workspace/`, and throwaway files in 
 The harness's own files:
 
 - `storage/workspace/inbox/`: a folder for each event that reached you, with its files. Read the files an event names; **never change them**.
-- `storage/coordinator.json`: how your commands reach the harness. **Never read or change it.**
+- `storage/agent.json`: how your commands reach the harness. **Never read or change it.**
 - `storage/sessions/<thread>/`: transcripts of your sessions, a folder per thread. **Read-only.**
 - `storage/event_queue.db`: your queue of events. **Never read or change it.**
 - `../../.pi/`: Pi's own state, shared by every agent, with credentials. **Never read or change it.**

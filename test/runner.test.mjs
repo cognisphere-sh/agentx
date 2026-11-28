@@ -555,7 +555,6 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 			["knowledge/extensions"],
 			["knowledge/skills"],
 			{
-				timezone: null,
 				systemPrompt: ["knowledge/system_prompt"],
 				runner: { maxThreads: 4, stallSeconds: 600, routerSeconds: 60 },
 				memory: { compaction: { enabled: true, foldNudgeEvery: 0.1 } },
@@ -653,33 +652,15 @@ test("an agent whose knowledge has no prompt folder starts all the same", async 
 	assert.ok(!model.systemPrompts.at(-1).includes("<agentx-knowledge-"));
 });
 
-test("events show the machine's time, or the time zone that the agent's settings name, which the agent's processes run in", async (t) => {
+test("events and the model's bash show the time zone the agent's process runs in, which the coordinator sets", async (t) => {
 	const { project, queue, start, reach } = setup(t);
-	const withZone = (timezone) => editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone } }));
-	const server = start();
-	// Each message gets a session of its own, which reads the settings when it starts.
-	const answered = async (content, sessions) => {
-		await reach("done", queue.enqueue({ threadId: "main", content }));
-		await until(() => server.output().match(/main: session closed/g)?.length === sessions);
-	};
-
-	// A new agent's settings say null: the machine's time zone, and nothing to report.
-	await answered("no zone named", 1);
-	assert.match(sessions(project)[0].users[0].text, /\nagentX-CurrentTime: \w+day [^\n]+ GMT[^\n]*\n/);
-	assert.doesNotMatch(server.output(), /time zone/);
-
-	withZone("Asia/Tokyo");
-	await answered("a zone named [bash date +%z]", 2);
-	assert.match(sessions(project)[0].users[1].text, /\nagentX-CurrentTime: [^\n]+ GMT\+9\n/);
-	// The model's bash tells the time in it too.
+	project.env.TZ = "Asia/Tokyo";
+	start();
+	await reach("done", queue.enqueue({ threadId: "main", content: "a zone named [bash date +%z]" }));
+	assert.match(sessions(project)[0].users[0].text, /\nagentX-CurrentTime: \w+day [^\n]+ GMT\+9\n/);
 	const said = sessions(project)[0].entries.filter((entry) => entry.type === "message" && entry.message.role === "toolResult").map((entry) => entry.message.content[0].text);
 	assert.equal(said.length, 1);
 	assert.match(said[0], /^\+0900\s*$/);
-
-	// A zone that does not exist is reported, and the message still arrives, with the machine's time.
-	withZone("Mars/Olympus");
-	await answered("a zone that is not one", 3);
-	assert.match(server.output(), /main: Unknown time zone "Mars\/Olympus"/);
 });
 
 test("a model that an extension of the agent provides serves queued events like any other", async (t) => {

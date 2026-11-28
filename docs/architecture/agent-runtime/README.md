@@ -7,9 +7,8 @@ src/agent-runtime/
   agent-env.ts           the environment of the agent's processes
   storage.ts             where the agent's state is, and the storage link
   coordinator-call.ts    callService: the agent's calls to the coordinator's services, with its own token
-  project-config.ts      agentx/agentx.json: the project's agents, and its public address, which AGENTX_PUBLIC_URL overrides for a run (coordinator D109)
   sqlite.ts              opens a SQLite file that several processes share: the queue, the memory index
-  time-zone.ts           the agent's time zone, and times as the agent reads them
+  time-zone.ts           a time as the agent reads it
   supervisor/            the agent's process
     agent-process.ts     the process the coordinator starts for an agent: runs it until it is stopped
     agent-supervisor.ts  class AgentSupervisor: the parent of three loops
@@ -50,7 +49,7 @@ src/agent-runtime/
 
 An agent's processes reach the coordinator's services through their agent routes ([coordinator D114](../coordinator-runtime/README.md#d114)), with `coordinator-call.ts`:
 
-- **The connection.** At each start the coordinator writes its address and a token of the agent's own to `storage/coordinator.json`. `callCoordinator(agentRoot, method, path, body)` reads it on every call, sends the token as `Authorization: Bearer`, and gives the call 120 s. Its last argument, `caller`, names the thread the call comes from, sent in the `agentx-thread` header, and the workflow, in `agentx-workflow`: the services extension and the Composio extension name their session's thread, and the workflow host and the workflow runner name the workflow's babysitter thread and the workflow. A call without it names neither. A route gets them as `request.thread` and `request.workflow`, so the relay names the sending thread, the api and webhooks services tell the thread that asked for a secret when a person submits it, and the Composio service runs a tool in that thread's session. `connectionOf(agentRoot)` gives the address and the token to the Composio extension, for the MCP server it registers.
+- **The connection.** At each start the coordinator writes to `storage/coordinator.json` its address, a token of the agent's own, and the agents it may send events to, which the system prompt extension lists. The agent reads nothing else of the project's config. `callCoordinator(agentRoot, method, path, body)` reads it on every call, sends the token as `Authorization: Bearer`, and gives the call 120 s. Its last argument, `caller`, names the thread the call comes from, sent in the `agentx-thread` header, and the workflow, in `agentx-workflow`: the services extension and the Composio extension name their session's thread, and the workflow host and the workflow runner name the workflow's babysitter thread and the workflow. A call without it names neither. A route gets them as `request.thread` and `request.workflow`, so the relay names the sending thread, the api and webhooks services tell the thread that asked for a secret when a person submits it, and the Composio service runs a tool in that thread's session. `connectionOf(agentRoot)` gives the address and the token to the Composio extension, for the MCP server it registers.
 - **`callService(agentRoot, service, route, body)`** POSTs to `/services/<service>/<route>` and resolves to the route's JSON answer. It throws the route's own error when the route refuses, and says that `agentx serve` is not running when the file is missing or nothing answers.
 - **Who calls.** A workflow's `ctx.service` ([functions](functions/README.md)); the model's `service` tool, for every service and for the events it sends ([services extension](pi/pi-package/services/README.md)); the Composio extension, for its thread's session; and the workflow runner, for its [failure reports](workflows/README.md#failure-reports). Nothing of the agent's runs the `agentx` command.
 

@@ -5,7 +5,7 @@
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { type SessionEntry, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
-import { transaction } from "../../../../sqlite.js";
+import { transaction } from "../../../../utils/sqlite.js";
 import { type Episode, endOf, episodesIn } from "../episodes/episodes.js";
 import { openIndex } from "./index-db.js";
 import { transcript } from "./transcript.js";
