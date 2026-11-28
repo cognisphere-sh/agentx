@@ -13,7 +13,7 @@ import { checkEvent, type InboxEvent, inboxOf, isThreadId, markerId, pendingMark
 import { Queue } from "./queue.js";
 import { storageOf } from "../../contract/agent-storage.js";
 import { type Call, callInChild, type Outcome } from "../utils/child-call.js";
-import { loadWorkflows } from "../../contract/workflows-list.js";
+import { loadWorkflows } from "../workflows/workflows.js";
 
 // How often the inbox is checked when it is empty.
 const pollMs = 1000;

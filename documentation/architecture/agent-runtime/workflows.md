@@ -4,7 +4,7 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 
 | File | Does |
 |---|---|
-| `workflows.ts` | The contract of a workflow's script (`Workflow`, `WorkflowContext`). The list of workflows is read by `src/contract/workflows-list.ts` |
+| `workflows.ts` | The contract of a workflow's script (`Workflow`, `WorkflowContext`), and the list of workflows, read and checked |
 | `workflow-runner.ts` | `WorkflowRunner`, one of the three loops of [the agent's process](runtime.md#the-agents-process): runs workflow events |
 | `workflow-host.ts` | The child process that calls a workflow's script ([child-call](runtime.md#helpers)) |
 
@@ -38,6 +38,8 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 | `babysitterThread` | no | The agent's thread that looks after the workflow. Default `main` |
 
 A name has letters, digits and dashes. A broken entry is skipped, and the agent's log says why, once.
+
+The coordinator looks a workflow's name up in this file before it delivers an event for it, and refuses one the list does not name. It does not check the entry: an event for a workflow whose entry is broken is delivered, fails in the runner, and is reported.
 
 ## The script
 

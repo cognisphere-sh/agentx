@@ -40,7 +40,7 @@ The process's limits are `runner` in [`agent.json`](../contract.md#agentjson).
 
 The project has one time zone, `timezone` in `agentx.json`; `null` means the machine's. The coordinator sets `TZ` to it for itself at its start, and every process it starts inherits it: the agent's process, Pi, the commands its bash runs, its routers and its workflows. A zone Node does not know is logged, and the machine's is used.
 
-So every time an agent sees is in that zone: the times on its events, its episodes, its schedules' cron patterns, Composio's times, `date` in its bash and `new Date()` in a workflow. `dayDateTime` (`src/contract/time-format.ts`) writes a time as the agent reads it: `Wednesday 2026-11-11 21:59:54 GMT+5:30`.
+So every time an agent sees is in that zone: the times on its events, its episodes, its schedules' cron patterns, Composio's times, `date` in its bash and `new Date()` in a workflow. `dayDateTime` (`utils/time.ts`) writes a time as the agent reads it: `Wednesday 2026-11-11 21:59:54 GMT+5:30`.
 
 ## Browser
 
@@ -74,6 +74,7 @@ Limits:
 | File | Does |
 |---|---|
 | `utils/sqlite.ts` | Opens a SQLite file that several processes share, in WAL mode, and runs a transaction that holds the write lock from its start. The event queue and the memory index use it. |
+| `utils/time.ts` | `dayDateTime`, a time as the agent reads it. Only the agent formats times: the coordinator gives it a time as a number, such as an event's send time |
 | `utils/child-call.ts` | Runs code the agent or its developer wrote, a router or a workflow, in a child process of its own with a time limit, so it cannot stall or crash the agent's process. A stop or a timeout kills everything the code started. The router and the workflows each have a small host file that the child runs. |
 
 Pi loads its package as TypeScript source, so the npm package ships as source what the package's extensions import: `pi/pi-package/`, `utils/`, `events/queue.ts`, `coordinator-call.ts` and `src/contract/`. A test packs the package and follows every import.

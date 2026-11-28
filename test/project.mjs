@@ -336,6 +336,7 @@ export function events(agentRoot) {
 		attempts: row.attempts,
 		error: row.error,
 		entryId: row.entry_id,
+		createdAt: row.created_at,
 		updatedAt: row.updated_at,
 	}));
 }

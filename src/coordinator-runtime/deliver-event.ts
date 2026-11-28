@@ -2,20 +2,28 @@
 // the coordinator delivers what agents send through the relay, and the events of schedules and webhooks. It reaches the agent's state in the project's central storage, as a sandbox's host does.
 
 import { createHash } from "node:crypto";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { checkEvent, eventFile, type InboxEvent, inboxOf, markerId, markerName, type NewEvent, newId, pendingMarkers, workflowName } from "../contract/event-and-inbox.js";
 import { agentIn } from "./project-config.js";
-import { loadWorkflows } from "../contract/workflows-list.js";
 import { centralStorage, storageProblem } from "./central-storage.js";
 
 /** A file that goes with an event: a path, whose file is copied into the event's folder by its name, or a name and its content, written there. */
 export type EventFile = string | { name: string; content: string | Uint8Array };
 
+/** Whether the list of workflows of the agent in `agentRoot`, its .pi/knowledge/workflows/workflows.json, names the workflow `name`. The agent's runtime checks the entry when it runs it. */
+export function hasWorkflow(agentRoot: string, name: string): boolean {
+	try {
+		return Object.hasOwn(JSON.parse(readFileSync(join(agentRoot, ".pi", "knowledge", "workflows", "workflows.json"), "utf8")) ?? {}, name);
+	} catch {
+		return false;
+	}
+}
+
 /** The workflow `threadId` names when the agent in `agentRoot` has no such workflow; undefined for any other thread. */
 export function missingWorkflow(agentRoot: string, threadId: string | undefined): string | undefined {
 	const workflow = workflowName(threadId);
-	return workflow !== undefined && !loadWorkflows(agentRoot).has(workflow) ? workflow : undefined;
+	return workflow !== undefined && !hasWorkflow(agentRoot, workflow) ? workflow : undefined;
 }
 
 /** What goes with a delivered event. */

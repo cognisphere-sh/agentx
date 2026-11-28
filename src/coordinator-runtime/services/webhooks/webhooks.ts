@@ -7,8 +7,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
-import { dayDateTime } from "../../../contract/time-format.js";
-import { loadWorkflows } from "../../../contract/workflows-list.js";
+import { hasWorkflow } from "../../deliver-event.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { authentic } from "../../auth.js";
 import { askSecret, escaped, notAsked, secretRoutes } from "../../secret-page.js";
@@ -129,7 +128,7 @@ export class WebhooksService extends Service {
 
 	private create(agent: ServiceAgent, { name, workflow, description, verify, respond }: Record<string, unknown>): unknown {
 		if (typeof name !== "string" || !nameRule.test(name)) throw new Error('The webhook was not made: "name" has only letters, digits and dashes.');
-		if (typeof workflow !== "string" || !loadWorkflows(agent.root).has(workflow)) throw new Error(`The webhook was not made: you have no workflow "${String(workflow)}". Write it first, in .pi/knowledge/workflows/workflows.json.`);
+		if (typeof workflow !== "string" || !hasWorkflow(agent.root, workflow)) throw new Error(`The webhook was not made: you have no workflow "${String(workflow)}". Write it first, in .pi/knowledge/workflows/workflows.json.`);
 		if (typeof description !== "string" || description.trim() === "") throw new Error('The webhook was not made: "description" says who calls it and where its URL is set.');
 		const settings: HookSettings = { workflow, description: description.trim() };
 		try {
@@ -284,12 +283,12 @@ function echoed(agent: ServiceAgent, name: string, value: string): ApiResponse {
 	return { status: 200, type: "text/plain; charset=utf-8", body: value };
 }
 
-// Adds a line for a request to the hook's log, with the time in the agent's time zone. A log that cannot be written loses the line, not the request.
+// Adds a line for a request to the hook's log, with the time in the project's time zone, which the coordinator runs in. A log that cannot be written loses the line, not the request.
 function logRequest(agent: ServiceAgent, name: string, status: number, what: string): void {
 	try {
 		const file = hookLog(agent.storage, name);
 		mkdirSync(dirname(file), { recursive: true });
-		appendFileSync(file, `${dayDateTime(Date.now())} ${status} ${what}\n`);
+		appendFileSync(file, `${new Date().toLocaleString("sv-SE", { timeZoneName: "shortOffset" })} ${status} ${what}\n`);
 	} catch (error) {
 		console.error(`webhooks: ${agent.name}: the log of webhook ${name} cannot be written: ${(error as Error).message}`);
 	}

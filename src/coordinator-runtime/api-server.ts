@@ -5,7 +5,6 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { threadHeader, workflowHeader } from "../contract/service-call.js";
 import { isThreadId, nameRule } from "../contract/event-and-inbox.js";
 import type { ServiceAgent } from "./service.js";
 
@@ -132,8 +131,8 @@ export class ApiServer {
 
 // The thread and the workflow an agent's call names in its headers, each when it is well formed; without a thread, `main`.
 function caller(request: IncomingMessage): { thread: string; workflow?: string } {
-	const thread = request.headers[threadHeader];
-	const workflow = request.headers[workflowHeader];
+	const thread = request.headers["agentx-thread"];
+	const workflow = request.headers["agentx-workflow"];
 	return { thread: isThreadId(thread) ? thread : "main", workflow: typeof workflow === "string" && nameRule.test(workflow) ? workflow : undefined };
 }
 

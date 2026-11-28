@@ -3,11 +3,11 @@
 // coordinator, starts it again, so there is one way to restart an agent.
 // One process, not three: the code that can fail, the router, workflows and Pi, already runs in child processes of the loops.
 
-import type { RunnerLimits } from "../../contract/agent-config.js";
 import { EventRouter } from "../events/event-router.js";
 import { PiRunner } from "../pi/pi-runner.js";
-import { writeHeartbeat } from "../../contract/control-and-heartbeat.js";
+import { type RunnerLimits } from "../../contract/agent-config.js";
 import { storageOf } from "../../contract/agent-storage.js";
+import { writeHeartbeat } from "../../contract/control-and-heartbeat.js";
 import { WorkflowRunner } from "../workflows/workflow-runner.js";
 
 // How often the agent's process writes its heartbeat.

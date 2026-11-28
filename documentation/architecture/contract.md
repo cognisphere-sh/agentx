@@ -19,9 +19,11 @@ The code is `src/contract/`. Both runtimes import it, and it imports neither. Th
 | Coordinator to agent | `storage/workspace/inbox/` | Events | `event-and-inbox.ts` |
 | Coordinator to agent | `storage/control.json` | What to do, and that the coordinator is alive | `control-and-heartbeat.ts` |
 | Agent to coordinator | `storage/heartbeat` | That the agent's process is alive | `control-and-heartbeat.ts` |
-| Agent to coordinator | HTTP, with the agent's token | Calls to the coordinator's services | `service-call.ts` |
+| Agent to coordinator | HTTP, with the agent's token | Calls to the coordinator's services | none: [a call](#a-call-to-the-coordinator) is a few fixed strings |
 
-Two more files are formats both sides read: `workflows-list.ts`, the agent's list of workflows, which the coordinator reads to refuse an event for a workflow the agent lacks ([workflows](agent-runtime/workflows.md#the-list-of-workflows)); and `time-format.ts`, how a time is written for the agent ([time](agent-runtime/runtime.md#time)). `agent-storage.ts` says where an agent's storage is.
+A file per carrier, each named for what it holds, and `agent-storage.ts`, which says where an agent's storage is.
+
+**What the contract does not cover.** Each service's own routes and what they take and answer, such as the body of the relay's `send`: a service says them in its route summaries, which an agent gets from `GET /agent/routes`. And the agent's knowledge files that the coordinator reads by itself: its schedules, its webhooks, and the names in its list of workflows, which the coordinator looks up to refuse an event for a workflow the agent lacks.
 
 ## How information moves
 
@@ -174,7 +176,7 @@ A change to `agentx.json` reaches a running agent when `agentx serve` starts aga
 
 ## A call to the coordinator
 
-An agent's process calls the coordinator over HTTP, at the `url` of its `agent.json` (`service-call.ts`):
+An agent's process calls the coordinator over HTTP, at the `url` of its `agent.json`. The call has no code in the contract: each side spells these few strings itself.
 
 - `Authorization: Bearer <token>`, the agent's own token, by which a route knows its caller.
 - A JSON body, to `POST /services/<service>/<route>`. `GET /agent/routes` answers the routes the agent may call.

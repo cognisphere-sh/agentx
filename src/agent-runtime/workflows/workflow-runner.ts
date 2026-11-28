@@ -10,7 +10,7 @@ import { type Call, callInChild } from "../utils/child-call.js";
 import { type Event, Queue } from "../events/queue.js";
 import { withoutBlockTag, workflowName, workflowPrefix } from "../../contract/event-and-inbox.js";
 import { callService } from "../coordinator-call.js";
-import { loadWorkflows } from "../../contract/workflows-list.js";
+import { loadWorkflows } from "./workflows.js";
 
 // How often the queue is checked for workflow events.
 const pollMs = 1000;

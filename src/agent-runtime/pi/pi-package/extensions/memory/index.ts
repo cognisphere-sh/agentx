@@ -5,7 +5,7 @@
 // - `episode_read` gives back an episode, and those before and after it in its thread, folded and compacted ones too.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dayDateTime } from "../../../../../contract/time-format.js";
+import { dayDateTime } from "../../../../utils/time.js";
 import { plural } from "../episodes/episodes.js";
 import { EpisodeIndex, type StoredEpisode } from "./episode-index.js";
 

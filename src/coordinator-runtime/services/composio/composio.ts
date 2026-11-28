@@ -8,7 +8,6 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import { dayDateTime } from "../../../contract/time-format.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
 import { fields } from "../../auth.js";
 import { Service, type ServiceContext } from "../../service.js";
@@ -180,19 +179,19 @@ export class ComposioService extends Service {
 		const { trigger_slug: trigger, trigger_id: triggerId, connected_account_id: account, user_id: userId } = event.metadata ?? {};
 		const agent = [...this.agents.values()].find((entry) => entry.userId === userId)?.agent;
 		if (agent === undefined) return ignore(`no agent has Composio user id ${JSON.stringify(userId)}.`);
-		// Composio gives the event's time in UTC; the agent reads every time in its own time zone. One that does not parse goes in as it is.
+		// When Composio sent it, which the agent reads as the event's send time, in its own time zone; now when it does not parse.
 		const sentAt = Date.parse(String(event.timestamp));
-		const eventTime = Number.isNaN(sentAt) ? event.timestamp : dayDateTime(sentAt);
 		try {
 			const delivered = this.context.deliver(
 				agent.name,
 				{
 					key: `composio:${id}`,
 					content: `Composio trigger ${String(trigger)} fired. Its event's data is in data.json.`,
-					metadata: { source: "composio", trigger, "trigger-id": triggerId, account, "event-time": eventTime },
+					metadata: { source: "composio", trigger, "trigger-id": triggerId, account },
 				},
 				// Composio's data can be large, as a raw email, so it goes in as a file the agent reads when it needs to.
 				[{ name: "data.json", content: JSON.stringify(event.data ?? null, null, "\t") }],
+				Number.isNaN(sentAt) ? undefined : sentAt,
 			);
 			return { status: 200, body: { event: delivered } };
 		} catch (error) {

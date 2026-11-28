@@ -598,7 +598,7 @@ function composioHeaders(secret, id, body, seconds = Math.floor(Date.now() / 100
 	return { "webhook-id": id, "webhook-timestamp": String(seconds), "webhook-signature": `v1,${signature}` };
 }
 
-test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and its time in the project's time zone; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
+test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and Composio's time as its send time; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const userId = readConfig(project).services.composio.agents.b.userId;
@@ -635,8 +635,10 @@ test("Composio's webhook, which the service points at itself at start with the s
 	const got = await until(() => events(b).find((found) => found.metadata.source === "composio"));
 	assert.equal(got.threadId, "main");
 	assert.equal(got.content, "Composio trigger GMAIL_NEW_GMAIL_MESSAGE fired. Its event's data is in data.json.\n\nFiles: `data.json`");
-	const { trigger, "trigger-id": triggerId, account, "event-time": eventTime, "agentX-Service": service } = got.metadata;
-	assert.deepEqual([trigger, triggerId, account, eventTime, service], ["GMAIL_NEW_GMAIL_MESSAGE", "ti_1", "ca_1", "Sunday 2026-11-15 15:30:00 GMT+5:30", "composio"]);
+	const { trigger, "trigger-id": triggerId, account, "agentX-Service": service } = got.metadata;
+	assert.deepEqual([trigger, triggerId, account, service], ["GMAIL_NEW_GMAIL_MESSAGE", "ti_1", "ca_1", "composio"]);
+	// When Composio sent it is the event's send time, which the agent reads in its time zone.
+	assert.equal(got.createdAt, Date.parse("2026-11-15T10:00:00.000Z"));
 	assert.deepEqual(JSON.parse(readFileSync(join(b, "storage", "workspace", "inbox", got.id, "data.json"), "utf8")), { subject: "hello" });
 
 	// Not signed with the secret, a signature of another length, none, a changed body, or older than 300 s: 401.
@@ -724,7 +726,7 @@ export default async function (event) {
 	const [listed] = JSON.parse((await webhooks("list")).stdout).webhooks;
 	assert.deepEqual([listed.name, listed.workflow, listed.description], ["calls", "call-ended", "Retell agent a1's webhook_url"]);
 	assert.equal(new URL(listed.url).pathname, first);
-	assert.match(listed.lastRequest, /^\w+day \d{4}-\d{2}-\d{2} [\d:]+ GMT\S* 200 event [\w-]{12}$/);
+	assert.match(listed.lastRequest, /^\d{4}-\d{2}-\d{2} [\d:]+ GMT\S* 200 event [\w-]{12}$/);
 
 	// Made again, it keeps its URL; rotated, it gets a new one and the old answers 404; deleted, it answers 404.
 	const again = await webhooks("create", calls);

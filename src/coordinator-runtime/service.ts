@@ -36,7 +36,7 @@ export interface ServiceContext {
 	 * `files` go into the event's folder: a path is copied, and a name with its content, such as a download or a webhook's body, is written there with no
 	 * temporary file. Throws when the project has no such agent, or the event is refused.
 	 */
-	deliver(agent: string, event: NewEvent & { key: string }, files?: EventFile[]): string;
+	deliver(agent: string, event: NewEvent & { key: string }, files?: EventFile[], sentAt?: number): string;
 	/** Runs `work` every `ms` until the service stops. Never two runs at once; a failure is logged, and the next run goes on. */
 	every(ms: number, work: () => void | Promise<void>): void;
 }

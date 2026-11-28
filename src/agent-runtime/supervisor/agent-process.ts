@@ -4,8 +4,8 @@
 
 import { basename } from "node:path";
 import { readAgentConfig } from "../../contract/agent-config.js";
-import { readControl } from "../../contract/control-and-heartbeat.js";
 import { storageOf } from "../../contract/agent-storage.js";
+import { readControl } from "../../contract/control-and-heartbeat.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
 
 // How often the agent reads what the coordinator tells it.

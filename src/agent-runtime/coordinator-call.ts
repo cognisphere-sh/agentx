@@ -2,7 +2,6 @@
 // the token of the agent's agent.json. The agent holds no credential of an outside service: the service adds it.
 
 import { readAgentConfig } from "../contract/agent-config.js";
-import { servicePath, threadHeader, workflowHeader } from "../contract/service-call.js";
 
 /** Who in the agent calls: its thread, and its workflow when one does. */
 export interface Caller {
@@ -27,7 +26,7 @@ export async function callCoordinator(agentRoot: string, method: "GET" | "POST",
 		const config = readAgentConfig(agentRoot);
 		response = await fetch(`${config.url}/${path}`, {
 			method,
-			headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json", ...(thread === undefined ? {} : { [threadHeader]: thread }), ...(workflow === undefined ? {} : { [workflowHeader]: workflow }) },
+			headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json", ...(thread === undefined ? {} : { "agentx-thread": thread }), ...(workflow === undefined ? {} : { "agentx-workflow": workflow }) },
 			body: body === undefined ? undefined : JSON.stringify(body),
 			signal: AbortSignal.timeout(timeoutMs),
 		});
@@ -41,4 +40,4 @@ export async function callCoordinator(agentRoot: string, method: "GET" | "POST",
 }
 
 /** Calls the route `route` of the service `service`, as `GET /agent/routes` lists it, with `body`, and resolves to its answer. */
-export const callService = (agentRoot: string, service: string, route: string, body: unknown = {}, caller?: Caller) => callCoordinator(agentRoot, "POST", servicePath(service, route), body, caller);
+export const callService = (agentRoot: string, service: string, route: string, body: unknown = {}, caller?: Caller) => callCoordinator(agentRoot, "POST", `services/${service}/${route}`, body, caller);

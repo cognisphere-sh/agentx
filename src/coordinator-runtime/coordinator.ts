@@ -8,7 +8,6 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { type RunnerLimits, writeAgentConfig } from "../contract/agent-config.js";
-import { routesPath, servicePath } from "../contract/service-call.js";
 import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
 import { centralStorage, ensureStorage, storageProblem } from "./central-storage.js";
 import { agentEnv } from "./agent-env.js";
@@ -114,14 +113,14 @@ export class Coordinator {
 			storage: join(this.agentX, "storage"),
 			publicUrl: this.publicUrl,
 			stopping: () => this.stopping !== undefined,
-			deliver: (agent, event, files = []) => deliverTo(this.agentX, agent, event, { facts: { "agentX-Service": runner.name }, files }),
+			deliver: (agent, event, files = [], sentAt) => deliverTo(this.agentX, agent, event, { facts: { "agentX-Service": runner.name }, files, sentAt }),
 		};
 	}
 
 	// The coordinator's routes and those of the services that are on. An agent's route of a service that is off answers why, so the agent that
 	// calls it can tell a person.
 	private routesNow(): Route[] {
-		const under = (name: string, route: Route) => ({ ...route, path: servicePath(name, route.path) });
+		const under = (name: string, route: Route) => ({ ...route, path: `services/${name}/${route.path}` });
 		const off = ({ name, service, problem }: ServiceRunner) =>
 			(service.routes ?? [])
 				.filter((route) => route.access === "agent")
@@ -188,7 +187,7 @@ export class Coordinator {
 			{ method: "GET", path: "routes", summary: "Every route of the API.", handle: () => ({ status: 200, body: { routes: this.routes.map(describe) } }) },
 			{
 				method: "GET",
-				path: routesPath,
+				path: "agent/routes",
 				access: "agent",
 				summary: "The routes an agent may call.",
 				handle: () => ({ status: 200, body: { routes: this.agentRoutes() } }),

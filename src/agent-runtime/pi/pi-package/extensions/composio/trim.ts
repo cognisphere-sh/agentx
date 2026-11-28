@@ -2,7 +2,7 @@
 // and the stubs of schemas the model loads with COMPOSIO_GET_TOOL_SCHEMAS when it needs them.
 // It removes only fields it names, so a field Composio adds still reaches the model, and it leaves alone an answer that failed or does not parse.
 
-import { dayDateTime } from "../../../../../contract/time-format.js";
+import { dayDateTime } from "../../../../utils/time.js";
 
 type Fields = Record<string, unknown>;
 
