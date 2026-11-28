@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentConfig, agentConfigFile } from "../agent-runtime/coordinator-call.js";
+import { type AgentConfig, agentConfigFile, type RunnerLimits } from "../agent-runtime/coordinator-call.js";
 import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
 import { centralStorage, ensureStorage, storageProblem } from "../agent-runtime/storage.js";
 import { agentEnv } from "./agent-env.js";
@@ -82,10 +82,23 @@ export class Coordinator {
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) {
 			const env = agentEnv(agent.root, resolved(this.config.agents[agent.name]?.env ?? {}, values) as Record<string, string>);
-			writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: canSendTo(agent.root), env } satisfies AgentConfig), { mode: 0o600 });
+			writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: canSendTo(agent.root), env, runner: this.runnerOf(agent.name) } satisfies AgentConfig), { mode: 0o600 });
 		}
 		for (const agent of this.agents) agent.start();
 		return url;
+	}
+
+	// The limits of the process of the agent `name`: its `runner` in agentx.json over the defaults, key by key. A value that is not a number above 0 is
+	// reported, and the default used.
+	private runnerOf(name: string): RunnerLimits {
+		const limits: RunnerLimits = { maxThreads: 4, stallSeconds: 600 };
+		for (const key of Object.keys(limits) as (keyof RunnerLimits)[]) {
+			const given = this.config.agents[name]?.runner?.[key];
+			if (given === undefined) continue;
+			if (typeof given === "number" && given > 0) limits[key] = given;
+			else console.error(`${configFile(this.agentX)}: agents.${name}.runner.${key} must be a number above 0; ${limits[key]} is used.`);
+		}
+		return limits;
 	}
 
 	// The agents as a service knows them.

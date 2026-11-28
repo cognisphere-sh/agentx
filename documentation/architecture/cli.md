@@ -19,7 +19,7 @@ This file is the only doc of the CLI: a change to the CLI changes this file and 
 | Command | Does |
 |---|---|
 | `agentx init-project [name]` | Creates `<name>/` from the project template, or fills the current directory, which must be empty. Pins agentx at its own version and runs `git init`, which keeps Pi from loading skills of the folders above. |
-| `agentx init-agent <name>` | Creates `agentx/agents/<name>` from the agent template, with its storage, and lists it in `agentx.json`, with its Composio and Telegram entries. Adds a commented-out line to `agentx/.env` for each variable `agentx.json` now names. |
+| `agentx init-agent <name>` | Creates `agentx/agents/<name>` from the agent template, with its storage, and lists it in `agentx.json`, with its variables and limits, and its Composio and Telegram entries. Adds a commented-out line to `agentx/.env` for each variable `agentx.json` now names. |
 | `agentx upgrade-project` | Installs the latest agentx with pnpm, then lets the new copy add to the project and each agent what its templates have and they lack. Prints each change. |
 | `agentx serve [--port <port>]` | Runs the [coordinator](../../docs/architecture/coordinator-runtime/README.md): every agent and the services, with the API on `127.0.0.1:3100`. Asks nothing, and logs each agent with no model login. A SIGTERM, as a service manager's stop, lets running work finish; Ctrl-C stops at once. |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |

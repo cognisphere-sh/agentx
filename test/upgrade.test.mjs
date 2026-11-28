@@ -26,10 +26,10 @@ test("upgrade-project adds what the templates have and the project and its agent
 	writeFileSync(packageFile, JSON.stringify({ ...JSON.parse(readFileSync(packageFile, "utf8")), dependencies: { "@cognisphere-sh/agentx": `link:${checkout}` } }));
 	// An agent made by an older agentx, and changed by its developer.
 	const { agentx: defaults, packages } = JSON.parse(template("agent/.pi/settings.json"));
-	editSettings(project.agent, ({ agentx: { memory, ...agentx }, ...settings }) => ({
+	editSettings(project.agent, ({ agentx, ...settings }) => ({
 		...settings,
 		packages: ["npm:pi-web-access@0.1.0", "npm:@someone/pi-tools@1.0.0"],
-		agentx: { ...agentx, systemPrompt: [], runner: { maxThreads: 8 } },
+		agentx: { ...agentx, systemPrompt: [], memory: { compaction: { enabled: false } } },
 	}));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token\n");
 	// An agentx.json of an older agentx: no Composio or API token.
@@ -52,8 +52,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.equal(config.publicUrl, "https://agents.example.com");
 
 	const settings = settingsOf(project.agent);
-	assert.deepEqual(settings.agentx.memory, defaults.memory);
-	assert.deepEqual(settings.agentx.runner, { ...defaults.runner, maxThreads: 8 });
+	// A setting inside a block the agent has is added, and its own value kept.
+	assert.deepEqual(settings.agentx.memory, { compaction: { ...defaults.memory.compaction, enabled: false } });
 	assert.deepEqual(settings.agentx.systemPrompt, []);
 	assert.equal(settings.defaultModel, "fake-model");
 	// Only the versions of the packages it uses: a package the template adds and the agent left out stays out.

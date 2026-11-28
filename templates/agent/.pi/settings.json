@@ -5,7 +5,6 @@
 	"packages": ["npm:pi-web-access@0.48.0", "npm:pi-doc-reader@0.3.2"],
 	"agentx": {
 		"systemPrompt": ["knowledge/system_prompt"],
-		"runner": { "maxThreads": 4, "stallSeconds": 600 },
 		"memory": {
 			"compaction": { "enabled": true, "foldNudgeEvery": 0.1 }
 		}

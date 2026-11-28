@@ -348,9 +348,14 @@ test("the scheduler fires nothing while the coordinator stops", () => {
 
 test("a killed agent process is started again; the API stops and starts an agent; a SIGTERM lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
 	const project = createAgent(model.port);
-	// An agent whose the agent's process stops at once: its settings are wrong.
-	addAgent(project, "broken", { runner: { maxThreads: -1 } });
+	// An agent whose process stops at once: its queue file cannot be opened.
+	const broken = addAgent(project, "broken");
+	mkdirSync(join(broken, "storage", "event_queue.db"));
+	// A limit that is no number above 0 is reported, and the default used.
+	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, main: { ...config.agents.main, runner: { maxThreads: -1, stallSeconds: 30 } } } }));
 	const server = await serve(t, project);
+	assert.match(server.output(), /agents\.main\.runner\.maxThreads must be a number above 0; 4 is used\./);
+	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "agent.json"), "utf8")).runner, { maxThreads: 4, stallSeconds: 30 });
 	const pid = await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main" && agent.state === "running")?.pid);
 	const agents = await server.get("/agents");
 	assert.equal(agents.status, 503);

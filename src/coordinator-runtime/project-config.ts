@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { nameRule } from "../agent-runtime/events/queue.js";
+import type { RunnerLimits } from "../agent-runtime/coordinator-call.js";
 import { agentXOf } from "../agent-runtime/storage.js";
 
 /** An agent as the project's config lists it. */
@@ -15,6 +16,8 @@ export interface AgentEntry {
 	canSendTo?: string[];
 	/** The variables of its processes, each a value or a "$NAME"; no secret, since the agent can read them. */
 	env?: Record<string, string>;
+	/** The limits of its process, which depend on its tools: Pi threads at once (4), and the seconds a Pi process may write nothing before it is stopped (600). */
+	runner?: Partial<RunnerLimits>;
 }
 
 /** The project's agentx config. */

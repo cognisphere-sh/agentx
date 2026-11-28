@@ -6,7 +6,6 @@ import { basename } from "node:path";
 import { agentConfig } from "../coordinator-call.js";
 import { control, storageOf } from "../storage.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
-import { runnerSettings } from "./runner-settings.js";
 
 // How often the agent reads what the coordinator tells it.
 const controlMs = 1000;
@@ -14,10 +13,10 @@ const controlMs = 1000;
 try {
 	const agentRoot = process.cwd();
 	// The variables the coordinator gave the agent, which every process it starts inherits: Pi, its router, its workflows and their commands.
-	Object.assign(process.env, agentConfig(agentRoot).env);
-	const settings = runnerSettings(agentRoot);
-	const supervisor = new AgentSupervisor(agentRoot, settings);
-	console.log(`Running agent "${basename(agentRoot)}", up to ${settings.maxThreads} Pi threads at once.`);
+	const { env, runner } = agentConfig(agentRoot);
+	Object.assign(process.env, env);
+	const supervisor = new AgentSupervisor(agentRoot, runner);
+	console.log(`Running agent "${basename(agentRoot)}", up to ${runner.maxThreads} Pi threads at once.`);
 	let told = "run";
 	const watch = setInterval(() => {
 		const state = control(storageOf(agentRoot));

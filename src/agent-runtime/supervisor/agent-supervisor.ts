@@ -4,10 +4,10 @@
 // One process, not three: the code that can fail, the router, workflows and Pi, already runs in child processes of the loops.
 
 import { writeFileSync } from "node:fs";
+import type { RunnerLimits } from "../coordinator-call.js";
 import { EventRouter } from "../events/event-router.js";
 import { PiRunner } from "../pi/pi-runner.js";
 import { heartbeatFile, heartbeatMs, storageOf } from "../storage.js";
-import type { RunnerSettings } from "./runner-settings.js";
 import { WorkflowRunner } from "../workflows/workflow-runner.js";
 
 /** One of the loops: it runs until stopped. */
@@ -22,11 +22,11 @@ export class AgentSupervisor {
 
 	constructor(
 		private readonly agentRoot: string,
-		settings: RunnerSettings,
+		runner: RunnerLimits,
 	) {
 		this.loops = {
 			router: new EventRouter(agentRoot),
-			pi: new PiRunner(agentRoot, settings.maxThreads, settings.stallSeconds * 1000),
+			pi: new PiRunner(agentRoot, runner.maxThreads, runner.stallSeconds * 1000),
 			workflows: new WorkflowRunner(agentRoot),
 		};
 	}

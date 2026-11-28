@@ -15,7 +15,7 @@ This file covers what every part of the runtime shares: the contract with the co
 
 ## Design
 
-- **The agent reads no project config.** `agentx.json` and `agentx/.env` are the coordinator's. Everything an agent needs from them, the coordinator writes into `storage/agent.json` before it starts the agent, its variables included.
+- **The agent reads no project config.** `agentx.json` and `agentx/.env` are the coordinator's. Everything an agent's process needs from them, the coordinator writes into `storage/agent.json` before it starts the agent: its variables and its limits included. The process reads no other config.
 - **Files and calls, nothing else, between the coordinator and an agent.** So an agent runs the same as a process on the coordinator's machine or in a sandbox: only what starts and kills it differs ([the contract](#the-contract-with-the-coordinator)).
 - **One way to restart.** A loop that crashes ends the agent's process, and the coordinator starts it again.
 - **The agent holds no secret.** It calls the coordinator's services, which add the credentials.
@@ -53,12 +53,7 @@ Everything is a file in the agent's storage or a call out, so it holds whether t
 - **Stop.** Running work ends now: a Pi run is cut off and its events wait for the next start; a workflow run in progress fails.
 - **A crash.** A loop that throws ends the process with why. The coordinator starts it again, after 1 s, doubled each time up to a minute, and marks the agent `failed` after 5 restarts with no 10-minute run between them.
 
-The agent's own limits are `agentx.runner` in its `.pi/settings.json` (`supervisor/runner-settings.ts`), since they depend on its tools:
-
-| Setting | Default | Means |
-|---|---|---|
-| `maxThreads` | 4 | Pi threads that run at once |
-| `stallSeconds` | 600 | A Pi process that writes nothing this long is stopped |
+The process's limits are `runner` in [`agent.json`](#agentjson).
 
 ## What the coordinator gives an agent
 
@@ -72,6 +67,7 @@ Everything is in `storage/agent.json`. The coordinator writes it before it start
 | `token` | The agent's own token for it, new at each start |
 | `canSendTo` | The agents it may send events to, each with its description, which its system prompt lists |
 | `env` | The variables of its processes |
+| `runner` | The limits of its process |
 
 **`env`.** The agent's process sets these on itself when it starts (`supervisor/agent-process.ts`), so every process it starts has them: Pi, its router, its workflows and the commands they run. The coordinator builds them (`agentEnv` in `src/coordinator-runtime/agent-env.ts`):
 
@@ -84,6 +80,13 @@ Everything is in `storage/agent.json`. The coordinator writes it before it start
 | `AGENT_BROWSER_…` | see [Browser](#browser) | `agent-browser` is the agent's own browser |
 
 **Nothing else of the coordinator's environment** reaches an agent, except what a process needs to run: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TZ`, `LANG`, `LC_*` and the proxy variables. So a variable an agent's commands need, such as a cloud profile, is listed in its `env`, and a model provider's key is saved with `agentx login --api-key`, not left in the shell.
+
+**`runner`.** From `agents.<name>.runner` in `agentx.json`, since the limits depend on the agent's tools. `init-agent` writes both with their defaults. A value that is not a number above 0 is logged by the coordinator, and the default used.
+
+| Setting | Default | Means |
+|---|---|---|
+| `maxThreads` | 4 | Pi threads that run at once |
+| `stallSeconds` | 600 | A Pi process that writes nothing this long is stopped |
 
 A change to `agentx.json` reaches a running agent when `agentx serve` starts again.
 

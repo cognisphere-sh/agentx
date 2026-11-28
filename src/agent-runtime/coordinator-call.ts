@@ -6,12 +6,21 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { storageOf } from "./storage.js";
 
-/** What the coordinator gives the agent at each start: where it is reached, the agent's token for it, the agents it may send events to, and the variables of its processes. */
+/** What the coordinator gives the agent at each start: where it is reached, the agent's token for it, the agents it may send events to, the variables of its processes, and the limits of its process. */
 export interface AgentConfig {
 	url: string;
 	token: string;
 	canSendTo: { name: string; description: string }[];
 	env: Record<string, string>;
+	runner: RunnerLimits;
+}
+
+/** How much the agent's process does at once and how long it waits. */
+export interface RunnerLimits {
+	/** Pi threads that run at once. */
+	maxThreads: number;
+	/** A Pi process that writes nothing this many seconds is stopped. */
+	stallSeconds: number;
 }
 
 /** The file the coordinator writes it to, in the agent's storage folder `storage`: `storageOf` inside the agent, `centralStorage` in the coordinator. */

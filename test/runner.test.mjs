@@ -487,7 +487,7 @@ test("init-agent takes only names of letters, digits and dashes, lists the agent
 	assert.equal((await agentx({ agent: root, env: project.env }, ["init-agent", "second-agent-2"])).status, 0);
 	// Each agent is listed in the project's agentx.json, with a description to fill in.
 	const config = JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));
-	assert.deepEqual(config.agents["second-agent-2"], { description: "", env: {} });
+	assert.deepEqual(config.agents["second-agent-2"], { description: "", env: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
 	// Each with its Telegram bot, by a token of its own, which agentx/.env has one commented-out line for.
 	assert.deepEqual(config.services.telegram.agents["second-agent-2"], { botToken: "$TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", chats: [] });
 	const env = readFileSync(join(root, "agentx", ".env"), "utf8");
@@ -555,7 +555,6 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 			["knowledge/skills"],
 			{
 				systemPrompt: ["knowledge/system_prompt"],
-				runner: { maxThreads: 4, stallSeconds: 600 },
 				memory: { compaction: { enabled: true, foldNudgeEvery: 0.1 } },
 			},
 		],
