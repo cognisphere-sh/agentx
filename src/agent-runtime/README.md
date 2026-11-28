@@ -1,3 +1,3 @@
 # Agent runtime
 
-Everything that runs one agent: `supervisor/` (the agent's process), `events/`, `workflows/`, `functions/` and `pi/`. See [docs/architecture/agent-runtime/](../../docs/architecture/agent-runtime/README.md).
+Everything that runs one agent: `supervisor/` (the agent's process), `events/`, `workflows/` and `pi/`. See [runtime.md](../../documentation/architecture/agent-runtime/runtime.md).

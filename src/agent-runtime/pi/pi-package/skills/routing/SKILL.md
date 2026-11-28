@@ -14,8 +14,8 @@ The router returns a thread or nothing. Nothing, or no router, sends the event t
 ```ts
 import type { Router } from "@cognisphere-sh/agentx";
 
-const route: Router = async (event, ctx) => {
-	// event: { id, content, metadata, createdAt }. ctx.workflows: [{ name, description }].
+const route: Router = async (event) => {
+	// event: { id, content, metadata, createdAt }.
 	if (event.metadata.from === "billing@example.com") return { thread: "workflow.file-invoice" };
 	if (event.metadata.from === "support@example.com") return { thread: "support" };
 	if (event.metadata.from === "newsletter@example.com") return { thread: "pass" };

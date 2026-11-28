@@ -5,7 +5,8 @@
 import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Call, callFunction } from "../functions/function-call.js";
+import { fileURLToPath } from "node:url";
+import { type Call, callInChild } from "../utils/child-call.js";
 import { type Event, Queue, withoutBlockTag, workflowName, workflowPrefix } from "../events/queue.js";
 import { callService } from "../coordinator-call.js";
 import { babysitterThread, loadWorkflows } from "./workflows.js";
@@ -19,6 +20,9 @@ const maxLog = 1024 * 1024;
 
 /** Where the log of a workflow's run of an event is, from the agent directory. */
 const runLog = (workflow: string, eventId: string) => join("storage", "workspace", "workflow-logs", workflow, `${eventId}.log`);
+
+// The child process that calls a workflow's script.
+const host = fileURLToPath(new URL("workflow-host.js", import.meta.url));
 
 /** Runs the workflow events of the agent in `agentRoot`. */
 export class WorkflowRunner {
@@ -73,11 +77,11 @@ export class WorkflowRunner {
 		mkdirSync(dirname(logFile), { recursive: true });
 		const log = createWriteStream(logFile, { flags: "a" });
 		let written = 0;
-		const call = callFunction(
+		const call = callInChild(
 			this.agentRoot,
-			workflow.script,
-			event,
-			{ kind: "workflow", workflow: name, babysitterThread: workflow.babysitterThread },
+			host,
+			// Of the event, only what the script's contract gives it.
+			{ file: workflow.script, event: { id: event.id, content: event.content, metadata: event.metadata, createdAt: event.createdAt }, workflow: name, babysitterThread: workflow.babysitterThread },
 			workflow.timeoutSeconds * 1000,
 			(chunk) => {
 				if (written < maxLog) log.write(written + chunk.length > maxLog ? `${chunk.subarray(0, maxLog - written)}\n[agentx: the log stops here, at 1 MB]\n` : chunk);

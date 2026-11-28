@@ -5,7 +5,8 @@ Everything that reaches an agent is an event. The coordinator puts it into the a
 | File | Does |
 |---|---|
 | `queue.ts` | `Queue`: the agent's event queue, a SQLite file, `storage/event_queue.db` |
-| `event-router.ts` | `EventRouter`: the loop that reads the inbox and adds its events to the queue |
+| `event-router.ts` | `EventRouter`: the loop that reads the inbox and adds its events to the queue; the router's contract (`Router`, `RouteResult`, `Event`) |
+| `router-host.ts` | The child process that calls the agent's router ([child-call](runtime.md#helpers)) |
 
 The inbox's writing side is the coordinator's, `src/coordinator-runtime/deliver-event.ts`.
 
@@ -67,9 +68,8 @@ The router is a `.ts` file that exports one function:
 ```ts
 import type { Router } from "@cognisphere-sh/agentx";
 
-const route: Router = async (event, ctx) => {
+const route: Router = async (event) => {
 	// event: { id, content, metadata, createdAt }
-	// ctx:   { workflows: [{ name, description }] }
 	return { thread: "main" }; // a Pi thread, "workflow.<name>", or "pass" to drop it; nothing leaves the event to main
 };
 

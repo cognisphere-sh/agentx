@@ -37,12 +37,11 @@ const routerFile = ".pi/knowledge/router/event_router.ts";
 
 /** A router that answers `{ thread }` from a line of the event's content, `route: <thread>`; "throw" and "hang" make it fail, and "nothing" returns nothing. */
 const testRouter = `
-export default async function route(event, ctx) {
+export default async function route(event) {
 	const wanted = /route: (\\S+)/.exec(event.content)?.[1] ?? "main";
 	if (wanted === "throw") { console.log("printed before throwing"); throw new Error("the router broke"); }
 	if (wanted === "hang") for (;;);
 	if (wanted === "nothing") return;
-	if (wanted === "workflows") return { thread: ctx.workflows.map((workflow) => workflow.name).join("-") || "none" };
 	return { thread: wanted };
 }
 `;
@@ -107,11 +106,12 @@ test("the router's answer puts the event on its thread, the router can import th
 	start();
 	const routed = await send("route: support");
 	const imported = await send("route: helped");
-	const listed = await send("route: workflows");
+	// A workflow of the agent, by its thread.
+	const listed = await send("route: workflow.w");
 	// The router would throw, so this one did not go through it.
 	const given = await send("--thread-id", "main", "route: throw");
 	for (const id of [routed, imported, listed, given]) await reach("done", id);
-	assert.deepEqual([routed, imported, listed, given].map((id) => event(id).threadId), ["support", "support-2", "w", "main"]);
+	assert.deepEqual([routed, imported, listed, given].map((id) => event(id).threadId), ["support", "support-2", "workflow.w", "main"]);
 	assert.equal(event(given).metadata["agentX-RouterError"], undefined);
 });
 

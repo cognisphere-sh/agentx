@@ -14,7 +14,8 @@ Each module's doc is the only place its facts are written. This table only point
 | `templates/` | The project and the agent that the CLI creates | [cli.md](documentation/architecture/cli.md#the-project) |
 | `src/agent-runtime/` | What runs one agent; the contract with the coordinator | [runtime.md](documentation/architecture/agent-runtime/runtime.md) |
 | `src/agent-runtime/events/` | The inbox, the queue, the router loop | [events.md](documentation/architecture/agent-runtime/events.md) |
-| `src/agent-runtime/workflows/`, `functions/`, `pi/` | Workflows, calling the agent's scripts, Pi and its package | not moved yet: `docs/architecture/agent-runtime/` |
+| `src/agent-runtime/workflows/` | Events handled by a script | [workflows.md](documentation/architecture/agent-runtime/workflows.md) |
+| `src/agent-runtime/pi/` | Pi, the Pi runner and the Pi package | not moved yet: `docs/architecture/agent-runtime/pi/` |
 | `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | not moved yet: `docs/architecture/coordinator-runtime/` |
 | `test/` | Tests, against the built `dist/`, with a fake model | |
 

@@ -9,11 +9,11 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Event } from "../functions/contracts.js";
-import { type Call, callFunction, type Outcome } from "../functions/function-call.js";
+import { fileURLToPath } from "node:url";
 import { checkEvent, isEventId, isThreadId, type NewEvent, Queue, withoutBlockTag, workflowName } from "./queue.js";
 import { inbox, storageOf } from "../storage.js";
-import { loadWorkflows, type WorkflowDefinition } from "../workflows/workflows.js";
+import { type Call, callInChild, type Outcome } from "../utils/child-call.js";
+import { loadWorkflows } from "../workflows/workflows.js";
 
 // How often the inbox is checked when it is empty.
 const pollMs = 1000;
@@ -22,6 +22,27 @@ const routerMs = 60_000;
 
 // The router, from the agent directory, which its developer and the agent both edit. It may be missing.
 const router = join(".pi", "knowledge", "router", "event_router.ts");
+// The child process that calls it.
+const host = fileURLToPath(new URL("router-host.js", import.meta.url));
+
+/** An event as the agent's router and its workflows get it. */
+export interface Event {
+	id: string;
+	/** Markdown. When files came with it, its last line names them, and each is in its folder of the agent's inbox, `storage/workspace/inbox/<id>/`. */
+	content: string;
+	/** Facts about the event, such as `source`. */
+	metadata: Record<string, unknown>;
+	/** When it was sent, in milliseconds since 1970. */
+	createdAt: number;
+}
+
+/** The router's answer: a thread of the agent, such as `main`, `workflow.<name>` to run a workflow, or `pass` to drop the event. A router that returns nothing leaves the event to `main`. */
+export interface RouteResult {
+	thread: string;
+}
+
+/** The default export of the agent's event router, `.pi/knowledge/router/event_router.ts`, a .ts file, which agentx asks about every event without a thread. */
+export type Router = (event: Event) => RouteResult | void | Promise<RouteResult | void>;
 
 /** An event in an inbox, as its `event.json` holds it. */
 export interface Mail {
@@ -126,8 +147,7 @@ export class EventRouter {
 
 	// The thread for an event without one, with the facts it gets on the way; undefined when the call was stopped.
 	private async thread(event: Event): Promise<{ thread: string; facts: Record<string, string> } | undefined> {
-		// The workflows are read for each event, so the router sees them as they are.
-		const answer = existsSync(join(this.agentRoot, router)) ? await this.ask(event, loadWorkflows(this.agentRoot)) : {};
+		const answer = existsSync(join(this.agentRoot, router)) ? await this.ask(event) : {};
 		// Stopped: the event waits in the inbox for the next start.
 		if (answer === undefined) return undefined;
 		const thread = "why" in answer ? "main" : (answer.thread ?? "main");
@@ -137,13 +157,14 @@ export class EventRouter {
 	}
 
 	// What the router answered: a thread, none, or why it failed; undefined when the call was stopped.
-	private async ask(event: Event, workflows: Map<string, WorkflowDefinition>): Promise<{ thread?: string } | { why: string } | undefined> {
-		this.call = callFunction(this.agentRoot, join(this.agentRoot, router), event, { kind: "router", workflows: [...workflows.values()].map(({ name, description }) => ({ name, description })) }, routerMs, () => {});
+	private async ask(event: Event): Promise<{ thread?: string } | { why: string } | undefined> {
+		this.call = callInChild(this.agentRoot, host, { file: join(this.agentRoot, router), event }, routerMs, () => {});
 		const outcome = await this.call.done;
 		this.call = undefined;
 		if ("kind" in outcome && outcome.kind === "stopped") return undefined;
 
-		const answer = checked(outcome, workflows);
+		// The workflows are read for each event, so a new one can be named at once.
+		const answer = checked(outcome, loadWorkflows(this.agentRoot));
 		if (!("why" in answer)) return answer;
 		const why = `${router}: ${answer.why}`;
 		console.error(`router: ${event.id}: ${why}`);

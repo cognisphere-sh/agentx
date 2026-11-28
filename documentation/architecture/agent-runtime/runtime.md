@@ -8,8 +8,7 @@ This file covers what every part of the runtime shares: the contract with the co
 |---|---|---|
 | [agent](../../../docs/architecture/agent-runtime/agent/README.md) | `templates/agent/` | The agent directory: its settings and its knowledge |
 | [events](events.md) | `events/` | The inbox, the queue and the router loop |
-| [workflows](../../../docs/architecture/agent-runtime/workflows/README.md) | `workflows/` | Events handled by a script |
-| [functions](../../../docs/architecture/agent-runtime/functions/README.md) | `functions/` | Calling a router or a workflow in a child process |
+| [workflows](workflows.md) | `workflows/` | Events handled by a script |
 | [pi](../../../docs/architecture/agent-runtime/pi/README.md) | `pi/` | Starting Pi, and the Pi runner |
 | [pi-package](../../../docs/architecture/agent-runtime/pi/pi-package/README.md) | `pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills |
 
@@ -153,5 +152,6 @@ Limits:
 |---|---|
 | `utils/sqlite.ts` | Opens a SQLite file that several processes share, in WAL mode, and runs a transaction that holds the write lock from its start. The event queue and the memory index use it. |
 | `utils/time.ts` | `dayDateTime`, a time as the agent reads it |
+| `utils/child-call.ts` | Runs code the agent or its developer wrote, a router or a workflow, in a child process of its own with a time limit, so it cannot stall or crash the agent's process. A stop or a timeout kills everything the code started. The router and the workflows each have a small host file that the child runs. |
 
 Pi loads its package as TypeScript source, so the npm package ships as source what the package's extensions import: `pi/pi-package/`, `utils/`, `events/queue.ts`, `coordinator-call.ts` and `storage.ts`. These import nothing of agentx but each other. A test packs the package and follows every import.
