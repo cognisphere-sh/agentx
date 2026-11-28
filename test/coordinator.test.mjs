@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { callService } from "../dist/agent-runtime/coordinator-call.js";
-import { read } from "../dist/agent-runtime/events/mailbox.js";
+import { read } from "../dist/agent-runtime/events/event-router.js";
 import { AgentManager } from "../dist/coordinator-runtime/agent-manager.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { Service } from "../dist/coordinator-runtime/service.js";

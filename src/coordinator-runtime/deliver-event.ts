@@ -1,12 +1,17 @@
-// Delivers an event: puts it into an agent's inbox, where its router takes it into the queue. The only code that writes an inbox, and the coordinator runtime's:
+// Delivers an event: puts it into an agent's inbox, where its router loop takes it into the queue (event-router.ts reads what this file writes). The only code that writes an inbox, and the coordinator runtime's:
 // the coordinator delivers what agents send through the relay, and the events of schedules and webhooks. It reaches the agent's state in the project's central storage, as a sandbox's host does.
 
-import { basename } from "node:path";
-import { type EventFile, hostInbox, newMail, put, withFilesLine } from "../agent-runtime/events/mailbox.js";
-import type { NewEvent } from "../agent-runtime/events/queue.js";
+import { createHash } from "node:crypto";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join, relative, sep } from "node:path";
+import { eventFile, type Mail, markerId, pending } from "../agent-runtime/events/event-router.js";
+import { checkEvent, type NewEvent, newId } from "../agent-runtime/events/queue.js";
 import { agentIn } from "./project-config.js";
-import { centralStorage, storageProblem } from "../agent-runtime/storage.js";
+import { centralStorage, inbox, storageProblem } from "../agent-runtime/storage.js";
 import { missingWorkflow } from "../agent-runtime/workflows/workflows.js";
+
+/** A file that goes with an event: a path, whose file is copied into the event's folder by its name, or a name and its content, written there. */
+export type EventFile = string | { name: string; content: string | Uint8Array };
 
 /** What goes with a delivered event. */
 export interface DeliverOptions {
@@ -37,4 +42,81 @@ export function deliverEvent(agentRoot: string, event: NewEvent, options: Delive
 	if (workflow !== undefined) throw new Error(`Agent "${name}" has no workflow "${workflow}".`);
 	put(hostInbox(centralStorage(agentRoot)), mail, files);
 	return mail.id;
+}
+
+// The file's name in the event's folder.
+const fileName = (file: EventFile) => (typeof file === "string" ? basename(file) : file.name);
+
+// What a file of an event may be called: a plain name, with no folder in it, nothing hidden, and not the harness's file.
+const isFileName = (name: string) => name !== "" && name === basename(name) && !name.startsWith(".") && name !== eventFile;
+
+// The id of the event with `key` for the agent `receiver`: sending again gets the same id, and the same key sent to two agents gets two.
+const mailId = (receiver: string, key: string) => createHash("sha256").update(`${receiver}\0${key}`).digest("base64url").slice(0, 12).replace(/^-/, "_");
+
+// A new event for the agent `receiver`, checked, with `files`, sent at `sentAt`. Its id is made from the receiver and its key, a random one when it has
+// none. A file given by its path is any the caller can read.
+function newMail(event: NewEvent, receiver: string, files: EventFile[], facts: Record<string, string> = {}, sentAt = Date.now()): Mail {
+	for (const file of files) if (typeof file === "string" && !statSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error(`${file} is not a file.`);
+	checkEvent(event);
+	const names = files.map(fileName);
+	for (const name of names) if (!isFileName(name)) throw new Error(`A file of an event cannot be called "${name}".`);
+	if (new Set(names).size < names.length) throw new Error("Two files of an event have the same name.");
+	const key = event.key ?? newId();
+	return { id: mailId(receiver, key), sentAt, event: { ...event, key }, facts };
+}
+
+// `event` as it goes into an inbox: with files, its content ends with a line that names them, and the receiver finds them in the event's folder.
+// Checked after: a file's name is the sender's word too.
+function withFilesLine(event: NewEvent, files: EventFile[]): NewEvent {
+	if (files.length === 0) return event;
+	return { ...event, content: `${event.content}\n\nFiles: ${files.map((file) => `\`${fileName(file)}\``).join(", ")}` };
+}
+
+// The inbox of the agent's central storage folder `storage`. Throws when a folder on the way is a link: the agent owns its storage, and could point
+// its inbox at another folder of the host, such as another agent's inbox.
+function hostInbox(storage: string): string {
+	let path = storage;
+	for (const name of ["", ...relative(storage, inbox(storage)).split(sep)]) {
+		path = join(path, name);
+		if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${path} is a link, which the host does not follow in an agent's storage.`);
+	}
+	return path;
+}
+
+// The time in the name of the last marker this process made. Each marker gets a later one, so events keep their order within a millisecond too,
+// where markers would otherwise sort by their ids.
+let lastAt = 0;
+
+// Puts `mail` into the inbox `box`, with `files`, each by its name, and marks it waiting. The folder is written under a hidden name and then renamed,
+// so a reader never sees half of it; a folder of that id already there, from an earlier delivery of the same event, is kept.
+function put(box: string, mail: Mail, files: EventFile[]): void {
+	const folder = join(box, mail.id);
+	// The folder is there when the event was put before, as one sent again with its key. While it waits, it needs no second marker. Otherwise it gets
+	// one: the earlier put may have died between the folder and its marker. If it was taken already, the queue ignores it the second time.
+	if (existsSync(folder)) {
+		if (pending(box).some((marker) => markerId(marker) === mail.id)) return;
+	} else {
+		const temporary = join(box, `.${mail.id}.${process.pid}`);
+		rmSync(temporary, { recursive: true, force: true });
+		mkdirSync(temporary, { recursive: true });
+		for (const file of files) {
+			const to = join(temporary, fileName(file));
+			// A clone where the file system can make one, so a large file costs no copying; still a file of its own, which the sender cannot change.
+			if (typeof file === "string") copyFileSync(file, to, constants.COPYFILE_FICLONE);
+			// Content, as a service's download, goes straight into the event's folder, with no file of its own to copy.
+			else writeFileSync(to, file.content);
+		}
+		writeFileSync(join(temporary, eventFile), JSON.stringify(mail));
+		try {
+			renameSync(temporary, folder);
+		} catch (error) {
+			// Another writer put the same event at the same moment.
+			rmSync(temporary, { recursive: true, force: true });
+			if (!existsSync(folder)) throw error;
+		}
+	}
+	// Created after the folder, so a marker always finds its event. Its name starts with the time, so markers sort oldest first.
+	lastAt = Math.max(Date.now(), lastAt + 1);
+	mkdirSync(join(box, ".pending"), { recursive: true });
+	writeFileSync(join(box, ".pending", `${String(lastAt).padStart(15, "0")}-${mail.id}`), "");
 }

@@ -119,8 +119,9 @@ export class WorkflowRunner {
 			"",
 			`Its log: \`${runLog(name, eventId)}\`.`,
 		].join("\n");
-		// Sent as the workflow's own events are, from its babysitter thread, through the coordinator's relay.
-		callService(this.agentRoot, "relay", "send", { event: { threadId: thread, content, key: `failed:${eventId}`, metadata: { source: `workflow.${name}` } } }, { thread, workflow: name }).catch((error: Error) =>
+		// Sent as the workflow's own events are, from its babysitter thread, through the coordinator's relay. Not steered into a run in progress:
+		// a report is not part of what that run works on, and waits for the thread's next run.
+		callService(this.agentRoot, "relay", "send", { event: { threadId: thread, content, key: `failed:${eventId}`, doNotSteer: true, metadata: { source: `workflow.${name}` } } }, { thread, workflow: name }).catch((error: Error) =>
 			console.error(`${workflowPrefix}${name}: the failure of ${eventId} could not be reported to ${thread}: ${error.message}`),
 		);
 	}

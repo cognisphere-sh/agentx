@@ -52,8 +52,8 @@ test("several processes that open a new queue file at once all find its tables",
 	const codes = await Promise.all(Array.from({ length: 6 }, () => otherProcess(root, "open").exited));
 	assert.deepEqual(codes, Array(6).fill(0));
 	const queue = new Queue(root);
-	queue.enqueue({ threadId: "main", content: "first", key: "k" });
-	queue.enqueue({ threadId: "main", content: "again", key: "k" });
+	queue.enqueue({ threadId: "main", content: "first" }, {}, { id: "aaaaaaaaaaaa", sentAt: 1 });
+	queue.enqueue({ threadId: "main", content: "again" }, {}, { id: "aaaaaaaaaaaa", sentAt: 2 });
 	assert.deepEqual(events(root).map((event) => event.content), ["first"]);
 	queue.close();
 });
@@ -253,11 +253,13 @@ test("taking events renews the lease, so a holder that was paused keeps its thre
 	queue.close();
 });
 
-test("an event with a key is added once", () => {
+test("an event whose id is on the queue already is added once", () => {
 	const root = agentRoot();
 	const queue = new Queue(root);
-	const first = queue.enqueue({ threadId: "support", content: "from a webhook", key: "delivery-1", metadata: { source: "composio" } });
-	assert.equal(queue.enqueue({ threadId: "support", content: "the same delivery again", key: "delivery-1" }), first);
+	// The id the coordinator made from the receiver and the event's key, which the inbox gives the router.
+	const fromInbox = { id: "delivery0001", sentAt: 1 };
+	const first = queue.enqueue({ threadId: "support", content: "from a webhook", metadata: { source: "composio" } }, {}, fromInbox);
+	assert.equal(queue.enqueue({ threadId: "support", content: "the same delivery again" }, {}, fromInbox), first);
 	assert.equal(events(root).length, 1);
 	assert.equal(queue.nextThread(), "support");
 	queue.close();

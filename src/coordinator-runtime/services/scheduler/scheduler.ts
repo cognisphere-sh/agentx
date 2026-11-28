@@ -124,7 +124,7 @@ export class Scheduler {
 	private report(name: string, why: string): void {
 		const content = withoutBlockTag(`${this.list}: ${why}`);
 		console.error(`${this.agent}: ${content}`);
-		deliverEvent(this.agentRoot, { threadId: "main", content, key: `schedule-error:${name}:${why}`.slice(0, 200), metadata: { source: "schedule" } });
+		deliverEvent(this.agentRoot, { threadId: "main", content, key: `schedule-error:${name}:${why}`.slice(0, 200), doNotSteer: true, metadata: { source: "schedule" } });
 	}
 }
 

@@ -44,10 +44,10 @@ export async function callCoordinator(agentRoot: string, method: "GET" | "POST",
 	let response: Response;
 	const { thread, workflow } = caller;
 	try {
-		const connection = agentConfig(agentRoot);
-		response = await fetch(`${connection.url}/${path}`, {
+		const config = agentConfig(agentRoot);
+		response = await fetch(`${config.url}/${path}`, {
 			method,
-			headers: { authorization: `Bearer ${connection.token}`, "content-type": "application/json", ...(thread === undefined ? {} : { [threadHeader]: thread }), ...(workflow === undefined ? {} : { [workflowHeader]: workflow }) },
+			headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json", ...(thread === undefined ? {} : { [threadHeader]: thread }), ...(workflow === undefined ? {} : { [workflowHeader]: workflow }) },
 			body: body === undefined ? undefined : JSON.stringify(body),
 			signal: AbortSignal.timeout(timeoutMs),
 		});

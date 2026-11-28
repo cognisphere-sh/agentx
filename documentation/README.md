@@ -8,6 +8,7 @@ These docs are one file per module. Each fact is written in one file, and every 
 |---|---|
 | [CLI](architecture/cli.md) | The developer's commands: create, upgrade and run a project |
 | [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its directory, its storage, its process |
+| [Events](architecture/agent-runtime/events.md) | An agent's inbox, its queue and its router |
 
 The modules not yet moved here are in the old docs, [docs/](../docs/README.md), which are no longer updated.
 

@@ -13,7 +13,7 @@ export interface NewEvent {
 	content: string;
 	/** Facts for the model about the event, shown to it one per line. */
 	metadata?: Record<string, unknown>;
-	/** Adding an event whose key is already on the queue adds nothing, so a sender can repeat itself safely. */
+	/** Sending an event again with its key adds nothing, so a sender can repeat itself safely: the coordinator makes the event's id from it. */
 	key?: string;
 	/** Never enters a run that is in progress; waits for the next one. */
 	doNotSteer?: boolean;
@@ -26,10 +26,9 @@ export type Status = "queued" | "in_flight" | "done" | "failed" | "passed";
 
 /** An event on the queue. */
 export interface Event extends Required<Omit<NewEvent, "threadId" | "key">> {
-	/** 12 letters, digits, `-` and `_`, not starting with `-`, made from the receiving agent and the event's key (a random key when none is given). */
+	/** 12 letters, digits, `-` and `_`, not starting with `-`, which the coordinator makes from the receiving agent and the event's key (a random key when none is given). */
 	id: string;
 	threadId: string;
-	key: string | null;
 	status: Status;
 	/** How many times it was taken for delivery. */
 	attempts: number;
@@ -45,7 +44,7 @@ export interface Event extends Required<Omit<NewEvent, "threadId" | "key">> {
 export const workflowPrefix = "workflow.";
 
 /** The thread that drops an event: one with this thread is kept on the queue as `passed`, and nothing runs it. */
-export const passThread = "pass";
+const passThread = "pass";
 
 /** The workflow whose thread `threadId` is, or undefined for any other thread. */
 export function workflowName(threadId: string | undefined): string | undefined {
@@ -97,12 +96,10 @@ const schema = `
 		attempts INTEGER NOT NULL,
 		error TEXT,
 		entry_id TEXT,
-		key TEXT,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
 	CREATE UNIQUE INDEX IF NOT EXISTS events_by_id ON events (id);
-	CREATE UNIQUE INDEX IF NOT EXISTS events_by_key ON events (key);
 	CREATE INDEX IF NOT EXISTS events_by_status ON events (status, thread_id);
 	CREATE TABLE IF NOT EXISTS threads (
 		thread_id TEXT PRIMARY KEY,
@@ -122,7 +119,6 @@ interface Row {
 	attempts: number;
 	error: string | null;
 	entry_id: string | null;
-	key: string | null;
 	created_at: number;
 	updated_at: number;
 }
@@ -185,7 +181,7 @@ export class Queue {
 	// For senders.
 
 	/**
-	 * Adds an event and returns its id. With a key or an id that is already on the queue, adds nothing and returns the id of the event that has it.
+	 * Adds an event and returns its id. With an id that is already on the queue, adds nothing.
 	 * Every event on the queue has its thread: the router gives one to an event without. One for `pass` is added as `passed`, so nothing runs it. `facts` are `agentX-` lines from the harness itself, such as
 	 * agentX-Schedule or agentX-Service, which no sender may name. `fromInbox` gives the event the id and the send time it got in the agent's inbox.
 	 */
@@ -193,14 +189,13 @@ export class Queue {
 		checkEvent(event);
 		const id = fromInbox?.id ?? newId();
 		const now = Date.now();
-		const added = this.db
+		this.db
 			.prepare(
-				`INSERT INTO events (id, thread_id, content, metadata, do_not_steer, is_silent, status, attempts, key, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) ON CONFLICT DO NOTHING`,
+				`INSERT INTO events (id, thread_id, content, metadata, do_not_steer, is_silent, status, attempts, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?) ON CONFLICT DO NOTHING`,
 			)
-			.run(id, event.threadId, event.content, JSON.stringify({ ...event.metadata, ...facts }), Number(event.doNotSteer ?? false), Number(event.isSilent ?? false), event.threadId === passThread ? "passed" : "queued", event.key ?? null, fromInbox?.sentAt ?? now, now);
-		if (added.changes > 0) return id;
-		return String(this.db.prepare("SELECT id FROM events WHERE key = ? OR id = ?").get(event.key ?? null, id)?.id);
+			.run(id, event.threadId, event.content, JSON.stringify({ ...event.metadata, ...facts }), Number(event.doNotSteer ?? false), Number(event.isSilent ?? false), event.threadId === passThread ? "passed" : "queued", fromInbox?.sentAt ?? now, now);
+		return id;
 	}
 
 	// For the process that runs a thread. It holds the thread's lease, and only the holder can take and finish events.
@@ -389,7 +384,6 @@ function toEvent(record: Record<string, unknown>): Event {
 		threadId: row.thread_id,
 		content: row.content,
 		metadata: JSON.parse(row.metadata),
-		key: row.key,
 		doNotSteer: row.do_not_steer === 1,
 		isSilent: row.is_silent === 1,
 		status: row.status,

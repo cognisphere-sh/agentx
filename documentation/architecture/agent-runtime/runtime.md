@@ -8,7 +8,7 @@ This file covers what every part of the runtime shares: what the coordinator giv
 |---|---|---|
 | [agent](../../../docs/architecture/agent-runtime/agent/README.md) | `templates/agent/` | The agent directory: its settings and its knowledge |
 | [supervisor](../../../docs/architecture/agent-runtime/supervisor/README.md) | `supervisor/` | The agent's process: three loops, the heartbeat, stopping |
-| [events](../../../docs/architecture/agent-runtime/events/README.md) | `events/` | The inbox, the queue and the router loop |
+| [events](events.md) | `events/` | The inbox, the queue and the router loop |
 | [workflows](../../../docs/architecture/agent-runtime/workflows/README.md) | `workflows/` | Events handled by a script |
 | [functions](../../../docs/architecture/agent-runtime/functions/README.md) | `functions/` | Calling a router or a workflow in a child process |
 | [pi](../../../docs/architecture/agent-runtime/pi/README.md) | `pi/` | Starting Pi, and the Pi runner |

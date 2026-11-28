@@ -2,7 +2,7 @@
 // onStart, polls with `context.every`, declares its API in `routes`, served under /services/<name>/, and stops in onStop, after the agents have stopped. Its config
 // is its entry in agentx.json, whose "$NAME" values, its secrets among them, come from the environment or agentx/.env.
 
-import type { EventFile } from "../agent-runtime/events/mailbox.js";
+import type { EventFile } from "./deliver-event.js";
 import type { NewEvent } from "../agent-runtime/events/queue.js";
 import type { Route } from "./api-server.js";
 

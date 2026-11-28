@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { callCoordinator, callService, agentConfigFile } from "../dist/agent-runtime/coordinator-call.js";
 import { agentEnv } from "../dist/coordinator-runtime/agent-env.js";
-import { markerId, pending, read } from "../dist/agent-runtime/events/mailbox.js";
+import { markerId, pending, read } from "../dist/agent-runtime/events/event-router.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
 import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
@@ -332,7 +332,6 @@ export function events(agentRoot) {
 		attempts: row.attempts,
 		error: row.error,
 		entryId: row.entry_id,
-		key: row.key,
 		updatedAt: row.updated_at,
 	}));
 }

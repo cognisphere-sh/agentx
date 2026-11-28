@@ -14,6 +14,9 @@ export const storageOf = (agentRoot: string) => join(agentRoot, "storage");
 /** The agent's folder in the project's central storage, `agentx/storage/<agent>/`, which the coordinator uses. */
 export const centralStorage = (agentRoot: string) => join(agentXOf(agentRoot), "storage", basename(agentRoot));
 
+/** The agent's inbox folder, from its storage folder: `storageOf` inside the agent, `centralStorage` in the coordinator. */
+export const inbox = (storage: string) => join(storage, "workspace", "inbox");
+
 /**
  * Makes the agent's storage when it is missing, as in a new agent or a fresh clone: the central folder, and `storage/` linking to it.
  * A `storage/` already there, a link or a folder, is used as it is: in a sandbox it is the mount. Never moves or deletes one.
