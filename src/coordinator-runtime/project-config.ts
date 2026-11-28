@@ -4,9 +4,9 @@
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { nameRule } from "../agent-runtime/events/queue.js";
-import type { RunnerLimits } from "../agent-runtime/coordinator-call.js";
-import { agentXOf } from "../agent-runtime/storage.js";
+import { nameRule } from "../contract/event-and-inbox.js";
+import type { RunnerLimits } from "../contract/agent-config.js";
+import { agentXOf } from "../contract/agent-storage.js";
 
 /** An agent as the project's config lists it. */
 export interface AgentEntry {

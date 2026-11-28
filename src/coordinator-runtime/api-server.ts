@@ -5,8 +5,8 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { threadHeader, workflowHeader } from "../agent-runtime/coordinator-call.js";
-import { isThreadId, nameRule } from "../agent-runtime/events/queue.js";
+import { threadHeader, workflowHeader } from "../contract/service-call.js";
+import { isThreadId, nameRule } from "../contract/event-and-inbox.js";
 import type { ServiceAgent } from "./service.js";
 
 // What every route has.

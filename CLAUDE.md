@@ -12,7 +12,8 @@ Each module's doc is the only place its facts are written. This table only point
 |---|---|---|
 | `src/cli/` | The developer's commands | [cli.md](documentation/architecture/cli.md) |
 | `templates/` | The project and the agent that the CLI creates | [cli.md](documentation/architecture/cli.md#the-project) |
-| `src/agent-runtime/` | What runs one agent; the contract with the coordinator | [runtime.md](documentation/architecture/agent-runtime/runtime.md) |
+| `src/contract/` | What the coordinator and an agent agree on: the files in an agent's storage, an event's rules, an agent's calls. Both runtimes import it; they import nothing of each other. Read it first | [contract.md](documentation/architecture/contract.md) |
+| `src/agent-runtime/` | What runs one agent | [runtime.md](documentation/architecture/agent-runtime/runtime.md) |
 | `src/agent-runtime/events/` | The inbox, the queue, the router loop | [events.md](documentation/architecture/agent-runtime/events.md) |
 | `src/agent-runtime/workflows/` | Events handled by a script | [workflows.md](documentation/architecture/agent-runtime/workflows.md) |
 | `src/agent-runtime/pi/` | Pi, the Pi runner and the Pi package | not moved yet: `docs/architecture/agent-runtime/pi/` |

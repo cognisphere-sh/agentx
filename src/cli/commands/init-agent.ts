@@ -3,9 +3,9 @@
 
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { nameRule } from "../../agent-runtime/events/queue.js";
+import { nameRule } from "../../contract/event-and-inbox.js";
 import { configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project-config.js";
-import { ensureStorage } from "../../agent-runtime/storage.js";
+import { ensureStorage } from "../../coordinator-runtime/central-storage.js";
 import { projectAgentX } from "../project.js";
 import { addConfigVariables, copyTemplate } from "../templates.js";
 

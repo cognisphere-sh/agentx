@@ -432,6 +432,21 @@ test("the npm package ships every file that the Pi package loads as source, and 
 	}
 });
 
+test("the two runtimes import nothing of each other, and the contract nothing of either", () => {
+	const src = join(dirname(cli), "..", "..", "src");
+	// What each may not import: what the coordinator and an agent agree on is in contract/, so an agent runs the same in a sandbox.
+	const rules = { "agent-runtime": ["coordinator-runtime", "cli"], "coordinator-runtime": ["agent-runtime", "cli"], contract: ["agent-runtime", "coordinator-runtime", "cli"] };
+	for (const [folder, banned] of Object.entries(rules)) {
+		for (const name of readdirSync(join(src, folder), { recursive: true }).filter((found) => found.endsWith(".ts"))) {
+			const file = join(src, folder, name);
+			for (const [, from] of readFileSync(file, "utf8").matchAll(/ from "(\.[^"]+)"/g)) {
+				const imported = join(dirname(file), from).slice(src.length + 1);
+				assert.ok(!banned.some((other) => imported.startsWith(`${other}/`)), `src/${folder}/${name} imports ${imported}`);
+			}
+		}
+	}
+});
+
 test("remove-thread refuses a directory that is not a project's, and needs the agent's name", async (t) => {
 	const { project } = setup(t);
 	for (const elsewhere of [project.agent, join(project.agent, "storage"), join(project.agent, "..", "..", "..", "..")]) {

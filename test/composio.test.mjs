@@ -9,7 +9,7 @@ import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { trimSearch } from "../dist/agent-runtime/pi/pi-package/extensions/composio/trim.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { agentConfigFile } from "../dist/agent-runtime/coordinator-call.js";
+import { readAgentConfig } from "../dist/contract/agent-config.js";
 import { composioAgents } from "../dist/coordinator-runtime/services/composio/composio-agents.js";
 import { subscribe } from "../dist/coordinator-runtime/services/composio/composio-subscription.js";
 import { addAgent, createAgent, editConfig, events, onlySession, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
@@ -339,7 +339,7 @@ test("a Composio session is its agent's alone: another agent's token gets 404 at
 	assert.notEqual(JSON.parse((await call(project.agent, "session", {}, "other")).stdout).sessionId, mine);
 
 	// The MCP address takes the session only with its own agent's token.
-	const token = (agent) => JSON.parse(readFileSync(agentConfigFile(join(agent, "storage")), "utf8")).token;
+	const token = (agent) => readAgentConfig(agent).token;
 	const mcp = (agent, session) =>
 		fetch(`${address}/services/composio/mcp/${session}`, {
 			method: "POST",

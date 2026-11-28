@@ -5,6 +5,7 @@ Everything that reaches an agent is an event. The coordinator puts it into the a
 | File | Does |
 |---|---|
 | `queue.ts` | `Queue`: the agent's event queue, a SQLite file, `storage/event_queue.db` |
+| `src/contract/event-and-inbox.ts` | An event's fields and rules, and the inbox's format, which the coordinator shares ([the contract](../contract.md)) |
 | `event-router.ts` | `EventRouter`: the loop that reads the inbox and adds its events to the queue; the router's contract (`Router`, `RouteResult`, `Event`) |
 | `router-host.ts` | The child process that calls the agent's router ([child-call](runtime.md#helpers)) |
 

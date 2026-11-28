@@ -6,9 +6,9 @@
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../agent-runtime/events/queue.js";
-import { dayDateTime } from "../../../agent-runtime/utils/time.js";
-import { loadWorkflows } from "../../../agent-runtime/workflows/workflows.js";
+import { nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
+import { dayDateTime } from "../../../contract/time-format.js";
+import { loadWorkflows } from "../../../contract/workflows-list.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { authentic } from "../../auth.js";
 import { askSecret, escaped, notAsked, secretRoutes } from "../../secret-page.js";

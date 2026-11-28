@@ -8,7 +8,7 @@ import { createHmac } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { Agent, buildConnector, FormData, fetch, type RequestInit, type Response } from "undici";
-import { withoutBlockTag } from "../../../agent-runtime/events/queue.js";
+import { withoutBlockTag } from "../../../contract/event-and-inbox.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { agentFile } from "../../agent-file.js";
 import { fields } from "../../auth.js";

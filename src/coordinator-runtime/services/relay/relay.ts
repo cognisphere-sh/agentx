@@ -7,10 +7,10 @@ import { type AgentRequest, type ApiResponse, jsonBody, type Route } from "../..
 import { agentFile } from "../../agent-file.js";
 import { deliverEvent } from "../../deliver-event.js";
 import { Service } from "../../service.js";
-import { nameRule, type NewEvent } from "../../../agent-runtime/events/queue.js";
-import { agentXOf } from "../../../agent-runtime/storage.js";
+import { nameRule, type NewEvent } from "../../../contract/event-and-inbox.js";
+import { agentXOf } from "../../../contract/agent-storage.js";
 import { agentIn, canSendTo } from "../../project-config.js";
-import { missingWorkflow } from "../../../agent-runtime/workflows/workflows.js";
+import { missingWorkflow } from "../../deliver-event.js";
 
 // What an agent sends the relay: an event, the agent it is for, and its files.
 interface Sending {

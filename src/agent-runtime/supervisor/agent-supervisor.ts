@@ -3,12 +3,15 @@
 // coordinator, starts it again, so there is one way to restart an agent.
 // One process, not three: the code that can fail, the router, workflows and Pi, already runs in child processes of the loops.
 
-import { writeFileSync } from "node:fs";
-import type { RunnerLimits } from "../coordinator-call.js";
+import type { RunnerLimits } from "../../contract/agent-config.js";
 import { EventRouter } from "../events/event-router.js";
 import { PiRunner } from "../pi/pi-runner.js";
-import { heartbeatFile, heartbeatMs, storageOf } from "../storage.js";
+import { writeHeartbeat } from "../../contract/control-and-heartbeat.js";
+import { storageOf } from "../../contract/agent-storage.js";
 import { WorkflowRunner } from "../workflows/workflow-runner.js";
+
+// How often the agent's process writes its heartbeat.
+const heartbeatMs = 10_000;
 
 /** One of the loops: it runs until stopped. */
 interface Loop {
@@ -55,6 +58,6 @@ export class AgentSupervisor {
 
 	// The heartbeat says the agent's process works: a hung one writes none. The coordinator reads it.
 	private beat(): void {
-		writeFileSync(heartbeatFile(storageOf(this.agentRoot)), String(Date.now()));
+		writeHeartbeat(storageOf(this.agentRoot));
 	}
 }

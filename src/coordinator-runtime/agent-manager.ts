@@ -3,7 +3,7 @@
 // It tells the agent what to do through control.json in its storage: go on, finish the running work and stop, or stop now.
 
 import { basename } from "node:path";
-import { lastBeat, writeControl } from "../agent-runtime/storage.js";
+import { type ControlState, readHeartbeat, writeControl } from "../contract/control-and-heartbeat.js";
 import { type AgentHost, type HostedAgent, processHost } from "./agent-host.js";
 
 /** Where the agent is: `starting` until its first heartbeat, `failed` after it was started again too often. */
@@ -54,7 +54,7 @@ export class AgentManager {
 	// Whether to start the agent once it has stopped, for a restart; a stop in between clears it.
 	private startWhenStopped = false;
 	// What the agent was last told to do.
-	private told: "run" | "drain" | "stop" = "run";
+	private told: ControlState = "run";
 	// Why the manager killed the agent itself, when it did.
 	private killedFor: string | undefined;
 	private timer: NodeJS.Timeout | undefined;
@@ -161,7 +161,7 @@ export class AgentManager {
 		if (this.child === undefined) return;
 		writeControl(this.storage, this.told);
 		if (this.state !== "starting" && this.state !== "running") return;
-		const beat = lastBeat(this.storage);
+		const beat = readHeartbeat(this.storage);
 		if (beat >= this.startedAt && this.state === "starting") this.set("running");
 		if (Date.now() - Math.max(beat, this.startedAt) <= this.limits.hungMs) return;
 		this.killedFor = `was hung: no heartbeat for ${this.limits.hungMs / 1000} s, and was killed`;

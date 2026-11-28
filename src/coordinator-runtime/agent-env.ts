@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { storageOf } from "../agent-runtime/storage.js";
+import { storageOf } from "../contract/agent-storage.js";
 
 // The commands of agentx's own dependencies, where pnpm links them: `agent-browser`, the browser agentx pins.
 const pinnedCommands = fileURLToPath(new URL("../../node_modules/.bin", import.meta.url));

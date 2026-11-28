@@ -5,6 +5,7 @@
 
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { routesPath } from "../../../../../contract/service-call.js";
 import { callCoordinator, callService } from "../../../../coordinator-call.js";
 
 // The system prompt section that lists the services.
@@ -35,7 +36,7 @@ function listed(routes: Route[]): string {
 export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", async (event) => {
 		const options = event.systemPromptOptions;
-		options.sections[section] = await callCoordinator(options.cwd, "GET", "agent/routes").then(
+		options.sections[section] = await callCoordinator(options.cwd, "GET", routesPath).then(
 			(answer) => listed((answer as { routes: Route[] }).routes),
 			(error: unknown) => `${intro}\n\nThe services cannot be listed now: ${error instanceof Error ? error.message : String(error)}`,
 		);

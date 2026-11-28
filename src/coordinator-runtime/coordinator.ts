@@ -6,16 +6,16 @@
 // agent a token of its own.
 
 import { randomBytes } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentConfig, agentConfigFile, type RunnerLimits } from "../agent-runtime/coordinator-call.js";
+import { type RunnerLimits, writeAgentConfig } from "../contract/agent-config.js";
+import { routesPath, servicePath } from "../contract/service-call.js";
 import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
-import { centralStorage, ensureStorage, storageProblem } from "../agent-runtime/storage.js";
+import { centralStorage, ensureStorage, storageProblem } from "./central-storage.js";
 import { agentEnv } from "./agent-env.js";
 import { AgentManager } from "./agent-manager.js";
 import { deliverTo } from "./deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
-import { nameRule } from "../agent-runtime/events/queue.js";
+import { nameRule } from "../contract/event-and-inbox.js";
 import { configVariables, envValues, publicUrl, resolved } from "./config-values.js";
 import { loadProjectService, projectServices } from "./project-services.js";
 import type { ServiceAgent, ServiceContext } from "./service.js";
@@ -82,7 +82,7 @@ export class Coordinator {
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) {
 			const env = agentEnv(agent.root, resolved(this.config.agents[agent.name]?.env ?? {}, values) as Record<string, string>);
-			writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: canSendTo(agent.root), env, runner: this.runnerOf(agent.name) } satisfies AgentConfig), { mode: 0o600 });
+			writeAgentConfig(agent.storage, { url, token, canSendTo: canSendTo(agent.root), env, runner: this.runnerOf(agent.name) });
 		}
 		for (const agent of this.agents) agent.start();
 		return url;
@@ -121,7 +121,7 @@ export class Coordinator {
 	// The coordinator's routes and those of the services that are on. An agent's route of a service that is off answers why, so the agent that
 	// calls it can tell a person.
 	private routesNow(): Route[] {
-		const under = (name: string, route: Route) => ({ ...route, path: `services/${name}/${route.path}` });
+		const under = (name: string, route: Route) => ({ ...route, path: servicePath(name, route.path) });
 		const off = ({ name, service, problem }: ServiceRunner) =>
 			(service.routes ?? [])
 				.filter((route) => route.access === "agent")
@@ -173,7 +173,6 @@ export class Coordinator {
 			await Promise.all(this.agents.map((agent) => agent.stop(force)));
 			for (const runner of [...this.services].reverse()) await runner.stop();
 			await this.api.close();
-			for (const { root } of this.agents) rmSync(agentConfigFile(centralStorage(root)), { force: true });
 		})();
 		return this.stopping;
 	}
@@ -189,7 +188,7 @@ export class Coordinator {
 			{ method: "GET", path: "routes", summary: "Every route of the API.", handle: () => ({ status: 200, body: { routes: this.routes.map(describe) } }) },
 			{
 				method: "GET",
-				path: "agent/routes",
+				path: routesPath,
 				access: "agent",
 				summary: "The routes an agent may call.",
 				handle: () => ({ status: 200, body: { routes: this.agentRoutes() } }),

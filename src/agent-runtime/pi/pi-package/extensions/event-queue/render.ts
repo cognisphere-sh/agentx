@@ -1,7 +1,7 @@
 // How queued events look to the model: a metadata block, then the content. The harness prompt explains the block to the agent.
 
 import type { Event } from "../../../../events/queue.js";
-import { dayDateTime } from "../../../../utils/time.js";
+import { dayDateTime } from "../../../../../contract/time-format.js";
 
 /** The text Pi receives for events delivered together. */
 export function render(events: Event[]): string {

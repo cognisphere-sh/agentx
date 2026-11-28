@@ -6,7 +6,7 @@
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
-import { nameRule } from "../../../agent-runtime/events/queue.js";
+import { nameRule } from "../../../contract/event-and-inbox.js";
 import { agentFile } from "../../agent-file.js";
 import { type AgentRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
 import { type AuthScheme, authHeader, authScheme, fields, schemeText } from "../../auth.js";

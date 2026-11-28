@@ -7,6 +7,7 @@ These docs are one file per module. Each fact is written in one file, and every 
 | Doc | Covers |
 |---|---|
 | [CLI](architecture/cli.md) | The developer's commands: create, upgrade and run a project |
+| [The contract](architecture/contract.md) | What the coordinator and an agent agree on; read it before either runtime |
 | [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its directory, its storage, its process |
 | [Events](architecture/agent-runtime/events.md) | An agent's inbox, its queue and its router |
 | [Workflows](architecture/agent-runtime/workflows.md) | Events handled by a script, with no model |

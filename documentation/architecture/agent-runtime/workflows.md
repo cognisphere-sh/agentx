@@ -4,7 +4,7 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 
 | File | Does |
 |---|---|
-| `workflows.ts` | Reads and checks the agent's list of workflows; the workflow's contract (`Workflow`, `WorkflowContext`) |
+| `workflows.ts` | The contract of a workflow's script (`Workflow`, `WorkflowContext`). The list of workflows is read by `src/contract/workflows-list.ts` |
 | `workflow-runner.ts` | `WorkflowRunner`, one of the three loops of [the agent's process](runtime.md#the-agents-process): runs workflow events |
 | `workflow-host.ts` | The child process that calls a workflow's script ([child-call](runtime.md#helpers)) |
 

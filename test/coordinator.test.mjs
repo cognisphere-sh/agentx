@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { callService } from "../dist/agent-runtime/coordinator-call.js";
-import { read } from "../dist/agent-runtime/events/event-router.js";
+import { readInboxEvent } from "../dist/contract/event-and-inbox.js";
 import { processHost } from "../dist/coordinator-runtime/agent-host.js";
 import { AgentManager } from "../dist/coordinator-runtime/agent-manager.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
@@ -505,7 +505,7 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 	const [id, same, ...refused] = outcomes;
 	assert.deepEqual([same, refused], [true, ['This project has no agent "nobody".', 'A file of an event cannot be called "../escape".']]);
 	const inbox = join(project.agent, "storage", "workspace", "inbox");
-	const mail = read(inbox, id);
+	const mail = readInboxEvent(inbox, id);
 	assert.deepEqual([mail.event.content, mail.event.metadata, mail.facts], ["from a webhook\n\nFiles: `body`", { source: "courier" }, { "agentX-Service": "courier" }]);
 	assert.equal(readFileSync(join(inbox, id, "body"), "utf8"), "the body");
 	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "escape")));
@@ -561,7 +561,7 @@ export default class Echo implements ServiceDefinition {
 	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key" }]);
 	const response = await request(address, "POST", "/services/echo/in", { body: "hello from a webhook" });
 	assert.equal(response.status, 200);
-	const mail = read(join(project.agent, "storage", "workspace", "inbox"), JSON.parse(response.body).event);
+	const mail = readInboxEvent(join(project.agent, "storage", "workspace", "inbox"), JSON.parse(response.body).event);
 	assert.deepEqual([mail.event.content, mail.event.metadata, mail.facts], ["hello from a webhook", { source: "echo" }, { "agentX-Service": "echo" }]);
 	const { routes } = JSON.parse((await request(address, "GET", "/routes", { token: "the-token" })).body);
 	assert.ok(routes.some((route) => route.path === "/services/echo/in" && route.access === "public"));
@@ -974,7 +974,7 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 	server.child.kill("SIGTERM");
 	assert.equal(await server.exited, 0);
 	const inbox = join(project.agent, "storage", "workspace", "inbox");
-	const waiting = readdirSync(join(inbox, ".pending")).map((name) => read(inbox, name.replace(/^\d+-/, "")));
+	const waiting = readdirSync(join(inbox, ".pending")).map((name) => readInboxEvent(inbox, name.replace(/^\d+-/, "")));
 	assert.deepEqual(waiting.map((mail) => [mail.event.metadata.album, mail.event.content]), [["g2", "\n\nFiles: `last.jpg`"]]);
 	assert.deepEqual(readdirSync(join(inbox, waiting[0].id)).filter((name) => name !== "event.json"), ["last.jpg"]);
 });

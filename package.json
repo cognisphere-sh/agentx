@@ -30,7 +30,7 @@
 		"src/agent-runtime/events/queue.ts",
 		"src/agent-runtime/utils",
 		"src/agent-runtime/coordinator-call.ts",
-		"src/agent-runtime/storage.ts",
+		"src/contract",
 		"dist",
 		"templates"
 	],

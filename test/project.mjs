@@ -8,9 +8,10 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { callCoordinator, callService, agentConfigFile } from "../dist/agent-runtime/coordinator-call.js";
+import { callCoordinator, callService } from "../dist/agent-runtime/coordinator-call.js";
+import { readAgentConfig, writeAgentConfig } from "../dist/contract/agent-config.js";
 import { agentEnv } from "../dist/coordinator-runtime/agent-env.js";
-import { markerId, pending, read } from "../dist/agent-runtime/events/event-router.js";
+import { markerId, pendingMarkers, readInboxEvent } from "../dist/contract/event-and-inbox.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
 import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
@@ -181,7 +182,7 @@ export async function servicesFor(t, roots, composio) {
 	const url = await api.listen(0, routes, undefined, tokens);
 	for (const { agent, token } of tokens) {
 		mkdirSync(agent.storage, { recursive: true });
-		writeFileSync(agentConfigFile(agent.storage), JSON.stringify({ url, token, canSendTo: [], env: agentEnv(agent.root) }));
+		writeAgentConfig(agent.storage, { url, token, canSendTo: [], env: agentEnv(agent.root), runner: { maxThreads: 4, stallSeconds: 600 } });
 	}
 	t.after(() => api.close());
 	return url;
@@ -209,9 +210,8 @@ export function background(cwd, env, args, entry = cli) {
  */
 export function runner({ agent, env }, maxThreads = 4, stallSeconds = 600) {
 	// What the coordinator writes before it starts an agent; a test's own stand-in for the coordinator has written its own, without the limits.
-	const file = agentConfigFile(join(agent, "storage"));
-	const config = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent) };
-	writeFileSync(file, JSON.stringify({ ...config, runner: { maxThreads, stallSeconds } }));
+	const config = existsSync(join(agent, "storage", "agent.json")) ? readAgentConfig(agent) : { url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent) };
+	writeAgentConfig(join(agent, "storage"), { ...config, runner: { maxThreads, stallSeconds } });
 	// What the coordinator tells a running agent, in control.json; dated far ahead, so this agent does not take its coordinator for gone.
 	const tell = (state) => writeFileSync(join(agent, "storage", "control.json"), JSON.stringify({ state, at: Date.now() + 86_400_000 }));
 	tell("run");
@@ -343,7 +343,7 @@ export function events(agentRoot) {
 /** The events that wait in the agent's inbox, oldest first, as their event.json holds them: { id, sentAt, event, facts }. */
 export function inboxEvents(agentRoot) {
 	const dir = join(agentRoot, "storage", "workspace", "inbox");
-	return pending(dir).map((marker) => read(dir, markerId(marker)));
+	return pendingMarkers(dir).map((marker) => readInboxEvent(dir, markerId(marker)));
 }
 
 /** The id of the process that holds the thread's lease: the Pi process that runs the thread, or the agent's process for a workflow's thread. */

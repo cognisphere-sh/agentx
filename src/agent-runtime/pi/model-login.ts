@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentXOf } from "../storage.js";
+import { agentXOf } from "../../contract/agent-storage.js";
 import { piCli } from "./pi-launch.js";
 
 /**

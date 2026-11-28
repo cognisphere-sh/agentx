@@ -3,17 +3,17 @@
 // own for each event; else `main`. An event that names a thread keeps it. A router that fails counts as one that picked none, and the event gets
 // `agentX-RouterError: <why>`, so no event is stuck and the agent learns that its router broke.
 //
-// The inbox is a folder per event, kept, with its `event.json` and its files, and an empty marker in `.pending/` per event that waits, which only the
-// coordinator writes (deliver-event.ts). This file is its reading side.
+// The inbox's format is in contract/inbox.ts; only the coordinator writes it, and this file is its reading side.
 
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { checkEvent, isEventId, isThreadId, type NewEvent, Queue, withoutBlockTag, workflowName } from "./queue.js";
-import { inbox, storageOf } from "../storage.js";
+import { checkEvent, type InboxEvent, inboxOf, isThreadId, markerId, pendingMarkers, readInboxEvent, withoutBlockTag, workflowName } from "../../contract/event-and-inbox.js";
+import { Queue } from "./queue.js";
+import { storageOf } from "../../contract/agent-storage.js";
 import { type Call, callInChild, type Outcome } from "../utils/child-call.js";
-import { loadWorkflows } from "../workflows/workflows.js";
+import { loadWorkflows } from "../../contract/workflows-list.js";
 
 // How often the inbox is checked when it is empty.
 const pollMs = 1000;
@@ -44,45 +44,6 @@ export interface RouteResult {
 /** The default export of the agent's event router, `.pi/knowledge/router/event_router.ts`, a .ts file, which agentx asks about every event without a thread. */
 export type Router = (event: Event) => RouteResult | void | Promise<RouteResult | void>;
 
-/** An event in an inbox, as its `event.json` holds it. */
-export interface Mail {
-	id: string;
-	/** When the sender sent it, in milliseconds since 1970. */
-	sentAt: number;
-	/** The event, always with a key: the sender's, or a random one. */
-	event: NewEvent & { key: string };
-	/** The harness's `agentX-` lines. */
-	facts: Record<string, string>;
-}
-
-/** The harness's file in an event's folder; every other file there is the event's, by its name. */
-export const eventFile = "event.json";
-
-/** The markers of the events that wait in the inbox `box`, oldest first: each is named `<time>-<id>`. */
-export function pending(box: string): string[] {
-	const dir = join(box, ".pending");
-	return existsSync(dir) ? readdirSync(dir).filter((name) => !name.startsWith(".")).sort() : [];
-}
-
-/** The id of the event a marker stands for, or undefined when the marker is not one. */
-export function markerId(marker: string): string | undefined {
-	const id = marker.split("-").slice(1).join("-");
-	return isEventId(id) ? id : undefined;
-}
-
-/** The event `id` in the inbox `box`, as its event.json holds it; undefined when there is no such event. Throws when its event.json is not a file or not JSON. */
-export function read(box: string, id: string): Mail | undefined {
-	const folder = join(box, id);
-	const file = join(folder, eventFile);
-	if (!existsSync(file)) return undefined;
-	// A folder that is a link, as the agent could make in its own storage, would lead out of the inbox.
-	if (!lstatSync(folder).isDirectory()) throw new Error(`${folder} is not a folder.`);
-	if (!lstatSync(file).isFile()) throw new Error(`${file} is not a plain file.`);
-	const mail: unknown = JSON.parse(readFileSync(file, "utf8"));
-	if (typeof mail !== "object" || mail === null || Array.isArray(mail) || (mail as Mail).id !== id) throw new Error(`${file} is not this event.`);
-	return mail as Mail;
-}
-
 /** Takes the inbox of the agent in `agentRoot` into its queue, oldest first, with up to a minute for each router call of an event without a thread. */
 export class EventRouter {
 	private readonly queue: Queue;
@@ -92,7 +53,7 @@ export class EventRouter {
 
 	constructor(private readonly agentRoot: string) {
 		this.queue = new Queue(agentRoot);
-		this.inbox = inbox(storageOf(agentRoot));
+		this.inbox = inboxOf(storageOf(agentRoot));
 	}
 
 	/** Takes events until `stop` is called. A router call in progress ends first. */
@@ -100,7 +61,7 @@ export class EventRouter {
 		while (!this.stopping) {
 			let took = false;
 			// The markers are listed once, so a backlog costs one listing.
-			for (const marker of pending(this.inbox)) {
+			for (const marker of pendingMarkers(this.inbox)) {
 				took = true;
 				await this.takeOne(marker);
 				if (this.stopping) break;
@@ -119,29 +80,29 @@ export class EventRouter {
 	// Adds the event of a marker to the queue, and ends its wait: deletes the marker.
 	private async takeOne(marker: string): Promise<void> {
 		const done = () => rmSync(join(this.inbox, ".pending", marker), { force: true });
-		let mail: Mail | undefined;
+		let entry: InboxEvent | undefined;
 		try {
 			const id = markerId(marker);
-			mail = id === undefined ? undefined : read(this.inbox, id);
-			if (mail === undefined) throw new Error("it has no event.json");
-			checkEvent(mail.event);
+			entry = id === undefined ? undefined : readInboxEvent(this.inbox, id);
+			if (entry === undefined) throw new Error("it has no event.json");
+			checkEvent(entry.event);
 		} catch (error) {
 			// The agent can write its own storage, so an entry may be anything, and one that cannot be taken must not stop the loop. Its folder stays.
 			console.error(`router: inbox event ${marker} cannot be taken and is dropped: ${(error as Error).message}`);
 			return done();
 		}
 		// Sent again with its key, it has the id of an event on the queue already, and adds nothing: no router is asked.
-		if (this.queue.get(mail.id) !== undefined) return done();
-		let { threadId } = mail.event;
-		let facts = mail.facts;
+		if (this.queue.get(entry.id) !== undefined) return done();
+		let { threadId } = entry.event;
+		let facts = entry.facts;
 		if (threadId === undefined) {
-			const routed = await this.thread({ id: mail.id, content: mail.event.content, metadata: { ...mail.event.metadata, ...mail.facts }, createdAt: mail.sentAt });
+			const routed = await this.thread({ id: entry.id, content: entry.event.content, metadata: { ...entry.event.metadata, ...entry.facts }, createdAt: entry.sentAt });
 			// Stopped: the event waits in the inbox for the next start.
 			if (routed === undefined) return;
 			threadId = routed.thread;
 			facts = { ...facts, ...routed.facts };
 		}
-		this.queue.enqueue({ ...mail.event, threadId }, facts, { id: mail.id, sentAt: mail.sentAt });
+		this.queue.enqueue({ ...entry.event, threadId }, facts, { id: entry.id, sentAt: entry.sentAt });
 		done();
 	}
 

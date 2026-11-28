@@ -7,9 +7,10 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { type Call, callInChild } from "../utils/child-call.js";
-import { type Event, Queue, withoutBlockTag, workflowName, workflowPrefix } from "../events/queue.js";
+import { type Event, Queue } from "../events/queue.js";
+import { withoutBlockTag, workflowName, workflowPrefix } from "../../contract/event-and-inbox.js";
 import { callService } from "../coordinator-call.js";
-import { babysitterThread, loadWorkflows } from "./workflows.js";
+import { loadWorkflows } from "../../contract/workflows-list.js";
 
 // How often the queue is checked for workflow events.
 const pollMs = 1000;
@@ -110,7 +111,7 @@ export class WorkflowRunner {
 
 	// Tells the workflow's babysitter thread, or main when the workflow is gone.
 	private report(name: string, eventId: string, why: string): void {
-		const thread = babysitterThread(this.agentRoot, name);
+		const thread = loadWorkflows(this.agentRoot).get(name)?.babysitterThread ?? "main";
 		const content = [
 			`Workflow \`${name}\` failed on event \`${eventId}\`: ${withoutBlockTag(why)}`,
 			"",

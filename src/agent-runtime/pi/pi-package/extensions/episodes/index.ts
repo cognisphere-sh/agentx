@@ -2,7 +2,7 @@
 // context, which starts no model call by itself. The context extension folds episodes and the memory extension indexes them (episodes.ts).
 
 import { type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
-import { newId } from "../../../../events/queue.js";
+import { newId } from "../../../../../contract/event-and-inbox.js";
 import { endOf, endType, episodesIn, size, tokensOf } from "./episodes.js";
 
 /** Ends each episode with its end message. */

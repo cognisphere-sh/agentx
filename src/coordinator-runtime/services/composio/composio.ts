@@ -8,7 +8,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import { dayDateTime } from "../../../agent-runtime/utils/time.js";
+import { dayDateTime } from "../../../contract/time-format.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
 import { fields } from "../../auth.js";
 import { Service, type ServiceContext } from "../../service.js";

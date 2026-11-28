@@ -7,7 +7,8 @@
 
 import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { callService, agentConfig } from "../../../../coordinator-call.js";
+import { callService } from "../../../../coordinator-call.js";
+import { readAgentConfig } from "../../../../../contract/agent-config.js";
 import { trimSearch } from "./trim.js";
 
 // The system prompt section that says why Composio is unavailable.
@@ -25,7 +26,7 @@ export default function (pi: ExtensionAPI) {
 	const connect = async (ctx: ExtensionContext): Promise<void> => {
 		const agentRoot = process.cwd();
 		const { sessionId } = (await callService(agentRoot, "composio", "session", {}, { thread: basename(ctx.sessionManager.getSessionDir()) })) as { sessionId: string };
-		const { url, token } = agentConfig(agentRoot);
+		const { url, token } = readAgentConfig(agentRoot);
 		// The header names the variable, so the token is not in the server's config, which every extension can read. Pi fills it in when it connects.
 		process.env[tokenVariable] = token;
 		// "direct": the model sees the meta tools as ordinary tools, instead of reaching them through codemode scripts.

@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { agentConfig } from "../../../../coordinator-call.js";
+import { readAgentConfig } from "../../../../../contract/agent-config.js";
 
 const preamble = fileURLToPath(new URL("preamble.md", import.meta.url));
 const core = fileURLToPath(new URL("core", import.meta.url));
@@ -61,7 +61,7 @@ function agentSections(dir: string, prefix: string): [string, string][] {
 function fellowAgents(agent: string): string {
 	let agents: { name: string; description: string }[];
 	try {
-		agents = agentConfig(agent).canSendTo;
+		agents = readAgentConfig(agent).canSendTo;
 	} catch {
 		return "";
 	}

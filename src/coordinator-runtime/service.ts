@@ -3,7 +3,7 @@
 // is its entry in agentx.json, whose "$NAME" values, its secrets among them, come from the environment or agentx/.env.
 
 import type { EventFile } from "./deliver-event.js";
-import type { NewEvent } from "../agent-runtime/events/queue.js";
+import type { NewEvent } from "../contract/event-and-inbox.js";
 import type { Route } from "./api-server.js";
 
 /** An agent the coordinator runs, as a service sees it. */

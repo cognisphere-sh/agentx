@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Cron } from "croner";
-import { checkEvent, nameRule, type NewEvent, withoutBlockTag, workflowPrefix } from "../../../agent-runtime/events/queue.js";
+import { checkEvent, nameRule, type NewEvent, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
 import { deliverEvent } from "../../deliver-event.js";
 import { forEachAgent, Service, type ServiceContext } from "../../service.js";
 
