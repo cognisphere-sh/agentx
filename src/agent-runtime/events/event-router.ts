@@ -3,17 +3,30 @@
 // own for each event; else `main`. An event that names a thread keeps it. A router that fails counts as one that picked none, and the event gets
 // `agentX-RouterError: <why>`, so no event is stuck and the agent learns that its router broke.
 //
-// The inbox's format is in contract/inbox.ts; only the coordinator writes it, and this file is its reading side.
+// The inbox's format is in contract/event-and-inbox.ts; only the coordinator writes it (deliver-event.ts), and this file is its reading side.
 
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { checkEvent, type InboxEvent, inboxOf, isThreadId, markerId, pendingMarkers, readInboxEvent, withoutBlockTag, workflowName } from "../../contract/event-and-inbox.js";
+import { checkEvent, eventFile, type InboxEvent, inboxOf, isThreadId, markerId, pendingMarkers, withoutBlockTag, workflowName } from "../../contract/event-and-inbox.js";
 import { Queue } from "./queue.js";
-import { storageOf } from "../../contract/agent-storage.js";
+import { storageOf } from "../../contract/agent-config.js";
 import { type Call, callInChild, type Outcome } from "../utils/child-call.js";
 import { loadWorkflows } from "../workflows/workflows.js";
+
+/** The event `id` in `inbox`, as its event.json holds it; undefined when there is none. Throws when its event.json is not a file or not this event. */
+export function readInboxEvent(inbox: string, id: string): InboxEvent | undefined {
+	const folder = join(inbox, id);
+	const file = join(folder, eventFile);
+	if (!existsSync(file)) return undefined;
+	// A folder that is a link, as the agent could make in its own storage, would lead out of the inbox.
+	if (!lstatSync(folder).isDirectory()) throw new Error(`${folder} is not a folder.`);
+	if (!lstatSync(file).isFile()) throw new Error(`${file} is not a plain file.`);
+	const found = JSON.parse(readFileSync(file, "utf8")) as InboxEvent | null;
+	if (typeof found !== "object" || found?.id !== id) throw new Error(`${file} is not this event.`);
+	return found;
+}
 
 // How often the inbox is checked when it is empty.
 const pollMs = 1000;

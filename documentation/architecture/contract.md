@@ -7,7 +7,7 @@ The code is `src/contract/`. Both runtimes import it, and it imports neither. Th
 ## Design
 
 - **Files and calls, nothing else.** The coordinator talks to an agent through files in the agent's storage. The agent talks back through one file and through HTTP calls. So an agent runs the same as a process on the coordinator's machine or in a sandbox whose storage is a mount.
-- **A pair per file.** One side writes a file and the other reads it. The contract holds both halves, so the format is in one place.
+- **The agreement, not the work.** The contract holds what both sides must agree on: the files' names and shapes, the time limits, and the rules both sides check, such as what a thread id is. A function is in it only when both sides call it. Each side writes or reads a file in its own code.
 - **The agent reads no project config and holds no secret.** What it needs from `agentx.json`, the coordinator writes into `agent.json`. What needs a credential, the agent asks a service of the coordinator to do.
 - **Only starting and killing differ.** They cannot be files. They are the coordinator's `AgentHost` (`src/coordinator-runtime/agent-host.ts`): `start(root, onExit)`, which returns a `kill()`. The one host today runs the agent as a process; a sandbox will be another host, and nothing else changes.
 
@@ -21,9 +21,19 @@ The code is `src/contract/`. Both runtimes import it, and it imports neither. Th
 | Agent to coordinator | `storage/heartbeat` | That the agent's process is alive | `control-and-heartbeat.ts` |
 | Agent to coordinator | HTTP, with the agent's token | Calls to the coordinator's services | none: [a call](#a-call-to-the-coordinator) is a few fixed strings |
 
-A file per carrier, each named for what it holds, and `agent-storage.ts`, which says where an agent's storage is.
+A file per carrier, each named for what it holds. `agent-config.ts` also says where an agent's storage is: `storage/` in its directory.
 
-**What the contract does not cover.** Each service's own routes and what they take and answer, such as the body of the relay's `send`: a service says them in its route summaries, which an agent gets from `GET /agent/routes`. And the agent's knowledge files that the coordinator reads by itself: its schedules, its webhooks, and the names in its list of workflows, which the coordinator looks up to refuse an event for a workflow the agent lacks.
+**What else passes between them**, outside the contract's code:
+
+| Direction | Carrier | Says |
+|---|---|---|
+| Coordinator to agent | the host (`agent-host.ts`) | Start the agent, and kill it hard. Drain and stop go through `control.json` |
+| Agent to coordinator | the host | That the agent's process ended, and how |
+| Agent to coordinator | the host | The agent's output, a line at a time, which goes into the coordinator's log |
+| Agent to coordinator | the agent's `.pi/knowledge/`, read by the coordinator | Its schedules, its webhooks, and the names in its list of workflows, which the coordinator looks up to refuse an event for a workflow the agent lacks. Outside `storage/`, so a sandbox's host needs the agent's directory too |
+| CLI to agent | `agentx/.pi/` and the project's `node_modules/` | The project's model login, and the pinned commands. A sandbox mounts them |
+
+Each service's own routes, and what they take and answer, such as the body of the relay's `send`, are the service's: it says them in its route summaries, which an agent gets from `GET /agent/routes`.
 
 ## How information moves
 
@@ -128,7 +138,7 @@ storage/
 
 ## `agent.json`
 
-The coordinator writes it before it starts the agent (`writeAgentConfig`), readable by its owner alone. The agent's process reads it (`readAgentConfig`) and no other config.
+The coordinator writes it before it starts the agent (`coordinator.ts`), readable by its owner alone. The agent's process reads it (`readAgentConfig`, `src/agent-runtime/utils/agent-config.ts`) and no other config.
 
 | Key | Value |
 |---|---|
@@ -163,16 +173,18 @@ A change to `agentx.json` reaches a running agent when `agentx serve` starts aga
 
 | File | Written by | Holds | Read by |
 |---|---|---|---|
-| `control.json` | the coordinator (`writeControl`) | `{ "state", "at" }`: `run`, `drain` (finish the running work and stop) or `stop` (stop now), and the time | the agent, every second (`readControl`) |
-| `heartbeat` | the agent's process, every 10 s (`writeHeartbeat`) | the time | the coordinator, every 5 s (`readHeartbeat`) |
+| `control.json` | the coordinator (`agent-manager.ts`) | `{ "state", "at" }`: `run`, `drain` (finish the running work and stop) or `stop` (stop now), and the time | the agent, every second (`agent-process.ts`) |
+| `heartbeat` | the agent's process, every 10 s (`agent-supervisor.ts`) | the time | the coordinator, every 5 s (`agent-manager.ts`) |
 
-- The coordinator writes `control.json` before it starts the agent, every 5 s after, and at once when the state changes. One not written for 30 s means the coordinator is gone, and the agent stops as if told to.
+The time limits are in `control-and-heartbeat.ts`, so both sides' are in one place:
+
+- The coordinator writes `control.json` before it starts the agent, every 5 s after, and at once when the state changes. It writes it beside and renames it, so the agent never reads half of it. One not written for 30 s means the coordinator is gone, and the agent stops as if told to.
 - An agent is `starting` until its first heartbeat. With none for a minute, the coordinator kills it and starts it again.
 - An agent told to stop that has not ended after 10 s is killed.
 
 ## An event and the inbox
 
-`event-and-inbox.ts` holds what a sender gives, the rules both sides check it by, and the inbox's format: a folder per event with its `event.json`, and a marker per event that waits. The coordinator writes an inbox and the agent's router loop reads it. The fields, the rules and the inbox are described in [events](agent-runtime/events.md).
+`event-and-inbox.ts` holds what a sender gives, the rules both sides check it by, and the inbox's format: a folder per event with its `event.json`, and a marker per event that waits. The coordinator writes an inbox (`deliver-event.ts`) and the agent's router loop reads it (`event-router.ts`). The fields, the rules and the inbox are described in [events](agent-runtime/events.md).
 
 ## A call to the coordinator
 

@@ -3,7 +3,8 @@
 
 import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { basename, join, relative } from "node:path";
-import { agentXOf, storageOf } from "../contract/agent-storage.js";
+import { storageOf } from "../contract/agent-config.js";
+import { agentXOf } from "./project-config.js";
 
 /** The storage of the agent in `agentRoot` as the coordinator sees it: `agentx/storage/<agent>/`. */
 export const centralStorage = (agentRoot: string) => join(agentXOf(agentRoot), "storage", basename(agentRoot));

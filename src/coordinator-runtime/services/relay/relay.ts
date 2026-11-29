@@ -8,8 +8,7 @@ import { agentFile } from "../../agent-file.js";
 import { deliverEvent } from "../../deliver-event.js";
 import { Service } from "../../service.js";
 import { nameRule, type NewEvent } from "../../../contract/event-and-inbox.js";
-import { agentXOf } from "../../../contract/agent-storage.js";
-import { agentIn, canSendTo } from "../../project-config.js";
+import { agentIn, agentXOf, canSendTo } from "../../project-config.js";
 import { missingWorkflow } from "../../deliver-event.js";
 
 // What an agent sends the relay: an event, the agent it is for, and its files.

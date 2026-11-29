@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { checkEvent, eventFile, type InboxEvent, inboxOf, markerId, markerName, type NewEvent, newId, pendingMarkers, workflowName } from "../contract/event-and-inbox.js";
+import { checkEvent, eventFile, type InboxEvent, inboxOf, markerId, type NewEvent, newId, pendingMarkers, workflowName } from "../contract/event-and-inbox.js";
 import { agentIn } from "./project-config.js";
 import { centralStorage, storageProblem } from "./central-storage.js";
 
@@ -131,5 +131,5 @@ function put(box: string, entry: InboxEvent, files: EventFile[]): void {
 	// Created after the folder, so a marker always finds its event. Its name starts with the time, so markers sort oldest first.
 	lastAt = Math.max(Date.now(), lastAt + 1);
 	mkdirSync(join(box, ".pending"), { recursive: true });
-	writeFileSync(join(box, ".pending", markerName(lastAt, entry.id)), "");
+	writeFileSync(join(box, ".pending", `${String(lastAt).padStart(15, "0")}-${entry.id}`), "");
 }

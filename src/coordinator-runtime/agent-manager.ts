@@ -2,8 +2,9 @@
 // It starts the agent again after it ends, with a backoff, gives up after repeated restarts, and kills one whose heartbeat stops.
 // It tells the agent what to do through control.json in its storage: go on, finish the running work and stop, or stop now.
 
-import { basename } from "node:path";
-import { type ControlState, readHeartbeat, writeControl } from "../contract/control-and-heartbeat.js";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { agentHungMs, type Control, type ControlState, controlEveryMs, controlFile, heartbeatFile } from "../contract/control-and-heartbeat.js";
 import { type AgentHost, type HostedAgent, processHost } from "./agent-host.js";
 
 /** Where the agent is: `starting` until its first heartbeat, `failed` after it was started again too often. */
@@ -40,7 +41,23 @@ export interface ManagerLimits {
 }
 
 // The limits the coordinator uses.
-const managerLimits: ManagerLimits = { firstDelayMs: 1000, lastDelayMs: 60_000, goodRunMs: 600_000, hungMs: 60_000, maxRestarts: 5, checkMs: 5000, stopMs: 10_000 };
+const managerLimits: ManagerLimits = { firstDelayMs: 1000, lastDelayMs: 60_000, goodRunMs: 600_000, hungMs: agentHungMs, maxRestarts: 5, checkMs: controlEveryMs, stopMs: 10_000 };
+
+// Tells the agent whose storage is `storage` its `state`, now: written beside and renamed, so the agent never reads half of it.
+function writeControl(storage: string, state: ControlState): void {
+	const file = join(storage, controlFile);
+	writeFileSync(`${file}.new`, JSON.stringify({ state, at: Date.now() } satisfies Control));
+	renameSync(`${file}.new`, file);
+}
+
+// When the agent whose storage is `storage` last wrote its heartbeat; 0 when it never did.
+function readHeartbeat(storage: string): number {
+	try {
+		return Number(readFileSync(join(storage, heartbeatFile), "utf8"));
+	} catch {
+		return 0;
+	}
+}
 
 /** Runs and watches the agent in `root`. */
 export class AgentManager {

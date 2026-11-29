@@ -1,7 +1,7 @@
 // Calls the coordinator from inside an agent: its services' agent routes, such as the relay's send or Telegram's Bot API, at the address and with
 // the token of the agent's agent.json. The agent holds no credential of an outside service: the service adds it.
 
-import { readAgentConfig } from "../contract/agent-config.js";
+import { readAgentConfig } from "./utils/agent-config.js";
 
 /** Who in the agent calls: its thread, and its workflow when one does. */
 export interface Caller {

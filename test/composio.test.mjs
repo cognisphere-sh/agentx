@@ -11,11 +11,10 @@ import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { trimSearch } from "../dist/agent-runtime/pi/pi-package/extensions/composio/trim.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { readAgentConfig, writeAgentConfig } from "../dist/contract/agent-config.js";
 import { composioAgents } from "../dist/coordinator-runtime/services/composio/composio-agents.js";
 import { ComposioSessions } from "../dist/coordinator-runtime/services/composio/composio-sessions.js";
 import { subscribe } from "../dist/coordinator-runtime/services/composio/composio-subscription.js";
-import { addAgent, createAgent, editConfig, events, onlySession, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
+import { addAgent, createAgent, editConfig, events, onlySession, readAgentConfig, readConfig, runner, serviceCall, servicesFor, sessions, until, work, writeAgentConfig } from "./project.mjs";
 
 // agentx's default policy, and the toolkits a new agent's settings enable: copies, so a test pins exactly what goes to Composio.
 const defaults = {

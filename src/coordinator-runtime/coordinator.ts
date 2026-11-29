@@ -6,8 +6,9 @@
 // agent a token of its own.
 
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type RunnerLimits, writeAgentConfig } from "../contract/agent-config.js";
+import { type AgentConfig, agentConfigFile, type RunnerLimits } from "../contract/agent-config.js";
 import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
 import { centralStorage, ensureStorage, storageProblem } from "./central-storage.js";
 import { agentEnv } from "./agent-env.js";
@@ -81,7 +82,8 @@ export class Coordinator {
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) {
 			const env = agentEnv(agent.root, resolved(this.config.agents[agent.name]?.env ?? {}, values) as Record<string, string>);
-			writeAgentConfig(agent.storage, { url, token, canSendTo: canSendTo(agent.root), env, runner: this.runnerOf(agent.name) });
+			const config: AgentConfig = { url, token, canSendTo: canSendTo(agent.root), env, runner: this.runnerOf(agent.name) };
+			writeFileSync(join(agent.storage, agentConfigFile), JSON.stringify(config), { mode: 0o600 });
 		}
 		for (const agent of this.agents) agent.start();
 		return url;

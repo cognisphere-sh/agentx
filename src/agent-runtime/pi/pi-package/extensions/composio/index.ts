@@ -3,7 +3,7 @@
 
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readAgentConfig } from "../../../../../contract/agent-config.js";
+import { readAgentConfig } from "../../../../utils/agent-config.js";
 import { trimSearch } from "./trim.js";
 
 /** Gives every session of the agent the tools of its thread's Composio session. */

@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readAgentConfig } from "../../../../../contract/agent-config.js";
+import { readAgentConfig } from "../../../../utils/agent-config.js";
 
 const preamble = fileURLToPath(new URL("preamble.md", import.meta.url));
 const core = fileURLToPath(new URL("core", import.meta.url));

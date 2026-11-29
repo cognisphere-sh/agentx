@@ -5,7 +5,7 @@
 // (deliver-event.ts), and the agent's router loop reads it (event-router.ts).
 
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 // Pi's rule for session ids, which thread ids are, capped at 200 characters because Pi puts the id in a file name.
@@ -92,9 +92,6 @@ export const eventFile = "event.json";
 /** The agent's inbox, from its storage folder: `storageOf` inside the agent, `centralStorage` in the coordinator. */
 export const inboxOf = (storage: string) => join(storage, "workspace", "inbox");
 
-/** The name of the marker of the event `id`, made at the time `at`. */
-export const markerName = (at: number, id: string) => `${String(at).padStart(15, "0")}-${id}`;
-
 /** The id of the event a marker stands for, or undefined when the marker is not one. */
 export function markerId(marker: string): string | undefined {
 	const id = marker.split("-").slice(1).join("-");
@@ -105,17 +102,4 @@ export function markerId(marker: string): string | undefined {
 export function pendingMarkers(inbox: string): string[] {
 	const dir = join(inbox, ".pending");
 	return existsSync(dir) ? readdirSync(dir).filter((name) => !name.startsWith(".")).sort() : [];
-}
-
-/** The event `id` in `inbox`, as its event.json holds it; undefined when there is none. Throws when its event.json is not a file or not this event. */
-export function readInboxEvent(inbox: string, id: string): InboxEvent | undefined {
-	const folder = join(inbox, id);
-	const file = join(folder, eventFile);
-	if (!existsSync(file)) return undefined;
-	// A folder that is a link, as the agent could make in its own storage, would lead out of the inbox.
-	if (!lstatSync(folder).isDirectory()) throw new Error(`${folder} is not a folder.`);
-	if (!lstatSync(file).isFile()) throw new Error(`${file} is not a plain file.`);
-	const found = JSON.parse(readFileSync(file, "utf8")) as InboxEvent | null;
-	if (typeof found !== "object" || found?.id !== id) throw new Error(`${file} is not this event.`);
-	return found;
 }

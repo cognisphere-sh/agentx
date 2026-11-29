@@ -1,9 +1,13 @@
-// agent.json, in an agent's storage: what the coordinator gives the agent at each start. The coordinator writes it before it starts the agent, and the
-// agent's process reads no other config.
+// agent.json, in an agent's storage: what the coordinator gives the agent at each start, readable by its owner alone. The coordinator writes it before it
+// starts the agent (coordinator.ts), and the agent's process reads it (agent-runtime/utils/agent-config.ts) and no other config.
 
-import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { storageOf } from "./agent-storage.js";
+
+/** The storage of the agent in `agentRoot`: `storage/` in its directory, which holds every file through which it and the coordinator talk. */
+export const storageOf = (agentRoot: string) => join(agentRoot, "storage");
+
+/** The file's name, in the agent's storage. */
+export const agentConfigFile = "agent.json";
 
 /** What the coordinator gives an agent. */
 export interface AgentConfig {
@@ -25,9 +29,3 @@ export interface RunnerLimits {
 	/** A Pi process that writes nothing this many seconds is stopped. */
 	stallSeconds: number;
 }
-
-/** Writes `config` for the agent whose storage folder is `storage`, readable by its owner alone. */
-export const writeAgentConfig = (storage: string, config: AgentConfig) => writeFileSync(join(storage, "agent.json"), JSON.stringify(config), { mode: 0o600 });
-
-/** What the coordinator gave the agent in `agentRoot`. Throws when it has written none. */
-export const readAgentConfig = (agentRoot: string) => JSON.parse(readFileSync(join(storageOf(agentRoot), "agent.json"), "utf8")) as AgentConfig;

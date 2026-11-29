@@ -2,14 +2,25 @@
 // and its workflows. Everything between it and the coordinator is in the agent's storage, so it runs the same in a sandbox: agent.json, what the
 // coordinator gave it; control.json, whether to go on, finish the running work and stop, or stop now; and its own heartbeat.
 
-import { basename } from "node:path";
-import { readAgentConfig } from "../../contract/agent-config.js";
-import { storageOf } from "../../contract/agent-storage.js";
-import { readControl } from "../../contract/control-and-heartbeat.js";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { storageOf } from "../../contract/agent-config.js";
+import { type Control, type ControlState, controlFile, coordinatorGoneMs } from "../../contract/control-and-heartbeat.js";
+import { readAgentConfig } from "../utils/agent-config.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
 
 // How often the agent reads what the coordinator tells it.
 const controlMs = 1000;
+
+// What the coordinator last said, or `stop` when it has said nothing for too long, or never.
+function readControl(agentRoot: string): ControlState {
+	try {
+		const { state, at } = JSON.parse(readFileSync(join(storageOf(agentRoot), controlFile), "utf8")) as Control;
+		return Date.now() - at > coordinatorGoneMs ? "stop" : state;
+	} catch {
+		return "stop";
+	}
+}
 
 try {
 	const agentRoot = process.cwd();
@@ -20,7 +31,7 @@ try {
 	console.log(`Running agent "${basename(agentRoot)}", up to ${runner.maxThreads} Pi threads at once.`);
 	let told = "run";
 	const watch = setInterval(() => {
-		const state = readControl(storageOf(agentRoot));
+		const state = readControl(agentRoot);
 		if (state === told || state === "run") return;
 		told = state;
 		// `drain`: no new work, and running work finishes. `stop`, also when the coordinator is gone: running work stops now.

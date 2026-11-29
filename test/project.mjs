@@ -9,9 +9,10 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { callCoordinator, callService } from "../dist/agent-runtime/coordinator-call.js";
-import { readAgentConfig, writeAgentConfig } from "../dist/contract/agent-config.js";
+import { readAgentConfig } from "../dist/agent-runtime/utils/agent-config.js";
 import { agentEnv } from "../dist/coordinator-runtime/agent-env.js";
-import { markerId, pendingMarkers, readInboxEvent } from "../dist/contract/event-and-inbox.js";
+import { markerId, pendingMarkers } from "../dist/contract/event-and-inbox.js";
+import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
 import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
@@ -19,6 +20,12 @@ import { ComposioService } from "../dist/coordinator-runtime/services/composio/c
 import { RelayService } from "../dist/coordinator-runtime/services/relay/relay.js";
 
 /** The CLI under test. Tests run after `tsc`, so dist/ is current. */
+/** Writes an agent's agent.json, as the coordinator does. */
+export const writeAgentConfig = (storage, config) => writeFileSync(join(storage, "agent.json"), JSON.stringify(config));
+
+/** What the coordinator gave the agent, as the agent reads it. */
+export { readAgentConfig };
+
 export const cli = fileURLToPath(new URL("../dist/cli/agentx.js", import.meta.url));
 
 // The process the coordinator starts for an agent, in the agent's directory.
