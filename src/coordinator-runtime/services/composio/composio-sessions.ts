@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ComposioAgent } from "./composio-agents.js";
-import { composioBase, composioCall, refusal } from "./composio-api.js";
+import { composioCall, refusal } from "./composio-api.js";
 import { policy } from "./policy.js";
 
 /** A session as the coordinator keeps it. */
@@ -13,24 +13,19 @@ export interface KeptSession {
 	sessionId: string;
 	/** The request that made it: a changed one, with the agent's entry or agentx's defaults, makes a new session. */
 	request: string;
-	/** The session's MCP address at Composio. */
-	mcp: string;
 }
 
 // The part of Composio's answers that is used here.
 interface Answer {
 	session_id?: string;
-	mcp?: { url?: string };
 	result_type?: string;
 	data?: Record<string, unknown>;
 	message?: string;
 	log_id?: string;
 }
 
-// Making or finding a session must not hold a thread's start.
+// Making or finding a session must not hold up a tool's run for long.
 const sessionTimeoutMs = 10_000;
-// The longest a tool the model runs may take, so a Composio that never answers does not hold a request open for good.
-const mcpTimeoutMs = 10 * 60_000;
 
 // By agent, then by thread.
 type Kept = Record<string, Record<string, KeptSession>>;
@@ -46,7 +41,7 @@ function load(file: string): Kept {
 
 /** Makes and finds the agents' sessions with the project's key `key`, for the agents' entries `agents`. */
 export class ComposioSessions {
-	// The sessions Composio was seen to have since the coordinator started, so a workflow's call and the model's every MCP request do not ask again.
+	// The sessions Composio was seen to have since the coordinator started, so a tool's every run does not ask again.
 	private readonly seen = new Set<string>();
 
 	// The lookups in progress, by agent and thread, so two calls at once for one thread make one session.
@@ -91,11 +86,9 @@ export class ComposioSessions {
 		}
 		const made = await composioCall<Answer>(this.key, "POST", "/api/v3.1/tool_router/session", body, AbortSignal.timeout(sessionTimeoutMs));
 		if (!made.ok) throw new Error(refusal(made));
-		const { session_id: sessionId, mcp } = made.answer;
-		const origin = new URL(composioBase()).origin;
-		// The key goes only to Composio's own address, as Composio's SDK checks before it sends it.
-		if (!sessionId || !mcp?.url || new URL(mcp.url).origin !== origin) throw new Error(`Composio gave no session with an MCP address on ${origin}.`);
-		const session = { sessionId, request, mcp: mcp.url };
+		const { session_id: sessionId } = made.answer;
+		if (!sessionId) throw new Error("Composio gave no session.");
+		const session = { sessionId, request };
 		const all = load(file);
 		all[agent] = { ...all[agent], [thread]: session };
 		writeFileSync(`${file}.new`, JSON.stringify(all, null, "\t"), { mode: 0o600 });
@@ -104,24 +97,25 @@ export class ComposioSessions {
 		return session;
 	}
 
-	/** Runs the tool `tool` with `args` in the session of the agent's thread, and resolves to the tool's data. Throws when Composio refuses, or the tool does not complete. */
+	/** Runs the tool `tool` with `args` in the session of the agent's thread, a new one when Composio dropped it, and resolves to the tool's data. Throws when Composio refuses, or the tool does not complete. */
 	async execute(agent: string, thread: string, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+		const run = (sessionId: string) => composioCall<Answer>(this.key, "POST", `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/execute`, { tool_slug: tool, arguments: args });
 		const { sessionId } = await this.of(agent, thread);
-		const executed = await composioCall<Answer>(this.key, "POST", `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/execute`, { tool_slug: tool, arguments: args });
-		if (executed.status === 404) this.seen.delete(sessionId);
-		if (!executed.ok) throw new Error(refusal(executed));
+		let executed = await run(sessionId);
+		if (executed.status === 404) {
+			// Composio may no longer have the session: it is asked, and when it has dropped it, the tool runs once more in a new one.
+			this.seen.delete(sessionId);
+			const now = await this.of(agent, thread);
+			if (now.sessionId !== sessionId) executed = await run(now.sessionId);
+		}
+		// A refusal of the call itself, such as a tool that does not exist or an account to connect, is the tool's, so the model mends its call;
+		// a refused key or Composio failing is Composio being unavailable.
+		const own = executed.status >= 400 && executed.status < 500 && executed.status !== 401 && executed.status !== 403;
+		if (!executed.ok) throw new Error(own ? `Composio tool ${tool} was refused: ${refusal(executed)}` : refusal(executed));
 		const { answer } = executed;
 		// Only "completed" is success; a failed tool can come with no error text.
 		if (answer.result_type === "completed") return answer.data ?? {};
 		const why = (typeof answer.error === "string" ? answer.error : undefined) || answer.message || "Composio gave no reason";
 		throw new Error(`Composio tool ${tool} ${answer.result_type ?? "did not run"}: ${why}${answer.log_id ? ` (log ${answer.log_id})` : ""}`);
-	}
-
-	/** Passes an MCP request on to the session's address at Composio, with the key, and resolves to Composio's answer as it gave it. */
-	async mcp(session: KeptSession, headers: Record<string, string>, body: Buffer): Promise<{ status: number; type: string | undefined; text: string }> {
-		const response = await fetch(session.mcp, { method: "POST", headers: { ...headers, "x-api-key": this.key }, body: new Uint8Array(body), redirect: "error", signal: AbortSignal.timeout(mcpTimeoutMs) });
-		// Composio no longer has the session: the next call asks, and makes a new one.
-		if (response.status === 404) this.seen.delete(session.sessionId);
-		return { status: response.status, type: response.headers.get("content-type") ?? undefined, text: await response.text() };
 	}
 }

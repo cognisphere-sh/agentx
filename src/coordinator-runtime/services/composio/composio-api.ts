@@ -1,7 +1,7 @@
 // Calls to Composio's REST API with the project's key, which only the coordinator holds: for the agents' sessions and triggers, and the project's webhook.
 
-/** Composio's API. COMPOSIO_BASE_URL points elsewhere, such as at a fake in tests. */
-export const composioBase = () => process.env.COMPOSIO_BASE_URL ?? "https://backend.composio.dev";
+// Composio's API. COMPOSIO_BASE_URL points elsewhere, such as at a fake in tests.
+const composioBase = () => process.env.COMPOSIO_BASE_URL ?? "https://backend.composio.dev";
 
 /** Composio's answer: its status, and its JSON body, `{}` when it has none. Composio gives an error as text or as an object with its message. */
 export interface Answered<T> {

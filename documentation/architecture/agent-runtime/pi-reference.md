@@ -8,6 +8,7 @@ What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0, and
 - The agent directory holds `settings.json` (such as `defaultProvider`) and `auth.json`, the logins.
 - Pi starts with the settings' `defaultProvider` and `defaultModel` when both are set and that provider has a login. Otherwise it takes a model of a provider it has a login for: that provider's default model, else the first one; with none, no model (`findInitialModel` in `src/core/model-resolver.ts`). So an agent that names no provider runs on any login of the project, and `agentx dev` has no provider to check (`modelProvider` in `src/cli/model-login.ts`).
 - In `.pi/settings.json`, `extensions` and `skills` list more folders, by their path from `.pi/`. Pi loads them when a session starts. An extension is a `.ts` or `.js` file, or a folder with an `index.ts` or a `package.json`, one level deep. A folder that does not exist is skipped with no warning (`collectFilesFromPaths` in `src/core/package-manager.ts`). The agent template lists `knowledge/extensions` and `knowledge/skills`.
+- An agent's own MCP servers are in its `.pi/mcp.json`, read only in a trusted project (`docs/mcp.md`). The agent template has an empty one.
 - Pi keeps settings keys it does not know, with no warning. `pi.getSettings()` gives an extension the user and project settings merged (`docs/extensions.md`). The `agentx` key and the skills extension's scan depend on this.
 
 ## CLI
@@ -45,7 +46,6 @@ What the event queue extension relies on.
 
 - `-e <folder>` loads a package folder where it is, from source, with all its resources, in temporary scope. A missing path is an error (`resolveExtensionSources` in `src/core/package-manager.ts`). The Pi runner loads agentx's Pi package this way.
 - A `pi` manifest in a package's `package.json` lists its resources (`extensions`, `skills`, `prompts`, `themes`). Pi loads only what it lists, in the listed order (`collectPackageResources`).
-- A package carries extensions, skills, prompt templates and themes, not MCP servers: an extension adds those with `pi.registerMcpServer` (`docs/mcp.md`).
 - Pi warns when a package lists a host package, such as `@earendil-works/pi-coding-agent`, in `dependencies` (`src/core/resource-loader.ts`). agentx's Pi package lists it in `peerDependencies`.
 - Project npm and git packages install into `<cwd>/.pi/npm` and `<cwd>/.pi/git` (`getNpmInstallRoot`, `getGitInstallRoot`), which the project's `.gitignore` leaves out.
 - On start, Pi installs an npm package that is missing, or whose installed version differs from an exact version in the settings. A package it cannot install is skipped, and the session starts without it (`resolvePackageSources`). An exact version is never updated (`docs/packages.md`). The agent template pins exact versions.
@@ -57,6 +57,7 @@ What the system prompt, skills, services, event queue and context extensions rel
 
 - Pi calls an event's handlers one after another, awaiting each, in the order the extensions loaded (`emit` in `src/core/extensions/runner.ts`). It loads the `-e` package first, then the agent's extensions, then its built-in ones, such as MCP support (`mergePaths` in `src/core/resource-loader.ts`).
 - Each session start emits `session_start`, then, once all its handlers have finished, `resources_discover`. Then Pi waits for input (`bindExtensions` in `src/core/agent-session.ts`). The event queue extension starts taking events at `resources_discover`.
+- An extension adds an MCP server with `pi.registerMcpServer(name, config)`, in the shape of an `mcpServers` entry of `.pi/mcp.json`. Registered during `session_start`, it connects at once, and the first run waits up to 10 seconds for `direct` servers registered by then, so their tools, named `mcp__<server>__<tool>`, are in its first request (`docs/mcp.md`, `dist/extensions/mcp/index.js`). So a developer's extension that awaits in `session_start` before it registers one still gives the first event its tools.
 - `before_agent_start` runs once per run, when a prompt starts one; a steered message does not run it (`_prepareRun`).
 - A `before_agent_start` handler that throws does not stop the run. Pi reports the error and goes on with the options as the handler left them (`emitBeforeAgentStart` in `src/core/extensions/runner.ts`).
 - `event.systemPromptOptions.customPrompt` replaces Pi's preamble, and drops its tool list, rules and docs sections. Pi still adds the skills list and `cwd`, and tool schemas still reach the model (`buildSystemPromptSections` in `src/core/system-prompt.ts`).
@@ -84,18 +85,6 @@ What the episode, context and memory extensions rely on. Sources: `docs/extensio
 - `ctx.getContextUsage()` is the last model response's token count plus Pi's estimate of the messages after it, a quarter of their length (`estimateTokens`). After a compaction it is `null` until the next response.
 - Each assistant message keeps the provider's `usage`: `input`, `output`, `cacheRead` and `cacheWrite` tokens, each counted once; a failed answer's are zero (`calculateContextTokens`).
 - Pi compacts by itself when the context passes the window less `compaction.reserveTokens` (default 16384): before a prompt, between turns, after the model refused a context as too long, and on `/compact`. It keeps the last `compaction.keepRecentTokens` (default 20000), never splits a tool call from its result, and can cut inside a run.
-
-## MCP servers
-
-What the Composio extension relies on. Sources: `docs/mcp.md`, `dist/extensions/mcp/`, and pi-mcp's `transports/streamable-http.js`.
-
-- `pi.registerMcpServer(name, config)` takes the shape of an `mcpServers` entry in `.pi/mcp.json`. Registered during `session_start`, a server connects at once. A registration is not saved, so an extension registers again in every session. A server of the same name in `mcp.json` wins.
-- `exposure` sets how the model reaches the tools: `codemode` (the default) through scripts in the `codemode` tool, `deferred` through `tool_search`, `direct` as ordinary tools. A server's instructions and `description` go in the prompt only when its tools are not `direct`.
-- The first run waits up to 10 seconds for `direct` servers registered by then, in Pi's own `before_agent_start`, so their tools are in its first request (`index.js`).
-- Pi sends an HTTP server's `headers` with every request to it, each `POST` and the stream's `GET` (`buildHeaders`). A header value is a template: Pi fills in `$NAME` and `${NAME}`, and runs one that starts with `!` as a command (`resolveConfigValueUncached` in `dist/core/resolve-config-value.js`). The Composio extension's values, a hex token and a thread id, hold neither.
-- A connection that fails is tried twice more, after 250 ms and 1 s, when nothing answered or the answer was 408, 429 or a 5xx other than 501. Any other answer fails it at once (`runtime.js`). The first run waits for every try.
-- A `direct` server that failed gives the model no tool. Pi tells its host in a `notify`: `MCP servers need attention:`, then `<server>: failed: MCP HTTP request failed with status <status>: ` and the first 500 characters of the answer's body; for a 401, only that the server requires authentication (`index.js`).
-- An MCP tool is an extension tool named `mcp__<server>__<tool>`, so `tool_result` handlers get its result and can replace it; the session file keeps what they leave. Text over 20 KB is cut in the middle, with the whole text in a temp file named by `details.fullOutputPath` (`convertMcpResult` in `tools.js`). Replacing `content` drops `structuredContent`, which codemode scripts get.
 
 ## RPC mode
 

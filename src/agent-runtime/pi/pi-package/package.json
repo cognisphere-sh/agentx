@@ -7,7 +7,6 @@
 	},
 	"pi": {
 		"extensions": [
-			"extensions/composio/index.ts",
 			"extensions/event-queue/index.ts",
 			"extensions/skills/index.ts",
 			"extensions/system-prompt/index.ts",

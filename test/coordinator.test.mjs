@@ -161,7 +161,7 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	const server = await serve(t, project);
 	assert.match(server.output(), /Agents b, main on http:\/\/127\.0\.0\.1:\d+ /);
 	assert.match(server.output(), /agents\/stray is not listed in \S+agentx\.json; it is not run\./);
-	// Without its key, the agents have no Composio tools, and Composio's webhook answers 404.
+	// Without its key, the agents' Composio calls are refused, and Composio's webhook answers 404.
 	assert.match(server.output(), /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env\./);
 	assert.equal((await fetch(`${server.address}/services/composio/webhook`, { method: "POST" })).status, 404);
 	const tick = await until(() => events(project.agent).find((found) => found.metadata["agentX-Schedule"] === "tick"));

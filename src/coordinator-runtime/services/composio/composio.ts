@@ -1,7 +1,7 @@
 // The Composio service: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each
-// thread's session with the project's key, for the Composio user id and policy of the agent's entry in its config (`agents.<agent>`), runs a
-// workflow's tools in it, and passes the model's MCP requests on to it; and makes, lists and deletes the triggers of each agent whose entry turns
-// them on. Composio sends every trigger event of the Composio project to one URL, its webhook subscription, signed with the subscription's secret;
+// thread's session with the project's key, for the Composio user id and policy of the agent's entry in its config (`agents.<agent>`), and runs
+// in it the tools the model and the workflows call, Composio's meta tools too; and makes, lists and deletes the triggers of each agent whose entry
+// turns them on. Composio sends every trigger event of the Composio project to one URL, its webhook subscription, signed with the subscription's secret;
 // the service points the subscription at its webhook route at each start, with the project's public address, takes the secret from Composio, checks
 // each event's signature with it, and delivers the event to the agent whose Composio user id the trigger was made for. All of it needs the project's
 // key, `apiKey` in its config, which names its variable, such as "$COMPOSIO_API_KEY".
@@ -15,6 +15,7 @@ import { type ComposioAgent, composioAgents } from "./composio-agents.js";
 import { ComposioSessions } from "./composio-sessions.js";
 import { subscribe } from "./composio-subscription.js";
 import { createTrigger, deleteTrigger, listTriggers, triggerTypes } from "./composio-triggers.js";
+import { trimSearch } from "./trim-search.js";
 
 // How far a request's timestamp may be from now, as Composio's SDK allows, so a request recorded and sent again later is refused.
 const toleranceSeconds = 300;
@@ -29,7 +30,7 @@ interface ComposioEvent {
 	data?: unknown;
 }
 
-// Why an agent has no Composio tools.
+// Why an agent's Composio calls are refused.
 const noKey = "the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names.";
 
 /** The agents' way to Composio, and its webhook: each trigger event, signed with the webhook's secret, goes into the inbox of the agent whose Composio user id it names. */
@@ -39,14 +40,18 @@ export class ComposioService extends Service {
 			method: "POST",
 			path: "execute",
 			access: "agent",
-			summary: 'Runs one Composio tool as you, with your connected accounts and policy: { tool, arguments? }, such as { "tool": "GMAIL_SEND_EMAIL", "arguments": { … } }. Answers { data }; refuses with why when the tool fails or needs a person, such as an account to connect. For a workflow: ctx.service("composio", "execute", { tool, arguments }).',
-			handle: (request) =>
-				this.asked(request, async (sessions, agent, thread, { tool, arguments: args = {} }) => {
-					if (typeof tool !== "string" || typeof args !== "object" || args === null) throw new Error('the call needs { "tool", "arguments"? }.');
-					return { data: await sessions.execute(agent, thread, tool, args as Record<string, unknown>) };
-				}),
+			summary:
+				"Runs one Composio tool by its slug, an app's tool or a COMPOSIO_* meta tool such as COMPOSIO_SEARCH_TOOLS, as you, with your connected accounts and policy: { tool, arguments }; the composio skill says how. Answers { data }; refuses with why when the tool fails or needs a person, such as an account to connect.",
+			handle: (request) => {
+				const { tool, arguments: args = {} } = jsonBody(request.body) ?? {};
+				// Said as it is, not as Composio being away, so the model mends its call instead of giving up.
+				if (typeof tool !== "string" || typeof args !== "object" || args === null) return { status: 400, body: { error: 'The call needs { "tool", "arguments"? }.' } };
+				return this.asked(request, async (sessions, agent, thread) => {
+					const data = await sessions.execute(agent, thread, tool, args as Record<string, unknown>);
+					return { data: tool === "COMPOSIO_SEARCH_TOOLS" ? trimSearch(data) : data };
+				});
+			},
 		},
-		{ method: "POST", path: "mcp", access: "agent", summary: "The MCP address of the Composio session of the thread you call from, which the harness gives Pi.", handle: (request) => this.mcp(request) },
 		{
 			method: "POST",
 			path: "triggers/types",
@@ -131,10 +136,10 @@ export class ComposioService extends Service {
 		}
 	}
 
-	// Runs `work` in the sessions for the agent that calls, from its thread, with its JSON body. A tool that ran and failed says so itself; anything
+	// Runs `work` in the sessions for the agent that calls, from its thread. A tool that ran and failed says so itself; anything
 	// else is Composio not being there for the agent.
-	private asked({ agent, thread, body }: AgentRequest, work: (sessions: ComposioSessions, agent: string, thread: string, given: Record<string, unknown>) => Promise<unknown>) {
-		return this.answer(this.sessions, (sessions) => work(sessions, agent.name, thread, jsonBody(body) ?? {}), (why) => (why.startsWith("Composio tool ") ? why : `Composio is not available: ${why}`));
+	private asked({ agent, thread }: AgentRequest, work: (sessions: ComposioSessions, agent: string, thread: string) => Promise<unknown>) {
+		return this.answer(this.sessions, (sessions) => work(sessions, agent.name, thread), (why) => (why.startsWith("Composio tool ") ? why : `Composio is not available: ${why}`));
 	}
 
 	// Runs `work` with the calling agent's Composio user id and its JSON body, when its developer turned triggers on for it.
@@ -142,21 +147,6 @@ export class ComposioService extends Service {
 		const entry = this.agents.get(agent.name);
 		if (!entry?.triggers) return { status: 403, body: { error: `Composio triggers are off for you: the project's developer turns them on with "triggers": true in services.composio.agents.${agent.name} in agentx.json.` } };
 		return this.answer(this.key, (key) => work(key, entry.userId, jsonBody(body) ?? {}));
-	}
-
-	// An MCP request of the model's, passed on to the Composio session of the calling agent's thread, and Composio's answer as it gave it. Without a
-	// session it answers why, as 404 without the project's key and as 400 when there is none to make or Composio cannot be reached: Pi tries a 5xx again and drops a 401's reason,
-	// and it writes any other refusal into the agent's log.
-	private async mcp({ agent, thread, headers, body }: AgentRequest): Promise<ApiResponse> {
-		const refused = (status: number, why: string): ApiResponse => ({ status, body: { error: `Composio is not available: ${why}` } });
-		if (this.sessions === undefined) return refused(404, noKey);
-		const session = await this.sessions.of(agent.name, thread).catch((error: unknown) => (error as Error).message);
-		if (typeof session === "string") return refused(400, session);
-		const passed = Object.fromEntries(["content-type", "accept", "mcp-protocol-version"].flatMap((name) => (typeof headers[name] === "string" ? [[name, headers[name]]] : [])));
-		const answered = await this.sessions.mcp(session, passed, body).catch((error: unknown) => (error as Error).message);
-		if (typeof answered === "string") return refused(400, answered);
-		const { status, type, text } = answered;
-		return type === undefined ? { status } : { status, type, body: text };
 	}
 
 	// 200 for an event delivered and for one to ignore, which Composio would only send again; 503 when it cannot be written, so Composio sends it again.

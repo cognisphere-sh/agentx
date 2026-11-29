@@ -52,7 +52,8 @@ export default function (pi: ExtensionAPI) {
 			const { service, route, body = {} } = params as { service: string; route: string; body?: unknown };
 			// The thread is the folder that holds the session, so a route can answer it, and an event the call sends comes from it.
 			const answer = await callService(ctx.cwd, service, route, body, { thread: basename(ctx.sessionManager.getSessionDir()) });
-			return { content: [{ type: "text" as const, text: JSON.stringify(answer, null, "\t") }], details: undefined };
+			// Compact: a route's answer can be large, such as a Composio search, and the model reads JSON as well without indents.
+			return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], details: undefined };
 		},
 	});
 }

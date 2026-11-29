@@ -15,5 +15,5 @@
 # AGENTX_API_TOKEN=
 
 # Composio: the Composio project's API key (Composio's dashboard: Settings, API Keys). agentx serve makes each agent's sessions with it, adds it to
-# the agents' calls, and points the project's webhook at itself; no agent holds it. Without it, the agents have no Composio tools.
+# the agents' calls, and points the project's webhook at itself; no agent holds it. Without it, the agents' Composio calls are refused.
 # COMPOSIO_API_KEY=

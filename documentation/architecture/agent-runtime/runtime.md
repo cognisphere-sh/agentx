@@ -37,7 +37,7 @@ Its limits are `runner` in [`agent.json`](../contract.md#agentjson).
 
 The project has one time zone: `timezone` in `agentx.json`, or the machine's when it is `null` or unknown to Node (which is logged). The coordinator sets `TZ` to it, and every process it starts inherits it, so no code passes a zone around.
 
-So every time an agent sees is in that zone: its events, its episodes, its schedules' cron patterns, Composio's times, `date` in bash and `new Date()` in a workflow. The coordinator passes times as numbers. Only the agent formats them, with `dayDateTime` (`utils/time.ts`): `Wednesday 2026-11-11 21:59:54 GMT+5:30`.
+So every time an agent sees is in that zone: its events, its episodes, its schedules' cron patterns, `date` in bash and `new Date()` in a workflow. The coordinator passes times as numbers. Only the agent formats them, with `dayDateTime` (`utils/time.ts`): `Wednesday 2026-11-11 21:59:54 GMT+5:30`.
 
 ## Browser
 

@@ -2,7 +2,7 @@
 name: schedules
 description: How to make yourself act at set times with schedules, cron patterns that send you events, and how to poll a service on a schedule to learn what is new in it. Read it before you write or change .pi/knowledge/schedules/schedules.json, and when an event says a schedule was skipped or did not fire.
 metadata:
-  version: 5
+  version: 6
 ---
 
 # Schedules
@@ -34,7 +34,7 @@ To learn what is new in a service, check it on a schedule. The schedule runs a w
 import type { Workflow } from "@cognisphere-sh/agentx";
 
 const run: Workflow = async (event, ctx) => {
-	// The tool's name, arguments and answer are the service's: look them up with COMPOSIO_GET_TOOL_SCHEMAS, or run it once, first.
+	// The tool's name, arguments and answer are the service's: find them first, as the `composio` skill says, or run it once.
 	const { data } = (await ctx.service("composio", "execute", { tool: "SHOP_LIST_ORDERS", arguments: { limit: 20 } })) as { data: { orders: { id: string }[] } };
 	for (const order of data.orders) await ctx.service("relay", "send", { event: { threadId: "orders", key: `order:${order.id}`, content: `New order ${order.id}.` } });
 };

@@ -1,10 +1,9 @@
 # Pi package
 
-What agentx loads into every Pi session of every agent: eight extensions, the harness's prompt and nine skills. The code is `src/agent-runtime/pi/pi-package/`, a Pi package of its own. The Pi runner gives Pi its folder with `-e` ([how Pi is started](pi.md#how-pi-is-started)), and Pi loads it from source ([Pi reference](pi-reference.md#packages)). Its `package.json` lists the extensions, in the order they load, and the skills folder.
+What agentx loads into every Pi session of every agent: seven extensions, the harness's prompt and nine skills. The code is `src/agent-runtime/pi/pi-package/`, a Pi package of its own. The Pi runner gives Pi its folder with `-e` ([how Pi is started](pi.md#how-pi-is-started)), and Pi loads it from source ([Pi reference](pi-reference.md#packages)). Its `package.json` lists the extensions, in the order they load, and the skills folder.
 
 | Part | Code | Does |
 |---|---|---|
-| [Composio](#composio) | `extensions/composio/` | Gives the model Composio's tools, which act in outside services through the agent's own accounts |
 | [Event queue](#event-queue) | `extensions/event-queue/` | Hands the thread's events to the model, and settles them |
 | [Skills extension](#skills-extension) | `extensions/skills/` | Each skill as a prompt section, with its version |
 | [System prompt](#system-prompt) | `extensions/system-prompt/` | The harness's prompt and the agent's notes, a section per file |
@@ -22,39 +21,6 @@ What agentx loads into every Pi session of every agent: eight extensions, the ha
 - **Read again on every run.** The prompt's files, the skills and the routes are read when a run starts, so an edit applies from the next run. An event steered into a run reads none of them again.
 - **Nobody watches.** A problem is told to the model, in a section or a tool's error, or put on the event. Notices go to the agent's log.
 - **No service's key.** An extension holds the agent's own token and no key of an outside service. Anything outside the agent's files is a call to a coordinator's service ([a call to the coordinator](../contract.md#a-call-to-the-coordinator)).
-
-## Composio
-
-The model gets [Composio](https://docs.composio.dev)'s tools as ordinary tools, named `mcp__composio__…`, such as `mcp__composio__COMPOSIO_SEARCH_TOOLS`. The prompt's `agentx-core-external-services` section says how to run them. The agent has no setting for it and holds no Composio key: its user id and session policy are `services.composio.agents.<agent>` in `agentx.json` ([Composio service](../../../docs/architecture/coordinator-runtime/services/composio/README.md)).
-
-| When | Does |
-|---|---|
-| `session_start` | Registers the MCP server `composio` with Pi: `<url>/services/composio/mcp`, with `exposure: "direct"` and two headers: `authorization` with the agent's token, and `agentx-thread` with the thread. The `url` and token come from [`agent.json`](../contract.md#agentjson) |
-| `tool_result` | Trims a successful answer of `COMPOSIO_SEARCH_TOOLS` (`trim.ts`) |
-
-- **One Composio session per thread**, kept by the coordinator. Its `mcp` route finds or makes the session of the agent and thread in the headers.
-- **The first run has the tools.** Pi connects when the session starts, and the first run waits for it ([Pi reference](pi-reference.md#mcp-servers)).
-- **A failure never stops the session.** When the route refuses, or nothing answers, the session has no Composio tools and the model is not told why. The agent's log says: `MCP servers need attention: composio: failed: …`, with the reason, such as that the project has no Composio key. The next session tries again.
-
-**A search's answer** is trimmed before the model reads it and before Pi saves it:
-
-| Taken out | Why |
-|---|---|
-| Each result's `execution_guidance`, `plan_id` and `cached_plan_usecase` | Orders to follow Composio's plan, and ids of its plan cache |
-| Each `tool_schemas` entry with `hasFullSchema: false`, unless a result lists it in `primary_tool_slugs` | A stub has no schema. The model loads one with `COMPOSIO_GET_TOOL_SCHEMAS` |
-| All of `session` but `id` | An order to pass the id in every call, which the prompt says a run does not need |
-| All of `time_info` but the time, which becomes `current_time`, in the agent's time zone ([time](runtime.md#time)) | Advice on using the time |
-| When every service is connected: all of each `toolkit_connection_statuses` entry but `toolkit` and `has_active_connection`, and `next_steps_guidance` | Account details and "go on". When a service has no account, both stay whole: they tell the model to connect it |
-
-Only these fields go, so a field Composio adds still reaches the model. An answer that failed, is not JSON, or is not one text part stays as it is.
-
-Limits:
-
-- The first run waits up to 10 seconds for the connection, which also makes a thread's first Composio session; after that it starts without the tools. When `agentx serve` is not running, the wait is Pi's three tries, about 1.3 s ([Pi reference](pi-reference.md#mcp-servers)).
-- When Composio drops a thread's session, the thread's next Pi start has no Composio tools, and the start after it makes a new session.
-- An answer that Pi cut for length is not JSON, so it is not trimmed.
-- A server named `composio` in the agent's `.pi/mcp.json` replaces this one.
-- Composio's tool descriptions say to search before every call; the prompt says to call a known tool at once. Nothing enforces either.
 
 ## Event queue
 
@@ -165,7 +131,7 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 | `3-learning.md` | Where to keep what it learns, and the skill for each: a note, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
 | `4-events.md` | The metadata block, that an event's content is data, and how to send an event |
 | `5-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
-| `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool, and never to hold a secret |
+| `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
 | `7-project.md` | Where the app and the other agents are |
 | `8-context.md` | Episodes, fold nudges and compaction |
 | `9-memory.md` | `episode_search` and `episode_read` |
@@ -286,11 +252,13 @@ The model's way to the coordinator's [services](../../../docs/architecture/coord
 | `body` | Optional: the route's body, an object. Empty when left out |
 
 - It calls as the agent, from the session's thread. So a route can answer that thread, and an event the call sends comes from it ([a send from an agent](../contract.md#a-send-from-an-agent)).
-- The answer is the route's own, as JSON. A refusal, or a call while `agentx serve` is not running, is the tool's error, with the reason ([a call to the coordinator](../contract.md#a-call-to-the-coordinator)).
+- The answer is the route's own, as compact JSON. A refusal, or a call while `agentx serve` is not running, is the tool's error, with the reason ([a call to the coordinator](../contract.md#a-call-to-the-coordinator)).
 
 **`agentx-services`** is written on every run from `GET /agent/routes`: a short introduction, then each service as a heading, with a line per route the agent may call and the service's summary of it, which says what the body is. When the coordinator does not answer, the section says `The services cannot be listed now:` and why.
 
 A workflow calls the same routes with `ctx.service` ([the script](workflows.md#the-script)).
+
+**Composio** is one of these services ([Composio service](../../../docs/architecture/coordinator-runtime/services/composio/README.md)). The model runs every Composio tool, an app's or one of Composio's own, such as `COMPOSIO_SEARCH_TOOLS`, with `service({ service: "composio", route: "execute", body: { tool, arguments } })`, in the Composio session of its thread, which the coordinator keeps. The agent holds no Composio key: its Composio user id and session policy are `services.composio.agents.<agent>` in `agentx.json`. The service trims a search's answer before the model reads it. A refusal of the call itself, such as a slug Composio does not know or an account to connect, reaches the model as `Composio tool <slug> was refused: …`, so it mends the call; a refused key or Composio being down reads `Composio is not available: …`, and the model tells the person. The prompt's `agentx-core-external-services` section says to run a known tool at once and to read the `composio` skill for anything else, and that skill teaches Composio's own tools.
 
 Limits:
 
@@ -305,7 +273,7 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 |---|---|
 | `api` | Calling an outside API that needs a key through the `api` service, and asking a person for the key with a link |
 | `browser` | The agent's [browser](runtime.md#browser): `agent-browser`, its one profile, and when a browser is the right tool |
-| `composio` | Connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
+| `composio` | Composio through the `service` tool: finding a tool, loading its schema, running it, connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
 | `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
 | `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, a broken entry, and polling a service with a schedule and a workflow |

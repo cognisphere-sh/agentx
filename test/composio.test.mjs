@@ -1,20 +1,19 @@
-// End-to-end tests of Composio: the extension in real Pi sessions, and workflows' Composio tools under the agent's process, in a scratch project, through the
-// coordinator's Composio service, against a fake Composio and the fake model; and the trim of a search's answer on its own.
+// End-to-end tests of Composio: the tools the model and workflows run through the coordinator's Composio service, the model with its `service` tool,
+// in a scratch project, against a fake Composio and the fake model; and the trim of a search's answer on its own.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
-import { trimSearch } from "../dist/agent-runtime/pi/pi-package/extensions/composio/trim.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { composioAgents } from "../dist/coordinator-runtime/services/composio/composio-agents.js";
 import { ComposioSessions } from "../dist/coordinator-runtime/services/composio/composio-sessions.js";
 import { subscribe } from "../dist/coordinator-runtime/services/composio/composio-subscription.js";
-import { addAgent, createAgent, editConfig, events, onlySession, readAgentConfig, readConfig, runner, serviceCall, servicesFor, sessions, until, work, writeAgentConfig } from "./project.mjs";
+import { trimSearch } from "../dist/coordinator-runtime/services/composio/trim-search.js";
+import { addAgent, createAgent, editConfig, events, onlySession, readAgentConfig, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
 
 // agentx's default policy, and the toolkits a new agent's settings enable: copies, so a test pins exactly what goes to Composio.
 const defaults = {
@@ -57,62 +56,48 @@ async function setSession(t, project, session) {
 // The Composio session the coordinator keeps for the thread of the project's agent `agent`.
 const kept = (project, thread = "main", agent = "main") => JSON.parse(readFileSync(join(project.agent, "..", "..", "storage", ".composio-sessions.json"), "utf8"))[agent]?.[thread]?.sessionId;
 
-// What the model's request number `index` has of Composio: its tools, and whether its system prompt has a section named for it. Without Composio it has neither.
-const composioTools = (index) => model.tools[index].filter((tool) => tool.startsWith("mcp__composio__"));
-const composioSection = (index) => model.systemPrompts[index].includes("<composio>");
+// An event that has the model run the Composio tool `tool` with `args`, with its `service` tool, as the fake model reads it.
+const execute = (tool, args = {}) => `[tool service ${JSON.stringify({ service: "composio", route: "execute", body: { tool, arguments: args } })}]`;
 
-/**
- * Queues an event on the agent's main thread and runs it under an agent process until it is done. Resolves to the index of the model's first request
- * of the run, and to the agent's log, which is where a session without Composio tools says why.
- */
-async function logged(t, project) {
-	const queue = new Queue(project.agent);
-	t.after(() => queue.close());
-	const id = queue.enqueue({ threadId: "main", content: "hello" });
-	const server = runner(project);
-	t.after(() => server.stop());
-	const before = model.requests.length;
-	await until(() => events(project.agent).find((event) => event.id === id).status === "done");
-	return { before, log: server.output };
+// The last tool result in the session of the agent's thread `thread`: whether it is an error, and its text.
+function lastResult(project, thread = "main") {
+	const { entries } = sessions(project).find((session) => session.thread === thread);
+	const { message } = entries.findLast((entry) => entry.type === "message" && entry.message.role === "toolResult");
+	return { isError: message.isError, text: message.content[0].text };
 }
 
-// What Pi tells its host when the Composio route refuses its first request with `status` and `why`, which the Pi runner writes into the agent's log.
-const refused = (status, why) => `main: MCP servers need attention:\n  composio: failed: MCP HTTP request failed with status ${status}: {"error":"Composio is not available: ${why}"}`;
-
-test("a new agent gets a Composio user id, and its first queued event already sees the Composio tools", async (t) => {
+test("a new agent gets a Composio user id, and the model runs a Composio tool with its service tool, in a session the coordinator makes with the project's key, which the agent never holds", async (t) => {
 	const project = await setup(t);
 	assert.equal(readConfig(project).services.composio.agents.main.userId, "main@project");
-	// Composio makes the session slower than the event queue extension's first look at the queue; the first run still waits for the tools.
-	composio.delayMs = 2000;
-	const queue = new Queue(project.agent);
-	t.after(() => queue.close());
-	const id = queue.enqueue({ threadId: "main", content: "hello" });
-	const server = runner(project);
-	t.after(() => server.stop());
-	const before = model.tools.length;
-	await until(() => events(project.agent).find((event) => event.id === id).status === "done");
+	assert.equal((await work(project, execute("GMAIL_SEND_EMAIL", { recipient_email: "a@example.com" }))).status, "done");
 
-	assert.ok(model.tools[before].includes("mcp__composio__COMPOSIO_SEARCH_TOOLS"), String(model.tools[before]));
+	assert.deepEqual(lastResult(project), { isError: false, text: JSON.stringify({ data: { ran: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "a@example.com" } } }) });
 	assert.deepEqual(composio.created, [{ ...defaults, toolkits: templateToolkits, user_id: "main@project" }]);
-	// Pi's requests reached Composio through the coordinator, which added the key: the agent's processes have none.
-	assert.ok(composio.mcpKeys.length > 0);
-	assert.ok(composio.mcpKeys.every((key) => key === composio.env.COMPOSIO_API_KEY));
+	assert.deepEqual(composio.executed, [{ sessionId: kept(project), tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "a@example.com" } }]);
+	// The prompt lists the route, and the service tool is the model's one way to Composio: Pi has no MCP server of it.
+	assert.match(model.systemPrompts.at(-1), /## composio\n\n- `execute`: Runs one Composio tool by its slug/);
+	assert.ok(model.tools.at(-1).includes("service") && !model.tools.at(-1).some((tool) => tool.startsWith("mcp__")), String(model.tools.at(-1)));
+	// The fake takes only the project's key, which the coordinator adds: the agent's processes have none.
 	assert.equal(project.env.COMPOSIO_API_KEY, undefined);
 });
 
-test("a thread keeps its Composio session, and gets a new one when its entry's policy changes, or when Composio no longer has it at the next start of agentx serve", async (t) => {
+test("a thread keeps its Composio session, another thread gets its own, and a thread gets a new one when its entry's policy changes, or when Composio no longer has it, at the next start of agentx serve or at a run", async (t) => {
 	const project = await setup(t);
-	const run = async () => assert.equal((await work(project, "hello")).status, "done");
+	const run = async (thread = "main") => {
+		assert.equal((await work(project, execute("GMAIL_FETCH_EMAILS"), thread)).status, "done");
+		assert.equal(lastResult(project, thread).isError, false, lastResult(project, thread).text);
+	};
 	await run();
 	const first = kept(project);
 	assert.ok(composio.sessions.has(first));
 	await run();
 	assert.equal(composio.created.length, 1);
 	assert.equal(kept(project), first);
-	// Another thread has a session of its own.
-	assert.equal((await work(project, "hello", "other")).status, "done");
+	// Another thread has a session of its own: the service tool names the thread it is called from.
+	await run("other");
 	assert.equal(composio.created.length, 2);
 	assert.notEqual(kept(project, "other"), first);
+	assert.equal(composio.executed.at(-1).sessionId, kept(project, "other"));
 	composio.created.pop();
 
 	// The agent's own policy goes to Composio, over agentx's defaults.
@@ -129,124 +114,91 @@ test("a thread keeps its Composio session, and gets a new one when its entry's p
 
 	const second = kept(project);
 	assert.notEqual(second, first);
-	// Composio is asked whether it still has a session once since agentx serve started, not at every request of the model's.
+	// Composio drops it. At the next start of agentx serve, the first call asks, and the thread gets a new session.
 	composio.sessions.clear();
-	await run();
-	assert.deepEqual([composio.created.length, kept(project)], [2, second]);
 	project.address = await servicesFor(t, [project.agent], composio);
 	await run();
 	assert.equal(composio.created.length, 3);
-	assert.ok(composio.sessions.has(kept(project)) && kept(project) !== second);
+	const third = kept(project);
+	assert.ok(composio.sessions.has(third) && third !== second);
+	// Composio drops it while agentx serve runs: the call that finds it gone still runs its tool, in a new session.
+	composio.sessions.clear();
+	await run();
+	assert.equal(composio.created.length, 4);
+	assert.ok(composio.sessions.has(kept(project)) && kept(project) !== third);
+	assert.equal(composio.executed.at(-1).sessionId, kept(project));
 	// The thread's conversation holds nothing of its Composio session: the coordinator keeps it.
 	assert.ok(!JSON.stringify(sessions(project).map((session) => session.entries)).includes("trs_"));
 });
 
-test("when Composio refuses the key, the event still runs, without Composio tools, and the agent's log says why", async (t) => {
+test("when Composio refuses the key, the model's Composio call fails with why, and nothing of the key or a session is kept", async (t) => {
 	const project = await setup(t);
 	composio.refuse = true;
-	const { before, log } = await logged(t, project);
+	assert.equal((await work(project, execute("GMAIL_SEND_EMAIL"))).status, "done");
 
-	assert.deepEqual([composioTools(before), composioSection(before)], [[], false]);
-	await until(() => log().includes(refused(400, "Composio answered 401: Invalid API key.")));
+	assert.deepEqual(lastResult(project), { isError: true, text: "Composio is not available: Composio answered 401: Invalid API key." });
 	assert.ok(!JSON.stringify(onlySession(project).entries).includes(composio.env.COMPOSIO_API_KEY));
 	assert.ok(!existsSync(join(project.agent, "..", "..", "storage", ".composio-sessions.json")));
 });
 
-test("without a Composio API key in the coordinator an agent has no Composio tools and no word of it in its prompt, and the conversation stays clean however often it starts; nor without agentx serve, and the agent's log says so", async (t) => {
+test("without a Composio API key in the coordinator, the model's Composio call fails with why and no session is made; without agentx serve, it fails because agentx serve is not running, whatever key the agent's own environment has", async (t) => {
 	const project = await setup(t, false);
-	for (const prompt of ["hello", "again", "once more"]) {
-		const before = model.requests.length;
-		assert.equal((await work(project, prompt)).status, "done");
-		assert.deepEqual([composioTools(before), composioSection(before)], [[], false]);
-	}
-	// The conversation holds the events, and nothing about Composio.
-	assert.deepEqual(onlySession(project).contents, ["hello", "again", "once more"]);
-	assert.ok(!/composio/i.test(JSON.stringify(onlySession(project).entries.filter((entry) => entry.type !== "message" || entry.message.role !== "system"))));
+	assert.equal((await work(project, execute("GMAIL_SEND_EMAIL"))).status, "done");
+	assert.deepEqual(lastResult(project), { isError: true, text: "Composio is not available: the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names." });
 	assert.equal(composio.created.length, 0);
 
-	// Without agentx serve, nothing makes a session: a key in the agent's own environment is of no use.
 	const alone = await setup();
 	Object.assign(alone.env, composio.env);
-	const { before, log } = await logged(t, alone);
-	assert.deepEqual([composioTools(before), composioSection(before)], [[], false]);
-	await until(() => log().includes("main: MCP servers need attention:\n  composio: failed: fetch failed"));
+	assert.equal((await work(alone, execute("GMAIL_SEND_EMAIL"))).status, "done");
+	assert.equal(lastResult(alone).isError, true);
+	assert.match(lastResult(alone).text, /^agentx serve is not running for this project/);
 	assert.equal(composio.created.length, 0);
 });
 
-test("a Pi start in a project with no Composio API key asks the Composio route once, and the agent's log says why it has no Composio tools", async (t) => {
-	const project = await setup(t, false);
-	// A server between the agent and its coordinator, which passes each request on and keeps what it was.
-	const { url, ...rest } = readAgentConfig(project.agent);
-	const asked = [];
-	const between = createServer(async (request, response) => {
-		asked.push(`${request.method} ${request.url}`);
-		const body = Buffer.concat(await Array.fromAsync(request));
-		const headers = Object.fromEntries(["authorization", "agentx-thread", "content-type", "accept"].flatMap((name) => (request.headers[name] === undefined ? [] : [[name, request.headers[name]]])));
-		const answer = await fetch(`${url}${request.url}`, { method: request.method, headers, body: request.method === "POST" ? body : undefined });
-		response.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" }).end(await answer.text());
-	});
-	await new Promise((resolve) => between.listen(0, "127.0.0.1", resolve));
-	t.after(() => between.close());
-	writeAgentConfig(join(project.agent, "storage"), { ...rest, url: `http://127.0.0.1:${between.address().port}` });
-
-	const { before, log } = await logged(t, project);
-	assert.deepEqual([composioTools(before), composioSection(before)], [[], false]);
-	await until(() => log().includes(refused(404, "the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names.")));
-	// Pi tries a server that answers 5xx twice more, and the first run waits for every try: the run is over, so one request is all there were.
-	assert.deepEqual(asked.filter((request) => request.endsWith(" /services/composio/mcp")), ["POST /services/composio/mcp"]);
-});
-
-test("when Composio cannot be reached, the session starts without Composio tools and the agent's log says why", async (t) => {
+test("when Composio cannot be reached, the model's Composio call fails with why", async (t) => {
 	const project = await setup(t);
 	// Where the coordinator, here this process, looks for Composio.
 	process.env.COMPOSIO_BASE_URL = "http://127.0.0.1:1";
 	t.after(() => (process.env.COMPOSIO_BASE_URL = composio.url));
-	const { before, log } = await logged(t, project);
-
-	assert.deepEqual([composioTools(before), composioSection(before)], [[], false]);
-	await until(() => log().includes(refused(400, "Composio could not be reached: fetch failed.")));
+	assert.equal((await work(project, execute("GMAIL_SEND_EMAIL"))).status, "done");
+	assert.deepEqual(lastResult(project), { isError: true, text: "Composio is not available: Composio could not be reached: fetch failed." });
 });
 
-// A search's answer in Composio's shape, for a service with an account or without: a full schema, a stub of a primary tool and one of a related tool.
+// A search's data in Composio's shape, for a service with an account or without: a full schema, a stub of a primary tool and one of a related tool.
 const searchAnswer = (connected) => ({
-	successful: true,
-	data: {
-		results: [
-			{
-				index: 1,
-				use_case: "send a chat message",
-				execution_guidance: "IMPORTANT: Follow the recommended plan below.",
-				recommended_plan_steps: ["[Required] [Step]: Send it with CHAT_SEND."],
-				known_pitfalls: ["[CHAT_SEND] Long texts fail."],
-				primary_tool_slugs: ["CHAT_SEND", "CHAT_SEND_FILE"],
-				related_tool_slugs: ["CHAT_GET"],
-				toolkits: ["chat"],
-				plan_id: "plan_1",
-				cached_plan_usecase: "send a chat message",
-				field_composio_adds: "kept",
-			},
-		],
-		toolkit_connection_statuses: [
-			connected
-				? { toolkit: "chat", has_active_connection: true, description: "A chat service.", connection_details: { connected_account_id: "ca_1", status: "ACTIVE" }, status_message: "Connection is active and ready to use" }
-				: { toolkit: "chat", has_active_connection: false, description: "A chat service.", status_message: "No Active connection for toolkit=chat. You MUST call COMPOSIO_MANAGE_CONNECTIONS." },
-		],
-		tool_schemas: {
-			CHAT_SEND: { toolkit: "chat", tool_slug: "CHAT_SEND", description: "Sends a message.", input_schema: { type: "object" }, hasFullSchema: true },
-			CHAT_SEND_FILE: { toolkit: "chat", tool_slug: "CHAT_SEND_FILE", description: "Sends a file.", hasFullSchema: false, schemaRef: "COMPOSIO_GET_TOOL_SCHEMAS" },
-			CHAT_GET: { toolkit: "chat", tool_slug: "CHAT_GET", description: "Gets a chat.", hasFullSchema: false, schemaRef: "COMPOSIO_GET_TOOL_SCHEMAS" },
+	results: [
+		{
+			index: 1,
+			use_case: "send a chat message",
+			execution_guidance: "IMPORTANT: Follow the recommended plan below.",
+			recommended_plan_steps: ["[Required] [Step]: Send it with CHAT_SEND."],
+			known_pitfalls: ["[CHAT_SEND] Long texts fail."],
+			primary_tool_slugs: ["CHAT_SEND", "CHAT_SEND_FILE"],
+			related_tool_slugs: ["CHAT_GET"],
+			toolkits: ["chat"],
+			plan_id: "plan_1",
+			cached_plan_usecase: "send a chat message",
+			field_composio_adds: "kept",
 		},
-		time_info: { current_time_utc: "2026-11-22T08:43:45.083Z", current_time_utc_epoch_seconds: 1795337025, message: "This is time in UTC timezone." },
-		session: { id: "fall", generate_id: true, instructions: 'REQUIRED: Pass session_id "fall" in ALL subsequent meta tool calls for this workflow.' },
-		next_steps_guidance: [connected ? "1) Connections active, proceed to next step" : "1) CALL COMPOSIO_MANAGE_CONNECTIONS"],
-		success: true,
-		error: null,
+	],
+	toolkit_connection_statuses: [
+		connected
+			? { toolkit: "chat", has_active_connection: true, description: "A chat service.", connection_details: { connected_account_id: "ca_1", status: "ACTIVE" }, status_message: "Connection is active and ready to use" }
+			: { toolkit: "chat", has_active_connection: false, description: "A chat service.", status_message: "No Active connection for toolkit=chat. You MUST call COMPOSIO_MANAGE_CONNECTIONS." },
+	],
+	tool_schemas: {
+		CHAT_SEND: { toolkit: "chat", tool_slug: "CHAT_SEND", description: "Sends a message.", input_schema: { type: "object" }, hasFullSchema: true },
+		CHAT_SEND_FILE: { toolkit: "chat", tool_slug: "CHAT_SEND_FILE", description: "Sends a file.", hasFullSchema: false, schemaRef: "COMPOSIO_GET_TOOL_SCHEMAS" },
+		CHAT_GET: { toolkit: "chat", tool_slug: "CHAT_GET", description: "Gets a chat.", hasFullSchema: false, schemaRef: "COMPOSIO_GET_TOOL_SCHEMAS" },
 	},
+	time_info: { current_time_utc: "2026-11-22T08:43:45.083Z", current_time_utc_epoch_seconds: 1795337025, message: "This is time in UTC timezone." },
+	session: { id: "fall", generate_id: true, instructions: 'REQUIRED: Pass session_id "fall" in ALL subsequent meta tool calls for this workflow.' },
+	next_steps_guidance: [connected ? "1) Connections active, proceed to next step" : "1) CALL COMPOSIO_MANAGE_CONNECTIONS"],
+	success: true,
 	error: null,
-	log_id: "log_1",
 });
 
-// What the trim keeps of either answer, whatever the connections.
+// What the trim keeps of either answer's results, whatever the connections.
 const trimmedResults = [
 	{
 		index: 1,
@@ -260,38 +212,35 @@ const trimmedResults = [
 	},
 ];
 
-test("a search's answer reaches the model trimmed, with its time in the agent's time zone, and the thread's Pi session keeps it so", async (t) => {
+test("a search's answer reaches the model trimmed by the Composio service, without Composio's time, and the thread's Pi session keeps it so", async (t) => {
 	const project = await setup(t);
-	// The project's time zone, which the coordinator gives every process of an agent.
-	project.env.TZ = "Asia/Tokyo";
 	const answer = searchAnswer(true);
-	composio.searchAnswer = JSON.stringify(answer);
-	assert.equal((await work(project, "[tool mcp__composio__COMPOSIO_SEARCH_TOOLS {}]")).status, "done");
-	const result = onlySession(project).entries.find((entry) => entry.type === "message" && entry.message.role === "toolResult");
-	assert.deepEqual(JSON.parse(result.message.content[0].text), {
-		successful: true,
+	composio.searchAnswer = answer;
+	const queries = [{ use_case: "send a chat message" }];
+	assert.equal((await work(project, execute("COMPOSIO_SEARCH_TOOLS", { queries }))).status, "done");
+	assert.deepEqual(composio.executed.map(({ tool, arguments: args }) => [tool, args]), [["COMPOSIO_SEARCH_TOOLS", { queries }]]);
+	assert.deepEqual(JSON.parse(lastResult(project).text), {
 		data: {
 			results: trimmedResults,
 			toolkit_connection_statuses: [{ toolkit: "chat", has_active_connection: true }],
-			tool_schemas: { CHAT_SEND: answer.data.tool_schemas.CHAT_SEND, CHAT_SEND_FILE: answer.data.tool_schemas.CHAT_SEND_FILE },
-			time_info: { current_time: "Sunday 2026-11-22 17:43:45 GMT+9" },
+			tool_schemas: { CHAT_SEND: answer.tool_schemas.CHAT_SEND, CHAT_SEND_FILE: answer.tool_schemas.CHAT_SEND_FILE },
 			session: { id: "fall" },
 			success: true,
 			error: null,
 		},
-		error: null,
-		log_id: "log_1",
 	});
 });
 
-test("a search for a service with no account keeps its connections and next steps whole, and an answer that failed or is not JSON stays as it is", () => {
+test("a search for a service with no account keeps its connections and next steps whole, and data that is not a search's stays as it is", () => {
 	const answer = searchAnswer(false);
-	const trimmed = JSON.parse(trimSearch(JSON.stringify(answer)));
-	assert.deepEqual(trimmed.data.toolkit_connection_statuses, answer.data.toolkit_connection_statuses);
-	assert.deepEqual(trimmed.data.next_steps_guidance, answer.data.next_steps_guidance);
-	assert.deepEqual(trimmed.data.results, trimmedResults);
-	assert.equal(trimSearch(JSON.stringify({ ...answer, successful: false })), undefined);
-	assert.equal(trimSearch(`{"successful":true,"data":{"results":[ … 3 KB cut … ]}}`), undefined);
+	const trimmed = trimSearch(answer);
+	assert.deepEqual(trimmed.toolkit_connection_statuses, answer.toolkit_connection_statuses);
+	assert.deepEqual(trimmed.next_steps_guidance, answer.next_steps_guidance);
+	assert.deepEqual(trimmed.results, trimmedResults);
+	assert.equal("time_info" in trimmed, false);
+	// The answer it was given stays whole.
+	assert.deepEqual(answer, searchAnswer(false));
+	assert.deepEqual(trimSearch({ results: "none", note: "kept" }), { results: "none", note: "kept" });
 });
 
 /**
@@ -349,52 +298,49 @@ test("without a Composio API key in the coordinator, a workflow's Composio tool 
 	assert.equal(composio.created.length, 0);
 });
 
-test("a Composio session is its agent's alone: an agent's MCP requests and tools run in the session made for its own user id and the thread it calls from, and no call can name another", async (t) => {
+test("a Composio session is its agent's alone: an agent's tools run in the session made for its own user id and the thread it calls from, and no call can name another", async (t) => {
 	composio.reset();
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const address = await servicesFor(t, [project.agent, b], composio);
-	// An MCP request as Pi sends it: to the one address, with the agent's token and its thread in the headers.
-	const mcp = (agent, thread, path = "mcp") =>
-		fetch(`${address}/services/composio/${path}`, {
-			method: "POST",
-			headers: { authorization: `Bearer ${readAgentConfig(agent).token}`, ...(thread === undefined ? {} : { "agentx-thread": thread }), "content-type": "application/json", accept: "application/json, text/event-stream" },
-			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-		});
-	const own = await mcp(project.agent, "main");
-	assert.deepEqual([own.status, own.headers.get("content-type")], [200, "text/event-stream"]);
-	assert.match(await own.text(), /^event: message\ndata: \{"jsonrpc":"2\.0","id":1,"result":\{"tools":/);
-	assert.equal((await mcp(b, "main")).status, 200);
-	// The first request of each made its session, for its own user id, kept under the agent its token names.
+	// A call as the service tool makes it: to the one route, with the agent's token and its thread.
+	const call = (agent, body, thread) => serviceCall({ ...project, agent }, "composio", "execute", body, thread);
+	const fetchMail = async (agent, thread) => {
+		const answered = await call(agent, { tool: "GMAIL_FETCH_EMAILS", arguments: {} }, thread);
+		assert.equal(answered.status, 0, answered.stderr);
+	};
+	await fetchMail(project.agent, "main");
+	await fetchMail(b, "main");
+	// The first call of each made its session, for its own user id, kept under the agent its token names.
 	assert.deepEqual(composio.created.map((created) => created.user_id), ["main@project", "b@project"]);
 	const [mine, theirs] = [kept(project), kept(project, "main", "b")];
 	assert.ok(mine && theirs && mine !== theirs);
-	// Asked again, the same session, and with no thread, `main`'s; for another thread, another.
-	assert.equal((await mcp(project.agent, "main")).status, 200);
-	assert.equal((await mcp(project.agent)).status, 200);
+	// Called again, the same session, and with no thread, `main`'s; for another thread, another.
+	await fetchMail(project.agent, "main");
+	await fetchMail(project.agent);
 	assert.deepEqual([composio.created.length, kept(project)], [2, mine]);
-	assert.equal((await mcp(project.agent, "other")).status, 200);
+	await fetchMail(project.agent, "other");
 	assert.deepEqual([composio.created.length, kept(project, "other") !== mine], [3, true]);
 	// A thread that is no thread id is `main`, so a header cannot lead to another agent's sessions.
-	assert.equal((await mcp(project.agent, "../b/main")).status, 200);
+	await fetchMail(project.agent, "../b/main");
 	assert.deepEqual([composio.created.length, kept(project), kept(project, "main", "b")], [3, mine, theirs]);
+	assert.deepEqual(composio.executed.map((executed) => executed.sessionId), [mine, theirs, mine, mine, kept(project, "other"), mine]);
 
-	// No address names a session, and the one address takes only an agent's token.
-	const keys = composio.mcpKeys.length;
-	assert.equal(keys, 6);
-	assert.equal((await mcp(project.agent, "main", `mcp/${theirs}`)).status, 404);
-	assert.equal((await fetch(`${address}/services/composio/mcp`, { method: "POST", body: "{}" })).status, 401);
+	// No address names a session, and the one route takes only an agent's token.
+	const ran = composio.executed.length;
+	const { token } = readAgentConfig(project.agent);
+	assert.equal((await fetch(`${address}/services/composio/execute/${theirs}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: "{}" })).status, 404);
+	assert.equal((await fetch(`${address}/services/composio/execute`, { method: "POST", body: JSON.stringify({ tool: "GMAIL_FETCH_EMAILS" }) })).status, 401);
 	// Neither reached Composio.
-	assert.equal(composio.mcpKeys.length, keys);
+	assert.equal(composio.executed.length, ran);
 
 	// A tool runs in the calling agent's own session, whatever the call says.
-	const call = (agent, body) => serviceCall({ ...project, agent }, "composio", "execute", body);
 	assert.deepEqual(JSON.parse((await call(b, { tool: "GMAIL_SEND_EMAIL", arguments: { to: "x" }, sessionId: mine, thread: "main" })).stdout), { data: { ran: "GMAIL_SEND_EMAIL", arguments: { to: "x" } } });
-	assert.deepEqual(composio.executed.map((executed) => executed.sessionId), [theirs]);
-	assert.match((await call(b, { arguments: {} })).stderr, /^Composio is not available: the call needs \{ "tool", "arguments"\? \}\.$/m);
+	assert.equal(composio.executed.at(-1).sessionId, theirs);
+	assert.match((await call(b, { arguments: {} })).stderr, /^The call needs \{ "tool", "arguments"\? \}\.$/m);
 });
 
-test("a session whose MCP address Composio answers 404 for is asked about at the next call, so a thread whose session Composio dropped gets a new one", async () => {
+test("a tool run that Composio answers 404 for has Composio asked about the session, so a thread whose session Composio dropped gets a new one, where the tool runs", async () => {
 	composio.reset();
 	process.env.COMPOSIO_BASE_URL = composio.url;
 	const agent = { name: "main", root: "/agents/main", storage: "/storage/main" };
@@ -403,10 +349,19 @@ test("a session whose MCP address Composio answers 404 for is asked about at the
 	// Composio drops it. It was seen since the start, so no call asks about it.
 	composio.sessions.clear();
 	assert.deepEqual(await service.of("main", "main"), first);
-	// Its MCP address then answers 404, here another address of the fake's that does.
-	assert.equal((await service.mcp({ ...first, mcp: `${composio.url}/gone` }, {}, Buffer.from("{}"))).status, 404);
-	assert.notEqual((await service.of("main", "main")).sessionId, first.sessionId);
+	// A tool run in it then answers 404, so the same call makes a new session and runs the tool there.
+	assert.deepEqual(await service.execute("main", "main", "GMAIL_FETCH_EMAILS", {}), { ran: "GMAIL_FETCH_EMAILS", arguments: {} });
+	const second = await service.of("main", "main");
+	assert.notEqual(second.sessionId, first.sessionId);
+	// The run in the dropped session did not reach a tool.
+	assert.deepEqual(composio.executed.map((executed) => executed.sessionId), [second.sessionId]);
 	assert.equal(composio.created.length, 2);
+
+	// A refusal of the call itself is the tool's, not Composio being away, so the model mends its call; a slug Composio does not know makes no new session.
+	await assert.rejects(service.execute("main", "main", "NO_SUCH_TOOL", {}), { message: "Composio tool NO_SUCH_TOOL was refused: Composio answered 404: Tool NO_SUCH_TOOL not found." });
+	await assert.rejects(service.execute("main", "main", "UNCONNECTED_TOOL", {}), /^Error: Composio tool UNCONNECTED_TOOL was refused: Composio answered 400: No active connection/);
+	assert.equal(composio.created.length, 2);
+	assert.equal((await service.of("main", "main")).sessionId, second.sessionId);
 });
 
 test("an agent whose entry turns triggers on makes, lists and deletes Composio triggers for its own user id with only a type and a config; another agent's triggers and a path out of the routes stay out of its reach, and an agent without triggers is refused", async (t) => {

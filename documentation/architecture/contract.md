@@ -167,4 +167,4 @@ An agent calls the coordinator over HTTP, at the `url` of its `agent.json`. Each
 - The answer is JSON. A refusal has a status of 400 or more and the body `{ "error" }`.
 - A file the call names, such as one to send with an event, must be inside the agent's directory or storage (`src/coordinator-runtime/agent-file.ts`).
 
-The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way. Pi itself calls the Composio service's MCP route, with the headers the [Composio extension](agent-runtime/pi-package.md#composio) gives it.
+The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way.
