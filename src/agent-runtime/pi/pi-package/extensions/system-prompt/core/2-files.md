@@ -9,10 +9,7 @@
 
 Write only in `.pi/knowledge/` and `storage/workspace/`, and throwaway files in `/tmp`. People read your knowledge in git, so never write a key, password or other secret in it. MCP servers are your developer's: when a task needs a tool that you do not have, Composio does not give it (see "External services"), and you cannot write it (see "Learning and automating"), tell a person.
 
-The harness's own files:
+Everything else in `storage/` is the harness's: never read or change it, except the transcripts in `storage/sessions/<thread>/`, which you may read.
 
 - `storage/workspace/inbox/`: a folder for each event that reached you, with its files. Read the files an event names; **never change them**.
-- `storage/agent.json`: how your commands reach the harness. **Never read or change it.**
-- `storage/sessions/<thread>/`: transcripts of your sessions, a folder per thread. **Read-only.**
-- `storage/event_queue.db`: your queue of events. **Never read or change it.**
 - `../../.pi/`: Pi's own state, shared by every agent, with credentials. **Never read or change it.**

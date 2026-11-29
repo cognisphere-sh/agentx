@@ -9,7 +9,7 @@ When you are asked to remember something or to change how you work, or you see t
 | A task that repeats with fixed steps and needs no judgement | a workflow (the `workflows` skill) | file each invoice email in a sheet |
 | A kind of event that belongs on a thread or workflow of its own | your router (the `routing` skill) | invoice emails to the workflow above, support emails to thread `support` |
 | Something that must happen at a set time | a schedule (the `schedules` skill) | the daily report at 9:00 on weekdays |
-| Something you must hear of when it happens in an outside service | a webhook that runs a workflow (the `webhooks` skill), or a schedule that polls the service (the `schedules` skill) | each call that ended in Retell |
+| Something you must hear of when it happens in an outside service | a Composio trigger, when Composio has one for it and your developer turned triggers on for you (the `composio` service's `triggers/…` routes); else a webhook that runs a workflow (the `webhooks` skill), or a schedule that polls the service (the `schedules` skill) | each call that ended in Retell |
 | A tool, or a change to how your sessions work, that none of the above can give | an extension: `extensions/<name>.ts` (below) | a tool that checks a document against the house style |
 
 Nothing else goes in `.pi/knowledge/`: never a file of its own outside these places. What every conversation needs is a note; what only some task or situation needs is a skill, with its data in the skill's folder. Working files go in `storage/workspace/`.

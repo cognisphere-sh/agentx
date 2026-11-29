@@ -5,7 +5,7 @@ How an agent's Pi threads run. A Pi thread is a conversation with the model: an 
 | File | Does |
 |---|---|
 | `pi-runner.ts` | `PiRunner`, one of the three loops of [the agent's process](runtime.md#the-agents-process): starts a Pi process for each thread with events. Also how Pi is started: the pinned CLI and its flags |
-| `pi-package/` | What Pi loads into every agent: the prompt, extensions and skills ([Pi package](../../../docs/architecture/agent-runtime/pi/pi-package/README.md), not moved yet) |
+| `pi-package/` | What Pi loads into every agent: the prompt, extensions and skills ([Pi package](pi-package.md)) |
 
 Pi's own documentation is [on GitHub](https://github.com/earendil-works/pi/tree/main/packages/coding-agent/docs); the pages agentx leans on most are [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md), [extensions](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md) and [configuration](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/configuration.md). What agentx relies on in Pi's behaviour, checked against its source, is in the [Pi reference](pi-reference.md).
 

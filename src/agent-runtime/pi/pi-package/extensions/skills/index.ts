@@ -1,8 +1,5 @@
-// The skills extension, loaded by Pi into every agent: the agent's skills as sections of the system prompt, one per skill, with its version.
-// Pi lists every skill in one section, `skills`, read once when the session starts and without versions, so any change sends the whole list again.
-// This extension empties Pi's list on every run, so Pi writes no such section, and reads the skills again itself: a new or changed skill
-// shows from the next run, without /reload, and a change to one sends only its section. Pi still finds the skills, so `/skill:name` works.
-// Skills from ~/.agents/skills are left out: Pi loads them for every project, and they are not part of the agent.
+// The skills extension, loaded by Pi into every agent: each skill as a section of the system prompt, with its version, in place of Pi's one list
+// without versions, so a change to one skill sends its section alone. Read again on every run. Skills from ~/.agents/skills are not the agent's, and are left out.
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";

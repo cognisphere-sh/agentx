@@ -7,33 +7,21 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDatabase, transaction } from "../../../../utils/sqlite.js";
 
 // `sessions`: for each session file, by its path relative to storage/sessions/, the id of the last end message indexed: what follows is indexed next. An
-// episode's text is in `chunks`, in order, and `chunks_text` is FTS5's index of them, which the triggers keep in step.
+// episode's text is in `episodes_text`, FTS5's table, in the row with the episode's `rowid`.
 const schema = `
 	CREATE TABLE IF NOT EXISTS sessions (
 		path TEXT PRIMARY KEY,
 		last_end TEXT NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS episodes (
-		id TEXT PRIMARY KEY,
+		rowid INTEGER PRIMARY KEY,
+		id TEXT NOT NULL UNIQUE,
 		thread TEXT NOT NULL,
 		started_at INTEGER NOT NULL,
 		ended_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS episodes_by_thread ON episodes (thread, started_at);
-	CREATE TABLE IF NOT EXISTS chunks (
-		id INTEGER PRIMARY KEY,
-		episode TEXT NOT NULL,
-		part INTEGER NOT NULL,
-		text TEXT NOT NULL
-	);
-	CREATE INDEX IF NOT EXISTS chunks_by_episode ON chunks (episode, part);
-	CREATE VIRTUAL TABLE IF NOT EXISTS chunks_text USING fts5 (text, content = 'chunks', content_rowid = 'id', tokenize = 'porter unicode61');
-	CREATE TRIGGER IF NOT EXISTS chunk_added AFTER INSERT ON chunks BEGIN
-		INSERT INTO chunks_text (rowid, text) VALUES (new.id, new.text);
-	END;
-	CREATE TRIGGER IF NOT EXISTS chunk_removed AFTER DELETE ON chunks BEGIN
-		INSERT INTO chunks_text (chunks_text, rowid, text) VALUES ('delete', old.id, old.text);
-	END;`;
+	CREATE VIRTUAL TABLE IF NOT EXISTS episodes_text USING fts5 (text, tokenize = 'porter unicode61');`;
 
 /** The memory index's file of the agent in `agentRoot`. */
 export const indexPath = (agentRoot: string) => join(agentRoot, "storage", "memory", "index.db");
@@ -49,7 +37,7 @@ export function forgetThread(agentRoot: string, thread: string): void {
 	const db = openIndex(agentRoot);
 	try {
 		transaction(db, () => {
-			db.prepare("DELETE FROM chunks WHERE episode IN (SELECT id FROM episodes WHERE thread = ?)").run(thread);
+			db.prepare("DELETE FROM episodes_text WHERE rowid IN (SELECT rowid FROM episodes WHERE thread = ?)").run(thread);
 			db.prepare("DELETE FROM episodes WHERE thread = ?").run(thread);
 			// A file's path starts with its thread's folder.
 			db.prepare("DELETE FROM sessions WHERE substr(path, 1, ?) = ?").run(thread.length + 1, `${thread}/`);

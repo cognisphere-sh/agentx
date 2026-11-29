@@ -13,7 +13,7 @@ import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-runner.js";
-import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, editSettings, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
+import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -38,7 +38,7 @@ test("a queued event runs in the session of its thread and is linked to its sess
 	const session = onlySession(project);
 	assert.equal(session.thread, "main");
 	assert.deepEqual(session.roles, ["system", "user", "assistant"]);
-	assert.equal(session.users[0].text, `<agentX-metadata id="${id}">\n${session.users[0].text.split("\n").slice(1, 4).join("\n")}\nagentX-IsRetry: false\nfrom: test\n</agentX-metadata>\nhello`);
+	assert.equal(session.users[0].text, `<agentX-metadata id="${id}">\n${session.users[0].text.split("\n").slice(1, 4).join("\n")}\nfrom: test\n</agentX-metadata>\nhello`);
 	assert.match(session.users[0].text, /\nagentX-ThreadId: main\nagentX-SentTime: \w+day [^\n]+\nagentX-CurrentTime: \w+day [^\n]+\n/);
 	assert.equal(event(id).entryId, session.users[0].entryId);
 	assert.equal(event(id).attempts, 1);
@@ -69,7 +69,7 @@ test("a failed run is retried with retry metadata, and after three attempts the 
 	assert.equal(event(id).attempts, 3);
 	assert.match(event(id).error, /fake model was told to fail/);
 	const [session] = sessions(project);
-	assert.deepEqual(session.users.map((user) => /agentX-IsRetry: (\w+)(?:\nagentX-RetryAttempt: (\d))?/.exec(user.text).slice(1, 3)), [["false", undefined], ["true", "1"], ["true", "2"]]);
+	assert.deepEqual(session.users.map((user) => /\nagentX-RetryAttempt: (\d)\n/.exec(user.text)?.[1]), [undefined, "1", "2"]);
 
 	// The runner is still serving: a good message on the same thread goes through.
 	const next = queue.enqueue({ threadId: "main", content: "fine" });
@@ -140,7 +140,7 @@ test("when a thread's Pi process dies, the agent's process ends the attempt of i
 	assert.match(server.output(), /main: Pi was stopped by SIGKILL/);
 	assert.equal(server.child.exitCode, null);
 	const session = onlySession(project);
-	assert.match(session.users.at(-1).text, /agentX-IsRetry: true\nagentX-RetryAttempt: 1\n/);
+	assert.match(session.users.at(-1).text, /agentX-CurrentTime: [^\n]+\nagentX-RetryAttempt: 1\n/);
 });
 
 test("a Pi process that is told to stop ends the attempt of its events itself, and the agent's process counts no second one", async (t) => {
@@ -157,6 +157,30 @@ test("a Pi process that is told to stop ends the attempt of its events itself, a
 	assert.equal(event(id).attempts, 2);
 });
 
+test("a Pi process that ends on an error of its own during a run costs its events one attempt", async (t) => {
+	const { project, queue, event, start, reach } = setup(t);
+	// An extension of the agent that throws from a timer during the tool call, once: while the file is there. Nothing catches it, so Pi ends, and its exit listeners run.
+	writeFileSync(join(project.agent, "crash"), "");
+	writeFileSync(
+		join(project.agent, ".pi", "knowledge", "extensions", "crash.ts"),
+		`import { existsSync, rmSync } from "node:fs";
+		export default function (pi) {
+			pi.on("tool_execution_start", () => {
+				if (!existsSync("crash")) return;
+				rmSync("crash");
+				setTimeout(() => { throw new Error("crash on purpose"); }, 200);
+			});
+		}`,
+	);
+	const id = queue.enqueue({ threadId: "main", content: "[sleep 2] crashed" });
+	const server = start();
+	await reach("done", id);
+	// The exit listener gave the thread up and the runner ended the attempt: once, not once each.
+	assert.equal(event(id).attempts, 2);
+	assert.match(server.output(), /main: Error: crash on purpose/);
+	assert.equal(server.child.exitCode, null);
+});
+
 test("an agent's process that is killed takes its sessions with it, and their events get another attempt from the next one", async (t) => {
 	const { project, queue, event, start, reach } = setup(t);
 	const id = queue.enqueue({ threadId: "main", content: "[sleep 2] interrupted" });
@@ -166,22 +190,20 @@ test("an agent's process that is killed takes its sessions with it, and their ev
 	await first.stop();
 
 	// The runner's end closes the input of its Pi processes. Each closes its session, which aborts the run, and the queue extension ends the attempt;
-	// or Pi exits at once when a write to its output fails, which is often on Linux, and the extension ends the attempt as the process exits.
-	// On a timeout, say what Pi and the lease were doing.
-	await until(() => event(id).status !== "in_flight").catch((error) => {
+	// or Pi exits at once when a write to its output fails, which is often on Linux: then the extension only gives the thread up as the process exits,
+	// and the next session ends the attempt. On a timeout, say what Pi and the lease were doing.
+	await until(() => !alive(pi)).catch((error) => {
 		const leases = onQueueFile(project.agent, (db) => db.prepare("SELECT * FROM threads").all());
 		throw new Error(`${error.message}\n${JSON.stringify({ pi, piAlive: alive(pi), leases, event: event(id) })}\n${first.output()}`);
 	});
-	assert.equal(event(id).status, "queued");
-	assert.deepEqual([event(id).attempts, event(id).error], [1, "The session was closed during the run."]);
-	await until(() => !alive(pi));
+	assert.equal(event(id).attempts, 1);
 	assert.equal(queue.heldElsewhere("main"), false, "the session gave the thread up, so the next runner does not wait for a lease to run out");
 
 	start();
 	await reach("done", id);
 	assert.equal(event(id).attempts, 2);
 	const session = onlySession(project);
-	assert.match(session.users.at(-1).text, /agentX-IsRetry: true\nagentX-RetryAttempt: 1\n/);
+	assert.match(session.users.at(-1).text, /agentX-CurrentTime: [^\n]+\nagentX-RetryAttempt: 1\n/);
 });
 
 test("an agent that cannot start fails its events after three attempts, with what Pi said", async (t) => {
@@ -558,8 +580,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	assert.deepEqual(["workflows", "schedules", "webhooks"].map((kind) => JSON.parse(readFileSync(join(knowledge, kind, `${kind}.json`), "utf8"))), [{}, {}, {}]);
 	// git ignores none of it, so the knowledge is checked in with the project.
 	assert.equal(spawnSync("git", ["check-ignore", "agentx/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
-	// Its settings load its knowledge's skills, extensions and prompt text, name no time zone, and list the runner's and memory's settings at their
-	// defaults. Its Composio entry in agentx.json gives it a user id, no triggers and a new agent's toolkits.
+	// Its settings load its knowledge's skills and extensions, name no time zone, and list memory's setting at its default. Its Composio entry in agentx.json gives it a user id, no triggers and a new agent's toolkits.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));
 	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
 	assert.deepEqual(readConfig(project).services.composio.agents.main, { userId: "main@project", triggers: false, session: { toolkits } });
@@ -569,8 +590,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 			["knowledge/extensions"],
 			["knowledge/skills"],
 			{
-				systemPrompt: ["knowledge/system_prompt"],
-				memory: { compaction: { enabled: true, foldNudgeEvery: 0.1 } },
+				memory: { compaction: { foldNudgeEvery: 0.1 } },
 			},
 		],
 	);
@@ -625,22 +645,25 @@ test("when a prompt file changes, the session records only its section again, on
 	assert.deepEqual(prompts[1], { "agentx-knowledge-owner-prefs": "<agentx-knowledge-owner-prefs>\nAnswer in English.\n</agentx-knowledge-owner-prefs>", "agentx-knowledge-old": null });
 });
 
-test("a prompt file or folder that cannot be read leaves the rest of the prompt whole, and a section says why", async (t) => {
+test("notes that cannot be read leave the harness's prompt whole, and a section says why", async (t) => {
 	const { project } = setup(t);
 	const notes = join(project.agent, ".pi", "knowledge", "system_prompt");
-	// A folder with a note's name, and a prompt folder of the settings that is a file: reading either throws.
+	// One note that cannot be read costs the run every note, never the harness's rules.
 	mkdirSync(join(notes, "broken.md"));
 	writeFileSync(join(notes, "kept.md"), "KEPT: a note that reads.");
-	writeFileSync(join(project.agent, ".pi", "knowledge", "more"), "");
-	editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, systemPrompt: ["knowledge/system_prompt", "knowledge/more"] } }));
+	assert.equal((await work(project, "hello")).status, "done");
+	assert.ok(model.systemPrompts.at(-1).includes("<agentx-core-tools>\n# Tools"));
+	assert.match(model.systemPrompts.at(-1), /<agentx-knowledge-unreadable>\nYour notes in \S+system_prompt cannot be read[^\n]*EISDIR/);
+	assert.ok(!model.systemPrompts.at(-1).includes("KEPT"));
+	// The notes folder is a file, so reading it throws.
+	rmSync(notes, { recursive: true });
+	writeFileSync(notes, "");
 	assert.equal((await work(project, "hi")).status, "done");
 
 	const prompt = model.systemPrompts.at(-1);
 	assert.ok(prompt.startsWith("# Harness"), prompt);
 	assert.ok(prompt.includes("<agentx-core-tools>\n# Tools"), prompt);
-	assert.ok(prompt.includes("<agentx-knowledge-kept>\nKEPT: a note that reads.\n</agentx-knowledge-kept>"), prompt);
-	assert.match(prompt, /<agentx-knowledge-broken>\n\S+broken\.md cannot be read, so its text is missing: EISDIR/);
-	assert.match(prompt, /<agentx-knowledge-unreadable>\n\S+more cannot be read, so its text is missing: ENOTDIR/);
+	assert.match(prompt, /<agentx-knowledge-unreadable>\nYour notes in \S+system_prompt cannot be read[^\n]*ENOTDIR/);
 });
 
 test("each thread keeps its sessions in a folder of its own, and its next event goes on with its session", async (t) => {

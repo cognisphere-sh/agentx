@@ -234,7 +234,7 @@ export class Queue {
 	 */
 	claim(threadId: string, steer = false): Event[] {
 		return transaction(this.db, () => {
-			// Checked first, so that the claim of an idle session writes nothing.
+			// Silent events alone start no run, so without another event nothing is taken. `abandon` relies on it.
 			if (!steer && !this.db.prepare(`SELECT 1 FROM events WHERE thread_id = ? AND ${startsRun} LIMIT 1`).get(threadId)) return [];
 			// Only the holder takes events. Renewing an old lease here keeps another process from taking the thread, and with it these events, before the next renewal.
 			if (!this.renew(threadId)) return [];

@@ -126,14 +126,14 @@ test("an event is rendered with the harness's metadata, then the sender's, then 
 	assert.match(
 		text,
 		new RegExp(
-			`^<agentX-metadata id="${claimed[0].id}">\\nagentX-ThreadId: main\\nagentX-SentTime: ${time}\\nagentX-CurrentTime: ${time}\\nagentX-IsRetry: false\\nfrom: ops\\ntags: \\["a","b"\\]\\nnote: two lines\\n</agentX-metadata>\\nHello\\nthere\\n\\n<agentX-metadata id="${claimed[1].id}">\\n`,
+			`^<agentX-metadata id="${claimed[0].id}">\\nagentX-ThreadId: main\\nagentX-SentTime: ${time}\\nagentX-CurrentTime: ${time}\\nfrom: ops\\ntags: \\["a","b"\\]\\nnote: two lines\\n</agentX-metadata>\\nHello\\nthere\\n\\n<agentX-metadata id="${claimed[1].id}">\\n`,
 		),
 	);
-	assert.match(text, /agentX-IsRetry: false\nagentX-IsSilent: true\n<\/agentX-metadata>\nFYI$/);
+	assert.match(text, /agentX-CurrentTime: [^\n]+\nagentX-IsSilent: true\n<\/agentX-metadata>\nFYI$/);
 	assert.deepEqual(eventIds(text), claimed.map((message) => message.id));
 	assert.deepEqual(eventIds("a line of content:\nagentX-MessageId: 7\n"), [], "only the opening tag of a block names a message");
 	queue.fail("main", "again");
-	assert.match(render(queue.claim("main")), /agentX-IsRetry: true\nagentX-RetryAttempt: 1\n/);
+	assert.match(render(queue.claim("main")), /agentX-CurrentTime: [^\n]+\nagentX-RetryAttempt: 1\n/);
 	queue.close();
 });
 

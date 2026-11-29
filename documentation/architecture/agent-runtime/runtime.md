@@ -10,7 +10,7 @@ This file covers what every part of the runtime shares: the agent's process, its
 | [events](events.md) | `events/` | The inbox, the queue and the router loop |
 | [workflows](workflows.md) | `workflows/` | Events handled by a script |
 | [pi](pi.md) | `pi/` | Starting Pi, and the Pi runner; with the [Pi reference](pi-reference.md) |
-| [pi-package](../../../docs/architecture/agent-runtime/pi/pi-package/README.md) | `pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills |
+| [pi-package](pi-package.md) | `pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills |
 
 ## Design
 

@@ -29,7 +29,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	editSettings(project.agent, ({ agentx, ...settings }) => ({
 		...settings,
 		packages: ["npm:pi-web-access@0.1.0", "npm:@someone/pi-tools@1.0.0"],
-		agentx: { ...agentx, systemPrompt: [], memory: { compaction: { enabled: false } } },
+		agentx: { ...agentx, memory: { compaction: { foldNudgeEvery: 0.5, own: true } } },
 	}));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token\n");
 	// An agentx.json of an older agentx: no Composio or API token.
@@ -53,8 +53,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 
 	const settings = settingsOf(project.agent);
 	// A setting inside a block the agent has is added, and its own value kept.
-	assert.deepEqual(settings.agentx.memory, { compaction: { ...defaults.memory.compaction, enabled: false } });
-	assert.deepEqual(settings.agentx.systemPrompt, []);
+	assert.deepEqual(settings.agentx.memory, { compaction: { ...defaults.memory.compaction, foldNudgeEvery: 0.5, own: true } });
 	assert.equal(settings.defaultModel, "fake-model");
 	// Only the versions of the packages it uses: a package the template adds and the agent left out stays out.
 	assert.deepEqual(settings.packages, [packages.find((source) => source.startsWith("npm:pi-web-access@")), "npm:@someone/pi-tools@1.0.0"]);

@@ -4,9 +4,8 @@
 	"prompts": [],
 	"packages": ["npm:pi-web-access@0.48.0", "npm:pi-doc-reader@0.3.2"],
 	"agentx": {
-		"systemPrompt": ["knowledge/system_prompt"],
 		"memory": {
-			"compaction": { "enabled": true, "foldNudgeEvery": 0.1 }
+			"compaction": { "foldNudgeEvery": 0.1 }
 		}
 	}
 }

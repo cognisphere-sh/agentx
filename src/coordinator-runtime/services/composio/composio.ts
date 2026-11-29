@@ -37,13 +37,6 @@ export class ComposioService extends Service {
 	override readonly routes: Route[] = [
 		{
 			method: "POST",
-			path: "session",
-			access: "agent",
-			summary: "The Composio session of the thread you call from. Answers { sessionId }; its MCP address is this service's mcp/<sessionId>. The harness calls it when a thread starts.",
-			handle: (request) => this.asked(request, async (sessions, agent, thread) => ({ sessionId: (await sessions.of(agent, thread)).sessionId })),
-		},
-		{
-			method: "POST",
 			path: "execute",
 			access: "agent",
 			summary: 'Runs one Composio tool as you, with your connected accounts and policy: { tool, arguments? }, such as { "tool": "GMAIL_SEND_EMAIL", "arguments": { … } }. Answers { data }; refuses with why when the tool fails or needs a person, such as an account to connect. For a workflow: ctx.service("composio", "execute", { tool, arguments }).',
@@ -53,7 +46,7 @@ export class ComposioService extends Service {
 					return { data: await sessions.execute(agent, thread, tool, args as Record<string, unknown>) };
 				}),
 		},
-		{ method: "POST", path: "mcp/:session", access: "agent", summary: "The MCP address of a Composio session of yours, which the harness gives Pi.", handle: (request) => this.mcp(request) },
+		{ method: "POST", path: "mcp", access: "agent", summary: "The MCP address of the Composio session of the thread you call from, which the harness gives Pi.", handle: (request) => this.mcp(request) },
 		{
 			method: "POST",
 			path: "triggers/types",
@@ -151,12 +144,18 @@ export class ComposioService extends Service {
 		return this.answer(this.key, (key) => work(key, entry.userId, jsonBody(body) ?? {}));
 	}
 
-	// An MCP request of the model's, passed on to the session at Composio when the session is the calling agent's own, and Composio's answer as it gave it.
-	private async mcp({ agent, params, headers, body }: AgentRequest): Promise<ApiResponse> {
-		const session = this.sessions?.owned(agent.name, params.session);
-		if (this.sessions === undefined || session === undefined) return { status: 404, body: { error: "This agent has no such Composio session." } };
+	// An MCP request of the model's, passed on to the Composio session of the calling agent's thread, and Composio's answer as it gave it. Without a
+	// session it answers why, as 404 without the project's key and as 400 when there is none to make or Composio cannot be reached: Pi tries a 5xx again and drops a 401's reason,
+	// and it writes any other refusal into the agent's log.
+	private async mcp({ agent, thread, headers, body }: AgentRequest): Promise<ApiResponse> {
+		const refused = (status: number, why: string): ApiResponse => ({ status, body: { error: `Composio is not available: ${why}` } });
+		if (this.sessions === undefined) return refused(404, noKey);
+		const session = await this.sessions.of(agent.name, thread).catch((error: unknown) => (error as Error).message);
+		if (typeof session === "string") return refused(400, session);
 		const passed = Object.fromEntries(["content-type", "accept", "mcp-protocol-version"].flatMap((name) => (typeof headers[name] === "string" ? [[name, headers[name]]] : [])));
-		const { status, type, text } = await this.sessions.mcp(session, passed, body);
+		const answered = await this.sessions.mcp(session, passed, body).catch((error: unknown) => (error as Error).message);
+		if (typeof answered === "string") return refused(400, answered);
+		const { status, type, text } = answered;
 		return type === undefined ? { status } : { status, type, body: text };
 	}
 

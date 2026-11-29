@@ -41,8 +41,9 @@ export async function removeThread(cwd: string, args: string[]): Promise<void> {
 		// Holding the thread keeps the agent's process from starting it meanwhile.
 		if (!queue.acquire(thread)) throw new Error(running);
 		try {
-			rmSync(folder, { recursive: true, force: true });
+			// The index first: one that cannot be written leaves the thread whole, so the command can run again.
 			forgetThread(agentRoot, thread);
+			rmSync(folder, { recursive: true, force: true });
 		} finally {
 			queue.release(thread);
 		}

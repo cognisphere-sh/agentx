@@ -14,7 +14,6 @@ export function render(events: Event[]): string {
 				`agentX-ThreadId: ${event.threadId}`,
 				`agentX-SentTime: ${dayDateTime(event.createdAt)}`,
 				`agentX-CurrentTime: ${now}`,
-				`agentX-IsRetry: ${event.attempts > 1}`,
 				...(event.attempts > 1 ? [`agentX-RetryAttempt: ${event.attempts - 1}`] : []),
 				...(event.isSilent ? ["agentX-IsSilent: true"] : []),
 				// The event's metadata, one fact per line: the sender's, and any `agentX-` fact the harness added, such as agentX-RouterError,

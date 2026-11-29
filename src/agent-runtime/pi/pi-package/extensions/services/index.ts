@@ -1,14 +1,9 @@
-// The services extension, loaded by Pi into every agent session: the model's way to the coordinator's services, such as sending an event, Telegram,
-// the agent's webhooks and outside APIs. It registers one tool, `service`, which calls a route of a service as the agent, from the session's thread,
-// and on every run lists the routes the agent may call in the system prompt, each with what it does, so a service that came on since shows.
-// The coordinator knows the caller by the agent's token and the service adds its credentials, so the session holds none.
+// The services extension, loaded by Pi into every agent: the `service` tool, which calls a route of one of the coordinator's services as the agent,
+// and a section of the system prompt that lists the routes it may call, written on every run. The service adds its credentials, so the session holds none.
 
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callCoordinator, callService } from "../../../../coordinator-call.js";
-
-// The system prompt section that lists the services.
-const section = "agentx-services";
 
 interface Route {
 	service: string;
@@ -25,7 +20,6 @@ const intro = [
 
 // The section's text: each service with its routes, as `GET /agent/routes` gives them, in its order.
 function listed(routes: Route[]): string {
-	if (routes.length === 0) return `${intro}\n\nNo service has a route for you.`;
 	const services = [...new Set(routes.map((route) => route.service))];
 	const part = (service: string) => [`## ${service}`, "", ...routes.filter((route) => route.service === service).map(({ route, summary }) => `- \`${route}\`: ${summary}`)].join("\n");
 	return [intro, ...services.map(part)].join("\n\n");
@@ -35,7 +29,7 @@ function listed(routes: Route[]): string {
 export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", async (event) => {
 		const options = event.systemPromptOptions;
-		options.sections[section] = await callCoordinator(options.cwd, "GET", "agent/routes").then(
+		options.sections["agentx-services"] = await callCoordinator(options.cwd, "GET", "agent/routes").then(
 			(answer) => listed((answer as { routes: Route[] }).routes),
 			(error: unknown) => `${intro}\n\nThe services cannot be listed now: ${error instanceof Error ? error.message : String(error)}`,
 		);

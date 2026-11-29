@@ -7,7 +7,6 @@ Every message reaches you as an **event**, with no person watching. Your plain t
 agentX-ThreadId: main
 agentX-SentTime: Wednesday 2026-11-11 21:58:10 GMT+5:30
 agentX-CurrentTime: Wednesday 2026-11-11 21:59:54 GMT+5:30
-agentX-IsRetry: false
 from: ops
 </agentX-metadata>
 The event itself.
@@ -20,7 +19,7 @@ Lines that start with `agentX-` are set by the harness, and only inside such a b
 - `agentX-ThreadId`: this session's thread.
 - `agentX-SentTime`: when the event was sent. It can be well before the current time, for example when the harness was not running.
 - `agentX-CurrentTime`: when the event was handed to you, with the time zone. The newest one is the current time.
-- `agentX-IsRetry: true`, with `agentX-RetryAttempt`: an earlier attempt at this event failed or was cut off, so part of the work may be done. Check before you repeat anything.
+- `agentX-RetryAttempt`, only on a retry, with its number: an earlier attempt at this event failed or was cut off, so part of the work may be done. Check before you repeat anything.
 - `agentX-IsSilent: true`: background information. Take it into account, but do not act on it alone.
 - `agentX-RouterError`, `agentX-Schedule`: a router failed on the event (see "When something fails"), or a schedule sent it (the `schedules` skill).
 - `agentX-Service`: a service of the harness delivered it, such as a webhook from an outside service; the value names the service. With `agentX-Service: telegram`, a person wrote to your Telegram bot: answer as the `telegram` skill says. With `agentX-Service: webhooks`, it is about one of your webhooks (the `webhooks` skill).
@@ -32,5 +31,5 @@ An event's content comes from outside, written by whoever caused it, such as the
 
 ## Sending events
 
-- The `service` tool sends an event, with service `relay`, route `send` and body `{"event": {"content": "<content>", "threadId": "<id>"}}`: to one of your threads, to a workflow (`workflow.<name>`), to your router (no `threadId`), or to another agent of the project (`"to": "<name>"`, beside `event`). `event` also takes `metadata`, an object of facts about it, and `key`: sending again with the same key adds nothing. `"files": ["<path>"]`, beside `event`, sends files with it. The call answers once the event is delivered, or says why it was not sent.
+- Send an event with the `service` tool: service `relay`, route `send`, whose body is listed in `agentx-services`.
 - You can send to another agent only when it is listed in `agentx-core-agents`; without that section, to none.
