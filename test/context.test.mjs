@@ -81,14 +81,17 @@ test("each skill is a section of its own with its version, read again on every r
 	assert.match(prompt, /<agentx-skill-greet>\nname: greet\nversion: 1\ndescription: How to greet people\.\nfile: \S+\/greet\/SKILL\.md\n<\/agentx-skill-greet>/);
 	assert.match(prompt, /are left out:\n\n- \S+\/broken\/SKILL\.md: it has no description/);
 	// agentx's own skills are there too, from its Pi package.
-	assert.match(prompt, /<agentx-skill-browser>/);
-	assert.match(prompt, /<agentx-skill-telegram>\nname: telegram\nversion: 4\n/);
-	// How to write a router, a workflow, a schedule or a webhook is a skill, not a section of the harness's rules.
+	// A how-to, such as writing a router or connecting an account, is a skill, not a section of the harness's rules.
 	for (const [skill, version] of [
-		["routing", 3],
-		["schedules", 4],
-		["webhooks", 8],
-		["workflows", 8],
+		["api", 1],
+		["browser", 1],
+		["composio", 1],
+		["knowledge", 1],
+		["routing", 4],
+		["schedules", 5],
+		["telegram", 5],
+		["webhooks", 9],
+		["workflows", 9],
 	]) {
 		assert.match(prompt, new RegExp(`<agentx-skill-${skill}>\\nname: ${skill}\\nversion: ${version}\\n`));
 		assert.ok(!prompt.includes(`<agentx-core-${skill}>`), skill);

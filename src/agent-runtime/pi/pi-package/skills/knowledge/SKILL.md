@@ -1,0 +1,50 @@
+---
+name: knowledge
+description: How to write notes, skills and extensions in .pi/knowledge/. Read it when you are asked to remember something or to work differently, and before you write or change a note, a skill or an extension.
+metadata:
+  version: 1
+---
+
+# Notes, skills and extensions
+
+A note is for what every conversation needs; a skill is for what only some task or situation needs.
+
+## Notes
+
+A note is `.pi/knowledge/system_prompt/<name>.md`, and it is in every message of every thread.
+
+- Keep notes few and short. Delete one when it stops being true. Put a how-to in a skill instead.
+- One subject per note. Each note is a prompt section of its own, `agentx-knowledge-<name>`, and a change to one sends you only that one again.
+- Name it with lowercase letters, digits and hyphens. A number and `-` at the start, as in `1-role.md`, only orders the notes and is not part of the name.
+- Notes are read again when you start on a message, not for messages that come while you are still working.
+
+## Skills
+
+A skill is a folder, `.pi/knowledge/skills/<name>/`, with a `SKILL.md` and any file the task needs, such as its data. You see only its name, version and description until you read it, so the description must say when to read it.
+
+`SKILL.md` starts with this frontmatter, then says how to do the task:
+
+```
+---
+name: weekly-sales-summary
+description: How to write the weekly sales summary. Use it when asked for the week's sales.
+metadata:
+  version: 1
+---
+```
+
+Use the folder's name as `name`: lowercase letters and digits joined by single hyphens. A skill with a bad name, no description, or the name of a harness skill is left out.
+
+Each time you change a skill, raise its version by one and add an entry at the top of `CHANGELOG.md` in its folder: a `## <version> · <date>` heading, then what changed and why. Your other threads see the new version in the skill's section and read the changelog to learn what changed. Skills, like notes, are read again when you start on a message.
+
+## Extensions
+
+An extension is `.pi/knowledge/extensions/<name>.ts`: a Pi extension, a TypeScript module that Pi loads when a session starts, with all of Pi's power. Pi's guide is `docs/extensions.md` in its package, `@earendil-works/pi-coding-agent`.
+
+One that fails to load stops Pi from starting, so every later session of yours fails until a person removes it. So:
+
+1. Write it in `storage/workspace/` first.
+2. Check it against Pi's guide and against an extension that works.
+3. Move it into `.pi/knowledge/extensions/` only when you are sure it loads.
+
+It loads from your next session on.

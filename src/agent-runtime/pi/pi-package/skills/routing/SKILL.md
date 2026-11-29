@@ -1,8 +1,8 @@
 ---
 name: routing
-description: How to write your event router, which picks the thread of each event that names none, such as invoice emails to a workflow and support emails to a thread of their own. Use it before you write or change .pi/knowledge/router/event_router.ts, and when an event has agentX-RouterError.
+description: How to write your event router, which picks the thread of each event that names none, such as invoice emails to a workflow and support emails to a thread of their own. Read it before you write or change .pi/knowledge/router/event_router.ts, and when an event has agentX-RouterError.
 metadata:
-  version: 3
+  version: 4
 ---
 
 # Routing
@@ -25,4 +25,10 @@ const route: Router = async (event) => {
 export default route;
 ```
 
-Routers are TypeScript, which Node runs by stripping the types without checking them: no `enum`, `namespace` or constructor parameter properties, and a relative import names its `.ts` file. Any `.js` file you write is an ES module: use `import`, or name a CommonJS script `.cjs`. Each event runs a router in a new process, so an edit applies to the next event. A router may read files, import the project's packages and ask a model, within 60 seconds unless your developer set another limit.
+- A router may read files, import the project's packages and ask a model, within 60 seconds.
+- Each event runs the router in a new process, so an edit applies to the next event.
+- Node runs TypeScript by stripping the types, without checking them: no `enum`, `namespace` or constructor parameter properties, and a relative import names its `.ts` file. A `.js` file is an ES module: use `import`, or name a CommonJS script `.cjs`.
+
+## When the router fails
+
+A router that throws, takes too long, returns something other than a thread or nothing, or names a workflow you do not have counts as having returned nothing. The event goes to `main` with `agentX-RouterError: <router file>: <why>`. Fix the router, then deal with the event.

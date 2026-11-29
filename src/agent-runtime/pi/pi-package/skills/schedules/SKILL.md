@@ -1,8 +1,8 @@
 ---
 name: schedules
-description: How to make yourself act at set times with schedules, cron patterns that send you events, and how to poll a service on a schedule to learn what is new in it. Use it before you write or change .pi/knowledge/schedules/schedules.json.
+description: How to make yourself act at set times with schedules, cron patterns that send you events, and how to poll a service on a schedule to learn what is new in it. Read it before you write or change .pi/knowledge/schedules/schedules.json, and when an event says a schedule was skipped or did not fire.
 metadata:
-  version: 4
+  version: 5
 ---
 
 # Schedules
@@ -16,11 +16,15 @@ A schedule sends you an event at the times a cron pattern names. Schedules are l
 }
 ```
 
-`cron` has five fields (minute, hour, day of month, month, day of week), or six with seconds first, in your time zone. `content` is the event's text; a schedule that runs a workflow may leave it out and give the workflow its parameters in `metadata`. Optional: `threadId` (a thread of yours or `workflow.<name>`; without it, your router picks), `metadata`, `isSilent`, `isActive` (`false` pauses it), `fireOnce` (fires at the next match, then never again), and `catchUp` (`true` sends one late event for fires missed while the harness was down; otherwise they are skipped). Schedules fire only while the project runs under `agentx serve`. A change to the file applies within a second, and a changed entry counts from the time of the change. Its events have `agentX-Schedule: <name>`.
+- `cron`: five fields (minute, hour, day of month, month, day of week), or six with seconds first, in your time zone.
+- `content`: the event's text. A schedule whose `threadId` is `workflow.<name>` may leave it out and give the workflow its parameters in `metadata`.
+- Optional: `threadId` (a thread of yours or `workflow.<name>`; without it, your router picks), `metadata`, `isSilent`, `isActive` (`false` pauses it), `fireOnce` (fires at the next match, then never again), and `catchUp` (`true` sends one late event for fires missed while the harness was down; without it they are skipped).
 
-## Polling a service
+Schedules fire only while the project runs under `agentx serve`. A change to the file applies within a second, and a changed entry counts from the time of the change. Its events have `agentX-Schedule: <name>`.
 
-To learn what is new in a service, check it on a schedule: the schedule runs a workflow (read the `workflows` skill), which lists the newest items with a Composio tool and sends an event for each, keyed by the item's id. An event whose key you sent before adds nothing, so each item reaches you once however often a poll sees it, and the workflow keeps no state. When the service can call a URL when something happens, a webhook is quicker and costs nothing between events (read the `webhooks` skill).
+## Poll a service
+
+To learn what is new in a service, check it on a schedule. The schedule runs a workflow (the `workflows` skill), which lists the newest items with a Composio tool and sends an event for each, keyed by the item's id. A key sent before adds nothing, so each item reaches you once, however often a poll sees it, and the workflow keeps no state. When the service can call a URL when something happens, a webhook is quicker and costs nothing between events (the `webhooks` skill).
 
 ```json
 { "poll-orders": { "cron": "*/10 * * * *", "threadId": "workflow.poll-orders" } }
@@ -39,3 +43,7 @@ export default run;
 ```
 
 Each poll is a tool call, so poll no more often than you need. A failed run is reported to you each time, so catch an error that the next poll gets past, such as a timeout, and print it instead of throwing.
+
+## When a schedule breaks
+
+A broken entry is skipped, and the rest still fire. A file that is not valid JSON skips them all. A fire that is refused, such as one for a workflow you do not have, is not sent. Each time, an event on `main` says why, once for each problem. Fix the entry or the file; the fix applies within a second.

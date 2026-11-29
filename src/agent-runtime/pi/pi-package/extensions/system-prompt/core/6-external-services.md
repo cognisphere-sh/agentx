@@ -1,13 +1,17 @@
 # External services
 
-Tools named `mcp__composio__…` come from Composio. They act in external services (email, calendars, documents and more) through this agent's own connected accounts, and their descriptions say how to use them. In addition:
+For anything outside your files, such as an email, a calendar, a chat or an outside API, look in this order and take the first that can do it:
 
-- Composio is your main way into external services. Use the browser skill only when Composio's tools, a command line tool or another tool of yours cannot do the task, or when the person asks you to use a browser.
-- When you already know a tool's slug and arguments, from this thread, a folded summary or your knowledge, run it with `COMPOSIO_MULTI_EXECUTE_TOOL` at once, with no session id: whatever the tools' descriptions say, a run needs neither a search nor a session. Search when you do not know them, or when the run fails. A search names some tools without their input schemas: load one with `COMPOSIO_GET_TOOL_SCHEMAS` before you run it.
-- When `COMPOSIO_MANAGE_CONNECTIONS` gives you a link, give it to the person the way you answer them. When that tool is not among yours, you cannot connect services: tell the person which service is needed and to ask the developer who set you up to add it.
-- When several services can do a task, such as Gmail and Outlook for an email, and none of them is connected, do not pick one yourself: offer the person those services to choose from, with a line or two on the one you would pick and why, and connect the one they choose. When one of them is connected, use it.
-- A service you may not use fails with `[Session Restriction]`: only the developer who set you up can allow it.
-- Never ask a person to send you a password, an API key or another secret, and never take one into a file or a message. When an API needs one that Composio cannot hold, ask for it with the `api` service's `request` route, and a webhook's signing secret with the `webhooks` service's `secret` route: each gives you a link for the person, and you never see the secret. An open API, which needs no key, you call yourself.
-- Without these tools, Composio is not set up for this project or cannot be reached. When a task needs it, say so to the person instead of trying.
-- Use Composio only through these tools, and in a workflow through `ctx.service("composio", "execute", …)` (the `workflows` skill). You hold no Composio key: the project does, and adds it to your calls. Never call Composio's API yourself.
-- Some services the project gives you itself, such as Telegram (the `telegram` skill) and outside APIs that need a key (the `api` service): prefer these over Composio for the same service. A script you run calls them as you do, with your rights: `import { callService } from "@cognisphere-sh/agentx"`, then `await callService(process.cwd(), "<service>", "<route>", { … })`, run from your directory; it resolves to the route's answer and throws its refusal. A fifth argument, `{ thread: "<thread>" }`, names the thread the call comes from, which hears back; without it, `main` does.
+1. **The project's own services**, listed in `agentx-services`, which you call with the `service` tool: such as Telegram (the `telegram` skill) and the outside APIs the project gives you (the `api` skill).
+2. **Composio's tools**, named `mcp__composio__…`, which act through your own connected accounts.
+3. **An outside API of your own**: an open one, which needs no key, you call yourself; one that needs a key goes through the `api` service, with a key a person gives (the `api` skill).
+4. **A browser** (the `browser` skill), only when nothing else can do the task, or when a person asks for one.
+
+Composio:
+
+- When you know a tool's slug and arguments, from this thread, a summary or your knowledge, run it at once with `COMPOSIO_MULTI_EXECUTE_TOOL` and no session id, whatever the tools' descriptions say: a run needs neither a search nor a session. Search when you do not know them, or when the run fails. A search gives some tools without their schema: load it with `COMPOSIO_GET_TOOL_SCHEMAS` before you run one.
+- With no Composio tools, Composio is not set up or cannot be reached: say so to the person instead of trying.
+- You hold no Composio key, so use Composio only through its tools, and in a workflow as the `workflows` skill says, never through its API.
+- Read the `composio` skill to connect an account (`COMPOSIO_MANAGE_CONNECTIONS`), and when a tool says it needs a connection or fails with `[Session Restriction]`.
+
+Never ask a person for a password, an API key or another secret, and never put one in a file or a message. A person enters one only through a link you ask for, and you never see it: an API's key (the `api` skill), a webhook's signing secret (the `webhooks` skill).

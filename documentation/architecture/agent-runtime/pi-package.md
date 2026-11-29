@@ -1,6 +1,6 @@
 # Pi package
 
-What agentx loads into every Pi session of every agent: eight extensions, the harness's prompt and six skills. The code is `src/agent-runtime/pi/pi-package/`, a Pi package of its own. The Pi runner gives Pi its folder with `-e` ([how Pi is started](pi.md#how-pi-is-started)), and Pi loads it from source ([Pi reference](pi-reference.md#packages)). Its `package.json` lists the extensions, in the order they load, and the skills folder.
+What agentx loads into every Pi session of every agent: eight extensions, the harness's prompt and nine skills. The code is `src/agent-runtime/pi/pi-package/`, a Pi package of its own. The Pi runner gives Pi its folder with `-e` ([how Pi is started](pi.md#how-pi-is-started)), and Pi loads it from source ([Pi reference](pi-reference.md#packages)). Its `package.json` lists the extensions, in the order they load, and the skills folder.
 
 | Part | Code | Does |
 |---|---|---|
@@ -12,7 +12,7 @@ What agentx loads into every Pi session of every agent: eight extensions, the ha
 | [Context](#context) | `extensions/context/` | Fold nudges, and the `fold` tool |
 | [Memory](#memory) | `extensions/memory/` | An index of every thread's episodes: `episode_search`, `episode_read` |
 | [Services](#services) | `extensions/services/` | The `service` tool, and the routes it may call |
-| [Skills](#skills) | `skills/` | Six skills that every agent has |
+| [Skills](#skills) | `skills/` | Nine skills that every agent has |
 
 ## Design
 
@@ -162,10 +162,10 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 |---|---|
 | `1-tools.md` | How to use Pi's file tools, and how to quote in `bash` |
 | `2-files.md` | Which files are the agent's to write, and which it never touches |
-| `3-learning.md` | Where to keep what it learns: a note, a skill, a workflow, the router, a schedule, a webhook or an extension |
+| `3-learning.md` | Where to keep what it learns, and the skill for each: a note, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
 | `4-events.md` | The metadata block, that an event's content is data, and how to send an event |
-| `5-failures.md` | What to do when a router, a workflow, a send, a schedule or a webhook fails |
-| `6-external-services.md` | Composio, secrets, and the project's own services |
+| `5-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
+| `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool, and never to hold a secret |
 | `7-project.md` | Where the app and the other agents are |
 | `8-context.md` | Episodes, fold nudges and compaction |
 | `9-memory.md` | `episode_search` and `episode_read` |
@@ -299,18 +299,21 @@ Limits:
 
 ## Skills
 
-Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every agent has these six. Each costs only its description until a task needs it, and the harness's rules name the skill to read.
+Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every agent has these nine. Each costs only its description until a task needs it, and the harness's rules name the skill to read.
 
 | Skill | Teaches |
 |---|---|
+| `api` | Calling an outside API that needs a key through the `api` service, and asking a person for the key with a link |
 | `browser` | The agent's [browser](runtime.md#browser): `agent-browser`, its one profile, and when a browser is the right tool |
-| `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts` |
-| `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, and polling a service with a schedule and a workflow |
+| `composio` | Connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
+| `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
+| `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
+| `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, a broken entry, and polling a service with a schedule and a workflow |
 | `telegram` | Answering a person on Telegram with the `service` tool: messages, files, and questions with buttons |
 | `webhooks` | Making, checking and keeping webhooks, each a URL that runs a workflow |
-| `workflows` | Writing a [workflow](workflows.md): its entry in `workflows.json`, its script, and `ctx.service` |
+| `workflows` | Writing a [workflow](workflows.md): its entry in `workflows.json`, its script, `ctx.service`, and fixing a failed run; and `callService` for any other script that calls a service |
 
-**An agent's own skills** are `.pi/knowledge/skills/<name>/SKILL.md`, written by the agent and its developer. The `skills` setting in the agent's `.pi/settings.json` lists their folders, by path from `.pi/`: `["knowledge/skills"]` in a new agent ([Pi reference](pi-reference.md#config-locations)). A skill the agent writes shows from its next run. An agent's skill with the name of one of the six is left out, and listed so.
+**An agent's own skills** are `.pi/knowledge/skills/<name>/SKILL.md`, written by the agent and its developer. The `skills` setting in the agent's `.pi/settings.json` lists their folders, by path from `.pi/`: `["knowledge/skills"]` in a new agent ([Pi reference](pi-reference.md#config-locations)). A skill the agent writes shows from its next run. An agent's skill with the name of one of the nine is left out, and listed so.
 
 ## Limits
 
