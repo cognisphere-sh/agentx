@@ -2,7 +2,7 @@
 // ngrok on the PATH and a stand-in `next` in the project's web/ take the places of the real ones. `agentx dev` listens on agentx serve's port, 3100.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -52,7 +52,8 @@ test("agentx dev opens a tunnel, makes the API token, runs the project's check, 
 	if (!(await portFree())) return t.skip("port 3100 is in use, as by another agentx serve");
 	const project = createAgent(9);
 	const root = projectRoot(project);
-	addAgent(project, "b");
+	// b names no provider, so any login of the project serves it: here the fake provider's key.
+	editSettings(addAgent(project, "b"), ({ defaultProvider, defaultModel, ...settings }) => settings);
 	mkdirSync(join(root, "deploy"), { recursive: true });
 	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran in $PWD"');
 	fakeNext(root);
@@ -94,6 +95,22 @@ test("agentx dev stops before anything starts when an agent has no model login a
 	assert.match(dev.output(), /Agent "main" has no openai login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
 	assert.doesNotMatch(dev.output(), /check ran|Agents main on/);
 	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))));
+});
+
+test("agentx dev stops before anything starts when an agent names no provider and the project has no login at all", async (t) => {
+	const project = createAgent(9);
+	const root = projectRoot(project);
+	editSettings(project.agent, ({ defaultProvider, defaultModel, ...settings }) => settings);
+	// The fake provider's key is a login too.
+	rmSync(join(root, "agentx", ".pi", "models.json"));
+	const bin = fakeNgrok(['t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:3100 url=https://dev-tunnel.ngrok.app']);
+
+	const dev = background(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, ["dev"]);
+	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
+	assert.equal(await dev.exited, 1);
+	// The login it names is the one a new agent starts with.
+	assert.match(dev.output(), /Agent "main" has no model login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
+	assert.doesNotMatch(dev.output(), /Agents main on/);
 });
 
 test("agentx dev goes on without a tunnel when ngrok stops, and a failing deploy/check.sh stops it before anything starts", async (t) => {

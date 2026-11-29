@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { hasModelLogin, logInToModel, modelProvider } from "../model-login.js";
+import { hasModelLogin, logInToModel, modelProvider, templateProvider } from "../model-login.js";
 import { projectConfig } from "../../coordinator-runtime/project/project-config.js";
 import { readEnvFile, variableOf } from "../../coordinator-runtime/project/config-values.js";
 import type { Coordinator } from "../../coordinator-runtime/coordinator.js";
@@ -13,18 +13,20 @@ import type { Coordinator } from "../../coordinator-runtime/coordinator.js";
 export async function askSetup(agentX: string, coordinator: Coordinator): Promise<void> {
 	const terminal = process.stdin.isTTY === true;
 	const shown = (file: string) => relative(dirname(agentX), file);
-	for (const { agent, root } of coordinator.agents) {
-		const provider = modelProvider(root);
-		if (provider === undefined) console.error(`Agent "${agent}" names no model provider (defaultProvider in its .pi/settings.json), so its login is not checked.`);
-		else if (!(await hasModelLogin(root, provider))) {
-			const missing = `Agent "${agent}" has no ${provider} login, so it cannot think.`;
-			// Agents share the project's login, so the next agent with this provider is ready once this one logs in. Over SSH, no browser opens here.
-			if (terminal) {
-				console.log(`${missing} Log in:`);
-				logInToModel(agentX, provider, process.env.SSH_CONNECTION ? ["--no-browser"] : []);
-			}
-			if (!terminal || !(await hasModelLogin(root, provider))) throw new Error(`${missing} Log in with agentx login ${provider}. Stopped: nothing was started.`);
+	const agents = coordinator.agents.map(({ agent, root }) => ({ agent, root, provider: modelProvider(root) }));
+	// The agents that name a provider come first: one that names none runs on any login, also the one made for them.
+	agents.sort((a, b) => Number(a.provider === undefined) - Number(b.provider === undefined));
+	for (const { agent, root, provider } of agents) {
+		if (await hasModelLogin(root, provider)) continue;
+		// With no provider named and no login at all, the login is to the provider a new agent names.
+		const login = provider ?? templateProvider();
+		const missing = `Agent "${agent}" has no ${provider ?? "model"} login, so it cannot think.`;
+		// Agents share the project's login, so the next agent with this provider is ready once this one logs in. Over SSH, no browser opens here.
+		if (terminal) {
+			console.log(`${missing} Log in:`);
+			logInToModel(agentX, login, process.env.SSH_CONNECTION ? ["--no-browser"] : []);
 		}
+		if (!terminal || !(await hasModelLogin(root, provider))) throw new Error(`${missing} Log in with agentx login ${login}. Stopped: nothing was started.`);
 	}
 
 	// The API token is the coordinator's own, which no person needs to choose: made for the variable agentx.json's apiToken names.

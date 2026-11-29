@@ -1,4 +1,6 @@
 {
+	"defaultProvider": "openai",
+	"defaultModel": "gpt-6.2-sol",
 	"extensions": ["knowledge/extensions"],
 	"skills": ["knowledge/skills"],
 	"prompts": [],

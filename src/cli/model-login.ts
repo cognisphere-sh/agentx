@@ -1,11 +1,12 @@
-// An agent's model login, for the commands that check it or make it: whether Pi has one for the agent's provider (`auth check`), and logging in
-// (`auth login`), each with the project's Pi agent directory, as the agent runs Pi.
+// An agent's model login, for the commands that check it or make it: whether Pi has one for the agent's provider (`auth check`), or for any provider
+// when the agent names none (`--list-models`), and logging in (`auth login`), each with the project's Pi agent directory, as the agent runs Pi.
 
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { piCli } from "../agent-runtime/pi/pi-runner.js";
 import { agentXOf } from "../coordinator-runtime/project/project-config.js";
+import { templateText } from "./templates.js";
 
 /**
  * The provider the agent's Pi starts with: `defaultProvider` in its .pi/settings.json, else in the project's agentx/.pi/settings.json; undefined when
@@ -28,12 +29,22 @@ function settingOf(file: string): unknown {
 	}
 }
 
-/** Whether Pi has a login or a key for `provider` where the agent runs. Pi refreshes an expired login on the way. */
-export function hasModelLogin(agentRoot: string, provider: string): Promise<boolean> {
+/** The provider the agent template names, which a new agent starts with: the one to log in to when an agent names none and the project has no login. */
+export const templateProvider = (): string => (JSON.parse(templateText("agent/.pi/settings.json")) as { defaultProvider: string }).defaultProvider;
+
+/**
+ * Whether Pi has a login or a key for `provider` where the agent runs, or for any provider when the agent names none, as it then runs on any.
+ * Pi refreshes an expired login on the way.
+ */
+export function hasModelLogin(agentRoot: string, provider: string | undefined): Promise<boolean> {
 	return new Promise((resolve) => {
-		const check = spawn(process.execPath, [piCli, "auth", "check", "--provider", provider], { cwd: agentRoot, env: { ...process.env, PI_CODING_AGENT_DIR: join(agentXOf(agentRoot), ".pi") }, stdio: "ignore" });
+		// Pi has no check for any provider. It lists the models it has a login for, and with none says so on stdout, with status 0 either way.
+		const args = provider === undefined ? ["--list-models"] : ["auth", "check", "--provider", provider];
+		const check = spawn(process.execPath, [piCli, ...args], { cwd: agentRoot, env: { ...process.env, PI_CODING_AGENT_DIR: join(agentXOf(agentRoot), ".pi") }, stdio: ["ignore", "pipe", "ignore"] });
+		let output = "";
+		check.stdout.on("data", (chunk: Buffer) => (output += chunk));
 		check.on("error", () => resolve(false));
-		check.on("exit", (code) => resolve(code === 0));
+		check.on("close", (code) => resolve(code === 0 && !output.startsWith("No models available")));
 	});
 }
 

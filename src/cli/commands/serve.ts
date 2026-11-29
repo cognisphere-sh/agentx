@@ -1,7 +1,7 @@
 // `agentx serve`: runs every agent of the project and the coordinator's services until it is stopped, and serves their health and the services over HTTP.
 
 import { parseArgs } from "node:util";
-import { hasModelLogin, modelProvider } from "../model-login.js";
+import { hasModelLogin, modelProvider, templateProvider } from "../model-login.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { agentsPort } from "../deploy/server-files.js";
@@ -31,7 +31,7 @@ export async function serve(cwd: string, args: string[]): Promise<void> {
 	// The services say why they are off; nothing else says an agent cannot reach its model until it runs. One at a time: they share the project's login.
 	for (const { agent, root } of coordinator.agents) {
 		const provider = modelProvider(root);
-		if (provider !== undefined && !(await hasModelLogin(root, provider))) console.error(`Agent "${agent}" has no ${provider} login, so it cannot think: log in with agentx login ${provider}.`);
+		if (!(await hasModelLogin(root, provider))) console.error(`Agent "${agent}" has no ${provider ?? "model"} login, so it cannot think: log in with agentx login ${provider ?? templateProvider()}.`);
 	}
 	await stopped;
 }

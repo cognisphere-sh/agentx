@@ -12,7 +12,7 @@ Every command but `init-project` runs in the project root, `agentx/` or `agentx/
 | `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), a Composio user id `<name>@<project>` and the variable for its Telegram bot's token, and adds a commented-out line to `agentx/.env` for each new variable. |
 | `agentx upgrade-project` | Installs the latest agentx, then lets that copy add what its templates have and the project lacks ([below](#design)). Prints each change. |
 | `agentx login [<provider>] [--api-key] [--no-browser]` | Logs the project in to a model provider with Pi's own login, which every agent uses. With no provider, to each `defaultProvider` the agents name. `--api-key` saves a key instead; `--no-browser` signs in without a browser. |
-| `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1:3100` (`--port 0` picks a free port). Asks nothing; logs each agent with no model login. |
+| `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1:3100` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |
 | `agentx server setup\|start\|stop [--force]\|status\|logs` | Runs the project on an Ubuntu server ([below](#agentx-server)). |
 | `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a thread of an agent: its sessions, and its episodes in the agent's memory. Asks first unless `--yes`. Refuses while the thread runs or has events waiting. |
@@ -40,7 +40,7 @@ What `init-agent` creates from `templates/agent/` ([the agent directory](../../d
 
 ```
 agents/<name>/
-  .pi/settings.json     Pi's settings, and agentx's under "agentx"
+  .pi/settings.json     Pi's settings, with the model (openai, gpt-6.2-sol), and agentx's under "agentx"
   .pi/mcp.json          MCP servers
   .pi/knowledge/        system_prompt/, router/, workflows/, schedules/, webhooks/, skills/, extensions/
   storage               a link to agentx/storage/<name>/
@@ -56,7 +56,7 @@ A project is two processes: the agents (`agentx serve`) and the web app (`next`)
 
 Before they start the project, both check:
 
-- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`. The login is the project's, in `agentx/.pi/auth.json`, checked and made with Pi's own `auth check` and `auth login`. A missing one runs Pi's login (with `--no-browser` over SSH). While it is still missing, or with no terminal to log in, nothing starts. An agent that names no provider is not checked: Pi takes a model of a provider it has a login for ([Pi reference](agent-runtime/pi-reference.md#config-locations)).
+- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`. The login is the project's, in `agentx/.pi/auth.json`, checked and made with Pi's own `auth check` and `auth login`. A missing one runs Pi's login (with `--no-browser` over SSH). While it is still missing, or with no terminal to log in, nothing starts. An agent that names no provider runs on any login ([Pi reference](agent-runtime/pi-reference.md#config-locations)), so the project must have at least one. With none, the login is to the provider the agent template names.
 - **The API token.** They make it in `agentx/.env` when it is missing.
 
 A missing service key stops nothing: the coordinator logs it, and that service alone is off.

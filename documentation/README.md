@@ -12,11 +12,11 @@ agentx init-project my-project
 cd my-project
 pnpm install                            # installs agentx/ and web/, and the agents' Chrome
 agentx init-agent main
-agentx login anthropic                  # the model login, for all agents; or another of Pi's providers
+agentx login                            # the model login, for all agents, to the provider they name
 pnpm dev                                # the agents, and the app on http://localhost:3000
 ```
 
-`pnpm dev` runs [`agentx dev`](architecture/cli.md#running-a-project). An agent uses a model of a provider the project is logged in to, or the one its settings name ([logins](architecture/cli.md#logins-and-the-api-token)). Every command is in the [CLI doc](architecture/cli.md#commands).
+`pnpm dev` runs [`agentx dev`](architecture/cli.md#running-a-project). A new agent names [its model](architecture/cli.md#the-project) in its `.pi/settings.json`: to use another of Pi's providers, change `defaultProvider` and `defaultModel` there, and log in again ([logins](architecture/cli.md#logins-and-the-api-token)). Every command is in the [CLI doc](architecture/cli.md#commands).
 
 No command talks to an agent. Give it a first event through its [Telegram bot](../docs/user_guides/run_on_a_server.md#telegram) or a [schedule](../docs/user_guides/customize_an_agent.md#schedules).
 
