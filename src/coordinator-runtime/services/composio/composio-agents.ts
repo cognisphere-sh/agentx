@@ -2,8 +2,8 @@
 // the agent's Composio user id, whether it may make triggers, and its sessions' policy. Never what an agent says: a user id is all that keeps one
 // agent's connected accounts from another's.
 
-import { fields } from "../../auth.js";
-import type { ServiceAgent } from "../../service.js";
+import { fields } from "../shared/auth.js";
+import type { ServiceAgent } from "../../agents/agent.js";
 
 /** What the Composio service gives an agent. */
 export interface ComposioAgent {

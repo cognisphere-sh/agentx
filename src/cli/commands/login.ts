@@ -2,7 +2,7 @@
 
 import { join } from "node:path";
 import { logInToModel, modelProvider } from "../model-login.js";
-import { agentFolders } from "../../coordinator-runtime/project-config.js";
+import { agentFolders } from "../../coordinator-runtime/project/project-config.js";
 import { projectAgentX } from "../project.js";
 
 /**

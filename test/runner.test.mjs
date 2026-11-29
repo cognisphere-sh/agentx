@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
-import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
+import { deliverTo } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-runner.js";
 import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";

@@ -23,7 +23,7 @@ export interface AgentHost {
 }
 
 // The agent runtime's own entry, run with this Node, so the agent runs the same agentx as the coordinator, without the CLI.
-const agentProcess = fileURLToPath(new URL("../agent-runtime/supervisor/agent-process.js", import.meta.url));
+const agentProcess = fileURLToPath(new URL("../../agent-runtime/supervisor/agent-process.js", import.meta.url));
 
 /** A host that runs each agent as a process of this machine, in the agent's directory: `entry` with this Node. */
 export const processHost = (entry = agentProcess): AgentHost => ({

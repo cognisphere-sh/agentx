@@ -4,8 +4,8 @@
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { checkEvent, eventFile, type InboxEvent, inboxOf, markerId, type NewEvent, newId, pendingMarkers, workflowName } from "../contract/event-and-inbox.js";
-import { agentIn } from "./project-config.js";
+import { checkEvent, eventFile, type InboxEvent, inboxOf, markerId, type NewEvent, newId, pendingMarkers, workflowName } from "../../contract/event-and-inbox.js";
+import { agentIn } from "../project/project-config.js";
 import { centralStorage, storageProblem } from "./central-storage.js";
 
 /** A file that goes with an event: a path, whose file is copied into the event's folder by its name, or a name and its content, written there. */

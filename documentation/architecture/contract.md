@@ -9,7 +9,7 @@ The code is `src/contract/`. Both runtimes import it, it imports neither, and th
 - **Files and calls only.** The coordinator talks to an agent through files in the agent's storage. The agent answers through one file and through HTTP calls. So an agent runs the same as a local process or in a sandbox whose storage is a mount.
 - **The agreement, not the work.** The contract holds the files' names and shapes, the time limits, and the rules both sides check, such as what a thread id is. Each side reads and writes the files in its own code.
 - **No project config, no secret.** The agent never reads `agentx.json`: the coordinator writes what it needs into `agent.json`. Work that needs a credential is a call to one of the coordinator's services.
-- **Only start and kill depend on the host.** They cannot be files, so they are the coordinator's `AgentHost` (`src/coordinator-runtime/agent-host.ts`). Today's host runs a local process; a sandbox would be another host, and nothing else changes.
+- **Only start and kill depend on the host.** They cannot be files, so they are the coordinator's `AgentHost` (`src/coordinator-runtime/agents/agent-host.ts`). Today's host runs a local process; a sandbox would be another host, and nothing else changes.
 
 ## What crosses
 
@@ -92,7 +92,7 @@ An agent never writes an inbox, its own included. Its model's `service` tool, or
 
 ## Storage
 
-An agent's runtime state is `storage/` in its directory. It is a link to the project's central storage, `agentx/storage/<name>/`, which the coordinator reads (`src/coordinator-runtime/central-storage.ts`); in a sandbox it is a mount.
+An agent's runtime state is `storage/` in its directory. It is a link to the project's central storage, `agentx/storage/<name>/`, which the coordinator reads (`src/coordinator-runtime/agents/central-storage.ts`); in a sandbox it is a mount.
 
 ```
 storage/
@@ -114,7 +114,7 @@ storage/
 
 ## `agent.json`
 
-The coordinator writes it before it starts the agent (`coordinator.ts`), readable by its owner only. The agent's process reads it (`src/agent-runtime/utils/agent-config.ts`) and no other config.
+The coordinator writes it before it starts the agent (`src/coordinator-runtime/agents/agent-config.ts`), readable by its owner only. The agent's process reads it (`src/agent-runtime/utils/agent-config.ts`) and no other config.
 
 | Key | Value |
 |---|---|
@@ -124,7 +124,7 @@ The coordinator writes it before it starts the agent (`coordinator.ts`), readabl
 | `env` | The variables of its processes |
 | `runner` | The limits of its process |
 
-**`env`.** The agent's process sets these on itself, so every process it starts has them: Pi, its router, its workflows and their commands. The coordinator builds them (`src/coordinator-runtime/agent-env.ts`); agentx's win over the agent's own.
+**`env`.** The agent's process sets these on itself, so every process it starts has them: Pi, its router, its workflows and their commands. The coordinator builds them (`src/coordinator-runtime/agents/agent-env.ts`); agentx's win over the agent's own.
 
 | Variable | Value | Why |
 |---|---|---|
@@ -165,6 +165,6 @@ An agent calls the coordinator over HTTP, at the `url` of its `agent.json`. Each
 - `POST /services/<service>/<route>` with a JSON body. `GET /agent/routes` lists the routes the agent may call.
 - The headers `agentx-thread` and `agentx-workflow` say who in the agent calls, so a route can answer that thread.
 - The answer is JSON. A refusal has a status of 400 or more and the body `{ "error" }`.
-- A file the call names, such as one to send with an event, must be inside the agent's directory or storage (`src/coordinator-runtime/agent-file.ts`).
+- A file the call names, such as one to send with an event, must be inside the agent's directory or storage (`src/coordinator-runtime/services/shared/agent-file.ts`).
 
 The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way.

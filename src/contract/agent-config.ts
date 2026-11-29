@@ -1,5 +1,5 @@
 // agent.json, in an agent's storage: what the coordinator gives the agent at each start, readable by its owner alone. The coordinator writes it before it
-// starts the agent (coordinator.ts), and the agent's process reads it (agent-runtime/utils/agent-config.ts) and no other config.
+// starts the agent (coordinator-runtime/agents/agent-config.ts), and the agent's process reads it (agent-runtime/utils/agent-config.ts) and no other config.
 
 import { join } from "node:path";
 

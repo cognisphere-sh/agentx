@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { agentFolders, configFile, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project-config.js";
+import { agentFolders, configFile, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project/project-config.js";
 import { agentxDependency, agentxPackage, installedCli, projectAgentX, runCli } from "../project.js";
 import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText, writeJson } from "../templates.js";
 

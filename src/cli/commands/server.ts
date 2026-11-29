@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { publicUrl } from "../../coordinator-runtime/config-values.js";
+import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";

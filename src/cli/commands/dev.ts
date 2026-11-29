@@ -4,7 +4,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { publicUrlVariable } from "../../coordinator-runtime/project-config.js";
+import { publicUrlVariable } from "../../coordinator-runtime/project/project-config.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";

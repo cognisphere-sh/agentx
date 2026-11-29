@@ -3,8 +3,8 @@
 
 import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { basename, join, relative } from "node:path";
-import { storageOf } from "../contract/agent-config.js";
-import { agentXOf } from "./project-config.js";
+import { storageOf } from "../../contract/agent-config.js";
+import { agentXOf } from "../project/project-config.js";
 
 /** The storage of the agent in `agentRoot` as the coordinator sees it: `agentx/storage/<agent>/`. */
 export const centralStorage = (agentRoot: string) => join(agentXOf(agentRoot), "storage", basename(agentRoot));
@@ -25,4 +25,15 @@ export function storageProblem(agentRoot: string): string | undefined {
 	const central = centralStorage(agentRoot);
 	if (!existsSync(storage) || (existsSync(central) && realpathSync(storage) === realpathSync(central))) return undefined;
 	return `${storage} is not a link to ${central}, so the host cannot reach the agent's state. Move its contents there and remove it: agentx makes the link.`;
+}
+
+/**
+ * Makes the agent's storage when it is missing, and whether its storage/ is the central folder the coordinator reads. One that is a folder of its
+ * own is reported, and not run: the coordinator would never see its heartbeat.
+ */
+export function usesCentralStorage(agentRoot: string): boolean {
+	ensureStorage(agentRoot);
+	const problem = storageProblem(agentRoot);
+	if (problem !== undefined) console.error(`${problem} The agent is not run.`);
+	return problem === undefined;
 }

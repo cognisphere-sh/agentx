@@ -6,8 +6,8 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Cron } from "croner";
 import { checkEvent, nameRule, type NewEvent, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
-import { deliverEvent } from "../../deliver-event.js";
-import { forEachAgent, Service, type ServiceContext } from "../../service.js";
+import { deliverEvent } from "../../agents/deliver-event.js";
+import { forEachAgent, Service, type ServiceContext } from "../service.js";
 
 // A fire due longer ago than this was missed, as while agentx serve was down. Fires are looked for each second, so one on time is well within it.
 const lateMs = 60_000;

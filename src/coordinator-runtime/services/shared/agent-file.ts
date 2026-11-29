@@ -3,7 +3,7 @@
 
 import { realpathSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import type { ServiceAgent } from "./service.js";
+import type { ServiceAgent } from "../../agents/agent.js";
 
 /** The real path of the file `path`, from the agent's directory, which `agent` names in a call. Throws when it is no file, or lies outside the agent's directory and storage. */
 export function agentFile(agent: ServiceAgent, path: string): string {

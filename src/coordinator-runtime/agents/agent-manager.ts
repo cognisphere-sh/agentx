@@ -4,7 +4,7 @@
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { agentHungMs, type Control, type ControlState, controlEveryMs, controlFile, heartbeatFile } from "../contract/control-and-heartbeat.js";
+import { agentHungMs, type Control, type ControlState, controlEveryMs, controlFile, heartbeatFile } from "../../contract/control-and-heartbeat.js";
 import { type AgentHost, type HostedAgent, processHost } from "./agent-host.js";
 
 /** Where the agent is: `starting` until its first heartbeat, `failed` after it was started again too often. */

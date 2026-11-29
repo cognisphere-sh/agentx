@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { piCli } from "../agent-runtime/pi/pi-runner.js";
-import { agentXOf } from "../coordinator-runtime/project-config.js";
+import { agentXOf } from "../coordinator-runtime/project/project-config.js";
 
 /**
  * The provider the agent's Pi starts with: `defaultProvider` in its .pi/settings.json, else in the project's agentx/.pi/settings.json; undefined when

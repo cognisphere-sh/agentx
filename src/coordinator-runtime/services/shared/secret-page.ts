@@ -2,9 +2,9 @@
 // once and for a day, and serves the page at the link with `secretRoutes`. The page shows who asks, for what, and the only place the secret goes;
 // opening it changes nothing, so a chat's preview does not use the link up. Once a person submits, the agent's thread hears of it.
 
-import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "./api-server.js";
+import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
 import type { SecretRequest, SecretStore } from "./secret-store.js";
-import type { ServiceContext } from "./service.js";
+import type { ServiceContext } from "../service.js";
 
 // The longest secret the page takes.
 const maxLength = 10_000;

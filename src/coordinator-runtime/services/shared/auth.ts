@@ -3,7 +3,7 @@
 
 import { createHmac } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import { sameText } from "./api-server.js";
+import { sameText } from "../../api-server.js";
 
 /** A way to authenticate a request with a secret. */
 export type AuthScheme = { type: "bearer" } | { type: "header"; header: string } | { type: "hmac-sha256"; header: string; prefix?: string };

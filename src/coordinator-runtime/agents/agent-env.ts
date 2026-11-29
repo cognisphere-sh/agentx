@@ -5,10 +5,10 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { storageOf } from "../contract/agent-config.js";
+import { storageOf } from "../../contract/agent-config.js";
 
 // The commands of agentx's own dependencies, where pnpm links them: `agent-browser`, the browser agentx pins.
-const pinnedCommands = fileURLToPath(new URL("../../node_modules/.bin", import.meta.url));
+const pinnedCommands = fileURLToPath(new URL("../../../node_modules/.bin", import.meta.url));
 
 // The variables of the coordinator's environment an agent's process starts with: what a process needs to run, and nothing of the project's.
 const base = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TZ|LANG|LC_\w+|(HTTPS?|ALL|NO)_PROXY)$/i;

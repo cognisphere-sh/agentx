@@ -6,20 +6,19 @@
 // agent a token of its own.
 
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentConfig, agentConfigFile, type RunnerLimits } from "../contract/agent-config.js";
-import { agentFolders, agentIn, canSendTo, configFile, type ProjectConfig, projectConfig } from "./project-config.js";
-import { centralStorage, ensureStorage, storageProblem } from "./central-storage.js";
-import { agentEnv } from "./agent-env.js";
-import { AgentManager } from "./agent-manager.js";
-import { deliverTo } from "./deliver-event.js";
+import { agentFolders, agentIn, configFile, type ProjectConfig, projectConfig } from "./project/project-config.js";
+import type { ServiceAgent } from "./agents/agent.js";
+import { writeAgentConfig } from "./agents/agent-config.js";
+import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
+import { AgentManager } from "./agents/agent-manager.js";
+import { deliverTo } from "./agents/deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
 import { nameRule } from "../contract/event-and-inbox.js";
-import { configVariables, envValues, publicUrl, resolved } from "./config-values.js";
-import { loadProjectService, projectServices } from "./project-services.js";
-import type { ServiceAgent, ServiceContext } from "./service.js";
-import { ServiceRunner } from "./service-runner.js";
+import { configVariables, envValues, publicUrl, resolved } from "./project/config-values.js";
+import { loadProjectService, projectServices } from "./services/project-services.js";
+import type { ServiceContext } from "./services/service.js";
+import { ServiceRunner } from "./services/service-runner.js";
 import { builtInServices, type ServiceClass } from "./services/services.js";
 
 /** Runs the agents and the services of the project's `agentx/` directory, and serves on 127.0.0.1. */
@@ -80,26 +79,9 @@ export class Coordinator {
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
 		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
-		for (const { agent, token } of tokens) {
-			const env = agentEnv(agent.root, resolved(this.config.agents[agent.name]?.env ?? {}, values) as Record<string, string>);
-			const config: AgentConfig = { url, token, canSendTo: canSendTo(agent.root), env, runner: this.runnerOf(agent.name) };
-			writeFileSync(join(agent.storage, agentConfigFile), JSON.stringify(config), { mode: 0o600 });
-		}
+		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
 		for (const agent of this.agents) agent.start();
 		return url;
-	}
-
-	// The limits of the process of the agent `name`: its `runner` in agentx.json over the defaults, key by key. A value that is not a number above 0 is
-	// reported, and the default used.
-	private runnerOf(name: string): RunnerLimits {
-		const limits: RunnerLimits = { maxThreads: 4, stallSeconds: 600 };
-		for (const key of Object.keys(limits) as (keyof RunnerLimits)[]) {
-			const given = this.config.agents[name]?.runner?.[key];
-			if (given === undefined) continue;
-			if (typeof given === "number" && given > 0) limits[key] = given;
-			else console.error(`${configFile(this.agentX)}: agents.${name}.runner.${key} must be a number above 0; ${limits[key]} is used.`);
-		}
-		return limits;
 	}
 
 	// The agents as a service knows them.
@@ -222,12 +204,3 @@ export class Coordinator {
 
 // A route as `GET /routes` lists it.
 const describe = ({ method, path, access = "private", summary }: Route) => ({ method, path: `/${path}`, access, summary });
-
-// Makes the agent's storage when it is missing, and whether its storage/ is the central folder the coordinator reads. One that is a folder of its own
-// is not run: the coordinator would never see its heartbeat.
-function usesCentralStorage(root: string): boolean {
-	ensureStorage(root);
-	const problem = storageProblem(root);
-	if (problem !== undefined) console.error(`${problem} The agent is not run.`);
-	return problem === undefined;
-}

@@ -10,9 +10,9 @@ import { basename } from "node:path";
 import { Agent, buildConnector, FormData, fetch, type RequestInit, type Response } from "undici";
 import { withoutBlockTag } from "../../../contract/event-and-inbox.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
-import { agentFile } from "../../agent-file.js";
-import { fields } from "../../auth.js";
-import { Service, type ServiceContext } from "../../service.js";
+import { agentFile } from "../shared/agent-file.js";
+import { fields } from "../shared/auth.js";
+import { Service, type ServiceContext } from "../service.js";
 
 // An agent's bot.
 interface Bot {

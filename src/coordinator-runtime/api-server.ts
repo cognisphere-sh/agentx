@@ -6,7 +6,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isThreadId, nameRule } from "../contract/event-and-inbox.js";
-import type { ServiceAgent } from "./service.js";
+import type { ServiceAgent } from "./agents/agent.js";
 
 // What every route has.
 interface RouteBase {

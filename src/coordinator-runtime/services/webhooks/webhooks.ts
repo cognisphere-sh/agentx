@@ -7,12 +7,13 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
-import { hasWorkflow } from "../../deliver-event.js";
+import { hasWorkflow } from "../../agents/deliver-event.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
-import { authentic } from "../../auth.js";
-import { askSecret, escaped, notAsked, secretRoutes } from "../../secret-page.js";
-import { SecretStore } from "../../secret-store.js";
-import { forEachAgent, Service, type ServiceAgent, type ServiceContext } from "../../service.js";
+import { authentic } from "../shared/auth.js";
+import { askSecret, escaped, notAsked, secretRoutes } from "../shared/secret-page.js";
+import { SecretStore } from "../shared/secret-store.js";
+import type { ServiceAgent } from "../../agents/agent.js";
+import { forEachAgent, Service, type ServiceContext } from "../service.js";
 import { deleteHook, dropToken, existing, type HookSettings, type Hooks, hookLog, hookToken, issueHook, lastLogLine, loadHooks, type Respond, respondOf, setHook, usableHook, type Verify, verifyOf } from "./hooks.js";
 
 // One answer for no such agent, no such hook and a wrong token, so a caller learns nothing from it.

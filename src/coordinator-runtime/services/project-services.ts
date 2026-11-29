@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Route } from "./api-server.js";
+import type { Route } from "../api-server.js";
 import type { ServiceDefinition } from "./service.js";
 
 /** The project's services: the folders of `agentx/services/` that hold an `index.ts`, by name. */

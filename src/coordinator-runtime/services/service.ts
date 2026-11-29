@@ -2,18 +2,10 @@
 // onStart, polls with `context.every`, declares its API in `routes`, served under /services/<name>/, and stops in onStop, after the agents have stopped. Its config
 // is its entry in agentx.json, whose "$NAME" values, its secrets among them, come from the environment or agentx/.env.
 
-import type { EventFile } from "./deliver-event.js";
-import type { NewEvent } from "../contract/event-and-inbox.js";
-import type { Route } from "./api-server.js";
-
-/** An agent the coordinator runs, as a service sees it. */
-export interface ServiceAgent {
-	name: string;
-	/** Its directory. */
-	root: string;
-	/** Its storage folder, in the project's central storage. */
-	storage: string;
-}
+import type { ServiceAgent } from "../agents/agent.js";
+import type { EventFile } from "../agents/deliver-event.js";
+import type { NewEvent } from "../../contract/event-and-inbox.js";
+import type { Route } from "../api-server.js";
 
 /** What a service is given at start. */
 export interface ServiceContext {

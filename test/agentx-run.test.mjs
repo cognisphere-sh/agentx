@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { deliverEvent } from "../dist/coordinator-runtime/deliver-event.js";
+import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { agentx, editSettings, events, inboxEvents, onQueueFile, person, relayFor, scratch, sendEvent, until } from "./project.mjs";
 

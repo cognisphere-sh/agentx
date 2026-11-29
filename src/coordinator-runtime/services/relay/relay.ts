@@ -4,12 +4,12 @@
 // Whom the sender may send to comes from the project's agentx.json, never from the call.
 
 import { type AgentRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
-import { agentFile } from "../../agent-file.js";
-import { deliverEvent } from "../../deliver-event.js";
-import { Service } from "../../service.js";
+import { agentFile } from "../shared/agent-file.js";
+import { deliverEvent } from "../../agents/deliver-event.js";
+import { Service } from "../service.js";
 import { nameRule, type NewEvent } from "../../../contract/event-and-inbox.js";
-import { agentIn, agentXOf, canSendTo } from "../../project-config.js";
-import { missingWorkflow } from "../../deliver-event.js";
+import { agentIn, agentXOf, canSendTo } from "../../project/project-config.js";
+import { missingWorkflow } from "../../agents/deliver-event.js";
 
 // What an agent sends the relay: an event, the agent it is for, and its files.
 interface Sending {

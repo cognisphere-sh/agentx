@@ -4,6 +4,7 @@
 export { callService } from "./agent-runtime/coordinator-call.js";
 export type { Event, Router, RouteResult } from "./agent-runtime/events/event-router.js";
 export type { Workflow, WorkflowContext } from "./agent-runtime/workflows/workflows.js";
-export type { EventFile } from "./coordinator-runtime/deliver-event.js";
+export type { EventFile } from "./coordinator-runtime/agents/deliver-event.js";
 export type { AgentRequest, ApiRequest, ApiResponse, Route } from "./coordinator-runtime/api-server.js";
-export type { ServiceAgent, ServiceContext, ServiceDefinition } from "./coordinator-runtime/service.js";
+export type { ServiceAgent } from "./coordinator-runtime/agents/agent.js";
+export type { ServiceContext, ServiceDefinition } from "./coordinator-runtime/services/service.js";

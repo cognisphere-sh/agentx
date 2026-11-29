@@ -4,8 +4,8 @@
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { nameRule } from "../contract/event-and-inbox.js";
-import { type RunnerLimits } from "../contract/agent-config.js";
+import { nameRule } from "../../contract/event-and-inbox.js";
+import { type RunnerLimits } from "../../contract/agent-config.js";
 
 /** The project's `agentx/` directory, from the agent in `agentRoot`, which is agentx/agents/<name>. The coordinator's and the CLI's: an agent reaches nothing above its own directory. */
 export const agentXOf = (agentRoot: string) => dirname(dirname(agentRoot));

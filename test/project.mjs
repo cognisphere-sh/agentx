@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { callCoordinator, callService } from "../dist/agent-runtime/coordinator-call.js";
 import { readAgentConfig } from "../dist/agent-runtime/utils/agent-config.js";
-import { agentEnv } from "../dist/coordinator-runtime/agent-env.js";
+import { agentEnv } from "../dist/coordinator-runtime/agents/agent-env.js";
 import { markerId, pendingMarkers } from "../dist/contract/event-and-inbox.js";
 import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
-import { deliverTo } from "../dist/coordinator-runtime/deliver-event.js";
+import { deliverTo } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { ComposioService } from "../dist/coordinator-runtime/services/composio/composio.js";
 import { RelayService } from "../dist/coordinator-runtime/services/relay/relay.js";
 

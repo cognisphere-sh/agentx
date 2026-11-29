@@ -1,7 +1,7 @@
 // The services agentx has, always on, in the order they start. Each one's config is its entry under `services` in agentx.json, and one that lacks
 // what it needs, such as the project's address or a key, is off alone.
 
-import type { Service } from "../service.js";
+import type { Service } from "./service.js";
 import { ApiService } from "./api/api.js";
 import { ComposioService } from "./composio/composio.js";
 import { RelayService } from "./relay/relay.js";

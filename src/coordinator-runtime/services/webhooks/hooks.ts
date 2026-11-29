@@ -5,8 +5,8 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type AuthScheme, authScheme, fields } from "../../auth.js";
-import { readPrivate, writePrivate } from "../../secret-store.js";
+import { type AuthScheme, authScheme, fields } from "../shared/auth.js";
+import { readPrivate, writePrivate } from "../shared/secret-store.js";
 
 /** How a webhook checks that a request is its service's: by a scheme, with its signing secret, which a person submitted for it. */
 export type Verify = AuthScheme & {

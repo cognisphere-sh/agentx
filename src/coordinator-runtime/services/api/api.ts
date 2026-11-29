@@ -7,12 +7,13 @@
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { nameRule } from "../../../contract/event-and-inbox.js";
-import { agentFile } from "../../agent-file.js";
+import { agentFile } from "../shared/agent-file.js";
 import { type AgentRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
-import { type AuthScheme, authHeader, authScheme, fields, schemeText } from "../../auth.js";
-import { askSecret, escaped, notAsked, secretRoutes } from "../../secret-page.js";
-import { SecretStore } from "../../secret-store.js";
-import { Service, type ServiceAgent, type ServiceContext } from "../../service.js";
+import { type AuthScheme, authHeader, authScheme, fields, schemeText } from "../shared/auth.js";
+import { askSecret, escaped, notAsked, secretRoutes } from "../shared/secret-page.js";
+import { SecretStore } from "../shared/secret-store.js";
+import type { ServiceAgent } from "../../agents/agent.js";
+import { Service, type ServiceContext } from "../service.js";
 
 // How long an API may take to answer, in ms.
 const timeoutMs = 60_000;

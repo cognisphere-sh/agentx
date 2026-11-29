@@ -9,8 +9,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
-import { fields } from "../../auth.js";
-import { Service, type ServiceContext } from "../../service.js";
+import { fields } from "../shared/auth.js";
+import { Service, type ServiceContext } from "../service.js";
 import { type ComposioAgent, composioAgents } from "./composio-agents.js";
 import { ComposioSessions } from "./composio-sessions.js";
 import { subscribe } from "./composio-subscription.js";
