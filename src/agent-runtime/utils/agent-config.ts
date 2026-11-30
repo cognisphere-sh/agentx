@@ -1,4 +1,4 @@
-// The agent's side of agent.json (contract/agent-config.ts): what the coordinator gave the agent at this start.
+// The agent's side of agent.json (contract/agent-config.ts): what the coordinator gave the agent when agentx serve started.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

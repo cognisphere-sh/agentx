@@ -6,45 +6,41 @@ import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { baseEnv } from "./agent-env.js";
 
 /** An agent a host runs. */
 export interface HostedAgent {
 	/** What the host calls it, for `/agents`: a process id here. */
 	id: number | null;
-	/** Ends it hard, with all it started, as for one that is hung. */
+	/** Ends it hard, as for one that is hung. What it started ends by itself, once it finds the agent gone. */
 	kill(): void;
 }
 
 /** Runs agents. */
 export interface AgentHost {
-	/** Starts the agent in `root`; `onExit` hears how it ended, in a few words. */
+	/** Starts the agent in `root`; `onExit` hears how it ended, in a few words, also when it could not start. */
 	start(root: string, onExit: (how: string) => void): HostedAgent;
 }
 
 // The agent runtime's own entry, run with this Node, so the agent runs the same agentx as the coordinator, without the CLI.
 const agentProcess = fileURLToPath(new URL("../../agent-runtime/supervisor/agent-process.js", import.meta.url));
 
+// The variables of the coordinator's environment an agent's process starts with: what a process needs to run on this machine, which only its
+// host knows, and nothing of the project's. What agentx decides is in the agent's agent.json (agent-config.ts).
+const base = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TZ|LANG|LC_\w+|(HTTPS?|ALL|NO)_PROXY)$/i;
+
 /** A host that runs each agent as a process of this machine, in the agent's directory: `entry` with this Node. */
 export const processHost = (entry = agentProcess): AgentHost => ({
 	start(root, onExit) {
 		const name = basename(root);
-		// A process group of its own, so a terminal's Ctrl-C reaches only the coordinator, which decides what it means, and a kill takes what it started too.
-		// Nothing of the coordinator's environment but what a process needs: the rest of the agent's variables are in its agent.json.
-		const child = spawn(process.execPath, [entry], { cwd: root, env: baseEnv(), detached: true, stdio: ["ignore", "pipe", "pipe"] });
+		const env = Object.fromEntries(Object.entries(process.env).filter(([variable]) => base.test(variable)));
+		// A process group of its own, so a terminal's Ctrl-C reaches only the coordinator, which decides what it means.
+		const child = spawn(process.execPath, [entry], { cwd: root, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 		createInterface({ input: child.stdout }).on("line", (line) => console.log(`${name}: ${line}`));
 		createInterface({ input: child.stderr }).on("line", (line) => console.error(`${name}: ${line}`));
-		child.once("error", (error) => console.error(`${name}: could not start: ${error.message}`));
+		// A process that could not be made has no id and never exits, so this is its end. Any other error, such as of a kill, ends nothing.
+		child.once("error", (error) => (child.pid === undefined ? onExit(`could not start: ${error.message}`) : console.error(`${name}: ${error.message}`)));
 		child.once("exit", (code, signal) => onExit(signal === null ? `exited with code ${code}` : `stopped by ${signal}`));
-		return {
-			id: child.pid ?? null,
-			kill() {
-				try {
-					if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-				} catch {
-					// It has just ended.
-				}
-			},
-		};
+		// Never for one that has no id: a kill of a process that was not made would signal the coordinator's own group.
+		return { id: child.pid ?? null, kill: () => void (child.pid !== undefined && child.kill("SIGKILL")) };
 	},
 });

@@ -1,7 +1,7 @@
 // Coordinator: the one always-running process of a project, which `agentx serve` starts. It runs every agent with an AgentManager, and the services:
 // agentx's, such as the relay that delivers between agents and the scheduler, always on (services/), and the project's own in agentx/services/,
 // which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with its "$NAME" values (config-values.ts). It
-// owns the API server: its own routes, which control the agents, and each service's routes under /services/<name>/. It is
+// owns the API server: its own routes, which say how the agents are, and each service's routes under /services/<name>/. It is
 // the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every
 // agent a token of its own.
 
@@ -12,7 +12,7 @@ import type { ServiceAgent } from "./agents/agent.js";
 import { writeAgentConfig } from "./agents/agent-config.js";
 import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
 import { AgentManager } from "./agents/agent-manager.js";
-import { deliverTo } from "./agents/deliver-event.js";
+import { deliverEvent } from "./agents/deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
 import { nameRule } from "../contract/event-and-inbox.js";
 import { configVariables, envValues, publicUrl, resolved } from "./project/config-values.js";
@@ -75,7 +75,7 @@ export class Coordinator {
 		for (const runner of this.services) await runner.start(this.contextFor(runner, values));
 		this.routes = this.routesNow();
 		const token = resolved(this.config.apiToken, values);
-		// A token per agent, new at each start, so an agent's route knows its caller and one agent cannot call as another.
+		// A token per agent, new at each start of agentx serve, so an agent's route knows its caller and one agent cannot call as another.
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
 		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
@@ -97,7 +97,11 @@ export class Coordinator {
 			storage: join(this.agentX, "storage"),
 			publicUrl: this.publicUrl,
 			stopping: () => this.stopping !== undefined,
-			deliver: (agent, event, files = [], sentAt) => deliverTo(this.agentX, agent, event, { facts: { "agentX-Service": runner.name }, files, sentAt }),
+			deliver: (agent, event, files = [], sentAt) => {
+				const root = agentIn(this.agentX, agent);
+				if (root === undefined) throw new Error(`This project has no agent "${agent}".`);
+				return deliverEvent(root, event, { facts: { "agentX-Service": runner.name }, files, sentAt });
+			},
 		};
 	}
 
@@ -160,14 +164,11 @@ export class Coordinator {
 		return this.stopping;
 	}
 
-	// The coordinator's own routes: its health, open to the host's health check; the agents, which a person controls through the web app; and the list of every route.
+	// The coordinator's own routes: its health, open to the host's health check; how each agent is, for the project's own systems; and the list of every route.
 	private ownRoutes(): Route[] {
 		return [
 			{ method: "GET", path: "health", access: "public", summary: "200 while agentx serve runs.", handle: () => ({ status: 200, body: { ok: true } }) },
 			{ method: "GET", path: "agents", summary: "Each agent's state; 503 unless every agent is running or stopped.", handle: () => this.agentStates() },
-			{ method: "POST", path: "agents/:agent/start", summary: "Starts a stopped or failed agent.", handle: ({ params }) => this.control(params.agent, (agent) => agent.start()) },
-			{ method: "POST", path: "agents/:agent/stop", summary: "Stops an agent once its running work is done.", handle: ({ params }) => this.control(params.agent, (agent) => void agent.stop()) },
-			{ method: "POST", path: "agents/:agent/restart", summary: "Stops an agent once its running work is done, then starts it.", handle: ({ params }) => this.control(params.agent, (agent) => agent.restart()) },
 			{ method: "GET", path: "routes", summary: "Every route of the API.", handle: () => ({ status: 200, body: { routes: this.routes.map(describe) } }) },
 			{
 				method: "GET",
@@ -186,19 +187,10 @@ export class Coordinator {
 		);
 	}
 
-	// For a monitor that alerts a person: an agent stopped on purpose is not a fault.
+	// For a monitor that alerts a person: an agent that agentx serve has stopped, as it stops itself, is not a fault.
 	private agentStates(): ApiResponse {
 		const agents = this.agents.map((agent) => agent.status());
 		return { status: agents.every((agent) => agent.state === "running" || agent.state === "stopped") ? 200 : 503, body: { agents } };
-	}
-
-	// Acts on the agent `name`, and answers with its state, at once: a stop goes on in the background, as the agent drains.
-	private control(name: string, act: (agent: AgentManager) => void): ApiResponse {
-		const agent = this.agents.find((manager) => manager.agent === name);
-		if (agent === undefined) return { status: 404, body: { error: `This project runs no agent "${name}".` } };
-		if (this.stopping !== undefined) return { status: 409, body: { error: "agentx serve is stopping." } };
-		act(agent);
-		return { status: 202, body: agent.status() };
 	}
 }
 

@@ -2,7 +2,7 @@
 name: schedules
 description: How to make yourself act at set times with schedules, cron patterns that send you events, and how to poll a service on a schedule to learn what is new in it. Read it before you write or change .pi/knowledge/schedules/schedules.json, and when an event says a schedule was skipped or did not fire.
 metadata:
-  version: 6
+  version: 7
 ---
 
 # Schedules
@@ -46,4 +46,6 @@ Each poll is a tool call, so poll no more often than you need. A failed run is r
 
 ## When a schedule breaks
 
-A broken entry is skipped, and the rest still fire. A file that is not valid JSON skips them all. A fire that is refused, such as one for a workflow you do not have, is not sent. Each time, an event on `main` says why, once for each problem. Fix the entry or the file; the fix applies within a second.
+A broken entry is skipped, and the rest still fire. A file that is not valid JSON skips them all. A fire that could not be put into your inbox did not fire. Each time, an event on `main` says why, once for each problem. Fix the entry or the file; the fix applies within a second.
+
+A schedule for a workflow you do not have still fires: each fire is an event that fails with "workflow not found", told on `main`. Write the workflow, or take the schedule out.

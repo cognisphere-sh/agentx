@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { callCoordinator, callService } from "../dist/agent-runtime/coordinator-call.js";
 import { readAgentConfig } from "../dist/agent-runtime/utils/agent-config.js";
-import { agentEnv } from "../dist/coordinator-runtime/agents/agent-env.js";
+import { agentEnv } from "../dist/coordinator-runtime/agents/agent-config.js";
 import { markerId, pendingMarkers } from "../dist/contract/event-and-inbox.js";
 import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
-import { deliverTo } from "../dist/coordinator-runtime/agents/deliver-event.js";
+import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { ComposioService } from "../dist/coordinator-runtime/services/composio/composio.js";
 import { RelayService } from "../dist/coordinator-runtime/services/relay/relay.js";
 
@@ -154,7 +154,7 @@ export async function send(project, ...args) {
 	const options = { agent: { type: "string", default: basename(project.agent) }, "thread-id": { type: "string" }, key: { type: "string" }, meta: { type: "string", multiple: true, default: [] } };
 	const { values, positionals } = parseArgs({ args, allowPositionals: true, options });
 	const metadata = Object.fromEntries(values.meta.map((entry) => entry.split(/=(.*)/s).slice(0, 2)));
-	return deliverTo(join(project.agent, "..", ".."), values.agent, { threadId: values["thread-id"], key: values.key, content: positionals.join(" "), metadata });
+	return deliverEvent(join(project.agent, "..", values.agent), { threadId: values["thread-id"], key: values.key, content: positionals.join(" "), metadata });
 }
 
 /**

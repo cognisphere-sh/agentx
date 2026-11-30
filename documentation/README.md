@@ -58,6 +58,7 @@ One file per module, each fact in one file. The rules for code and docs are in [
 |---|---|
 | [CLI](architecture/cli.md) | The developer's commands: create, upgrade and run a project |
 | [The contract](architecture/contract.md) | What passes between the coordinator and an agent; read it before either runtime |
+| [Agents](architecture/coordinator-runtime/agents.md) | The coordinator's side: keeping the agents running, how each is, delivering events |
 | [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its process, its time, its browser |
 | [Events](architecture/agent-runtime/events.md) | An agent's inbox, its queue and its router |
 | [Workflows](architecture/agent-runtime/workflows.md) | Events handled by a script, with no model |
@@ -65,4 +66,4 @@ One file per module, each fact in one file. The rules for code and docs are in [
 | [Pi package](architecture/agent-runtime/pi-package.md) | What Pi loads into every agent: the prompt, extensions and skills |
 | [Pi reference](architecture/agent-runtime/pi-reference.md) | What agentx relies on in Pi, checked in Pi's source |
 
-Not moved here yet, in the old docs: [the coordinator and its services](../docs/architecture/coordinator-runtime/README.md), [the agent's directory](../docs/architecture/agent-runtime/agent/README.md) and the [user guides](../docs/README.md#user-guides).
+Not moved here yet, in the old docs: [the rest of the coordinator and its services](../docs/architecture/coordinator-runtime/README.md), [the agent's directory](../docs/architecture/agent-runtime/agent/README.md) and the [user guides](../docs/README.md#user-guides).

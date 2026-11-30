@@ -15,7 +15,7 @@ The code is `src/contract/`. Both runtimes import it, it imports neither, and th
 
 | Direction | Carrier | Says | Code in `src/contract/` |
 |---|---|---|---|
-| to the agent | `storage/agent.json` | What the agent gets, once per start | `agent-config.ts`, which also says where storage is |
+| to the agent | `storage/agent.json` | What the agent gets, read at each start | `agent-config.ts`, which also says where storage is |
 | to the agent | `storage/workspace/inbox/` | Events: their fields and rules, and [the inbox's format](agent-runtime/events.md#the-inbox) | `event-and-inbox.ts` |
 | to the agent | `storage/control.json` | What to do, and that the coordinator is alive | `control-and-heartbeat.ts` |
 | to the coordinator | `storage/heartbeat` | That the agent's process is alive | `control-and-heartbeat.ts` |
@@ -27,7 +27,7 @@ Outside the contract's code:
 |---|---|---|
 | to the agent | the host | Start, and kill hard. Drain and stop go through `control.json` |
 | to the coordinator | the host | That the process ended, and how. Its output, a line at a time, into the coordinator's log |
-| both ways | the agent's `.pi/knowledge/` | The coordinator reads the agent's schedules, webhooks and list of workflows (it refuses an event for a workflow the agent lacks). The webhooks service writes `webhooks.json` there. It is outside `storage/`, so a sandbox host needs the agent's directory too |
+| both ways | the agent's directory | The coordinator reaches into it in four cases: whether `.pi/settings.json` is there, which makes a folder an agent; the scheduler reads `.pi/knowledge/schedules/schedules.json`; the webhooks service reads and writes `.pi/knowledge/webhooks/webhooks.json`; and a service reads a file the agent names in a call. It also makes the `storage` link there. All of it is outside `storage/`, so a sandbox host needs the agent's directory too |
 | from the CLI to the agent | `agentx/.pi/` and the project's `node_modules/` | The model login and the pinned commands. A sandbox mounts them |
 
 Each service owns its routes and what they take, such as the body of the relay's `send`.
@@ -55,17 +55,14 @@ stateDiagram-v2
   running --> restarting: its process ended by itself, or had no heartbeat for a minute and was killed
   starting --> restarting: the same
   restarting --> starting: after 1 s, doubled each time, up to a minute
-  restarting --> failed: 5 restarts with no 10-minute run between
   running --> stopping: control.json says drain or stop
   stopping --> stopped: its process ended
-  stopped --> starting: started again
-  failed --> starting: started again
 ```
 
 1. **Start.** The coordinator writes `control.json` with `run` and has its host start the agent. The agent's process reads `agent.json`, sets its variables and runs its three loops ([the agent's process](agent-runtime/runtime.md#the-agents-process)).
 2. **Alive.** Each side writes its file on a timer, and acts when the other's goes stale ([below](#controljson-and-heartbeat)).
 3. **Stop.** The coordinator writes `drain`: the agent takes no new work, finishes what runs and exits. Or `stop`: it ends running work now, and is killed if still running 10 s later.
-4. **Restart.** An agent whose process ends unasked is started again. A person stops, starts or restarts one with `POST /agents/<name>/stop`, `/start` or `/restart` and the API token. Stop and restart drain.
+4. **Restart.** An agent whose process ends unasked is started again, however often; a run of 10 minutes sets the wait back to 1 s. A stopped agent starts again when `agentx serve` does ([agents](coordinator-runtime/agents.md)).
 
 ### An event
 
@@ -96,7 +93,7 @@ An agent's runtime state is `storage/` in its directory. It is a link to the pro
 
 ```
 storage/
-  agent.json            what the coordinator gave the agent at this start
+  agent.json            what the coordinator gave the agent when agentx serve started
   control.json          what the coordinator tells it to do, and when
   heartbeat             when the agent's process last wrote it
   event_queue.db        the event queue
@@ -107,7 +104,7 @@ storage/
   workspace/            its other working files, and the harness's: workflow-logs/, webhook-logs/, browser/
 ```
 
-- `agentx init-agent` makes the folder and the link; `agentx serve` makes them again when they are missing, as after a fresh clone.
+- `agentx init-agent` makes the folder and the link; `agentx serve` makes them again when they are missing, as after a fresh clone, and the link again when it leads nowhere.
 - A `storage/` that is a folder of its own, not the link, is never moved or deleted, and its agent is not run: the coordinator would not see its heartbeat.
 
 <a id="agentjson"></a>
@@ -119,12 +116,12 @@ The coordinator writes it before it starts the agent (`src/coordinator-runtime/a
 | Key | Value |
 |---|---|
 | `url` | Where the agent reaches the coordinator |
-| `token` | The agent's own token, new at each start |
+| `token` | The agent's own token, new at each start of `agentx serve` |
 | `canSendTo` | The agents it may send events to, each with its description, which its system prompt lists. From `agents.<name>.canSendTo` in `agentx.json`; every other agent when that is unset |
 | `env` | The variables of its processes |
 | `runner` | The limits of its process |
 
-**`env`.** The agent's process sets these on itself, so every process it starts has them: Pi, its router, its workflows and their commands. The coordinator builds them (`src/coordinator-runtime/agents/agent-env.ts`); agentx's win over the agent's own.
+**`env`.** The agent's process sets these on itself, so every process it starts has them: Pi, its router, its workflows and their commands. The coordinator builds them (`src/coordinator-runtime/agents/agent-config.ts`); agentx's win over the agent's own.
 
 | Variable | Value | Why |
 |---|---|---|
@@ -134,7 +131,7 @@ The coordinator writes it before it starts the agent (`src/coordinator-runtime/a
 | `AGENTX_AGENT` | the agent's name | The `agentx` command, which is for people, refuses inside an agent |
 | `AGENT_BROWSER_…` | see [the browser](agent-runtime/runtime.md#browser) | `agent-browser` is the agent's own browser |
 
-Nothing else of the coordinator's environment reaches an agent, except what any process needs: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TZ`, `LANG`, `LC_*` and the proxy variables. So list what an agent's commands need, such as a cloud profile, in its `env`, and save a model provider's key with `agentx login --api-key`.
+Nothing else of the coordinator's environment reaches an agent, except what any process needs, which its host gives it: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TZ`, `LANG`, `LC_*` and the proxy variables. So list what an agent's commands need, such as a cloud profile, in its `env`, and save a model provider's key with `agentx login --api-key`.
 
 **`runner`.** From `agents.<name>.runner` in `agentx.json`, which `init-agent` writes with the defaults. A value that is not a number above 0 is logged, and the default used.
 
@@ -155,7 +152,8 @@ A change to `agentx.json` reaches a running agent when `agentx serve` starts aga
 The limits are in `control-and-heartbeat.ts`, so both sides use the same:
 
 - `control.json` is written beside and renamed, so it is never read half written. One older than 30 s, or missing, means the coordinator is gone, and the agent stops as if told `stop`.
-- An agent is `starting` until its first heartbeat. With none for a minute, the coordinator kills it and starts it again.
+- An agent is `starting` until its first heartbeat. With none for a minute, the coordinator kills it, also while it drains, and starts it again unless it was told to stop.
+- The heartbeat is written beside and renamed too, so the coordinator never reads an empty one.
 
 ## A call to the coordinator
 

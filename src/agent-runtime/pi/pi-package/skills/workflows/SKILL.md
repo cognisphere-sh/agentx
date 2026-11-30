@@ -2,7 +2,7 @@
 name: workflows
 description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 10
+  version: 11
 ---
 
 # Workflows
@@ -63,7 +63,7 @@ It resolves to the route's answer and throws its refusal. The fifth argument nam
 
 ## When a run fails
 
-A failed run is never run again by itself, since it may have done part of its work. An event on the babysitter thread says why and where its log is. A run also fails when it takes longer than `timeoutSeconds`, when the agent's process stopped during it ("cut off"), or when its workflow was removed after the event was routed to it (told on `main`).
+A failed run is never run again by itself, since it may have done part of its work. An event on the babysitter thread says why and where its log is. A run also fails when it takes longer than `timeoutSeconds`, when the agent's process stopped during it ("cut off"), or when you have no workflow of its name, as when an event is sent to `workflow.<name>` before the workflow is written or after it was removed ("workflow not found", told on `main`).
 
 1. Read the log and the script.
 2. Fix the script.

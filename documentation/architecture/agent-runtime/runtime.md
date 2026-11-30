@@ -48,7 +48,6 @@ agentx has no code around it, only these variables of [`agent.json`](../contract
 | Variable | Value | Why |
 |---|---|---|
 | `AGENT_BROWSER_PROFILE` | `storage/workspace/browser/profile` | One Chrome profile per agent, which keeps what sites store, such as a sign-in |
-| `AGENT_BROWSER_SESSION` | `default` | One Chrome on the profile, for every thread |
 | `AGENT_BROWSER_NAMESPACE` | `agentx-` and 12 hex digits of a hash of the agent's directory | Its sockets go in `~/.agent-browser/namespaces/<namespace>/`, so two agents never share a browser |
 | `AGENT_BROWSER_DOWNLOAD_PATH` | `storage/workspace/browser/downloads` | Downloads stay in the agent's storage |
 | `AGENT_BROWSER_SCREENSHOT_DIR` | `storage/workspace/browser/screenshots` | So do screenshots |

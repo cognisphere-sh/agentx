@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -27,7 +27,7 @@ before(async () => {
 after(() => model.close());
 
 /** Limits that make a test of the AgentManager quick. */
-const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, maxRestarts: 5, checkMs: 50, stopMs: 100 };
+const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, checkMs: 50, stopMs: 100 };
 
 /** An AgentManager for a scratch agent directory whose process runs `script`, stopped when the test ends. */
 function manager(t, script) {
@@ -39,11 +39,26 @@ function manager(t, script) {
 	return { root, managed };
 }
 
-test("an agent whose process always exits at once is started again with a backoff, and failed after 5 restarts", async (t) => {
+test("an agent whose process always exits at once is started again, however often: it is never given up", async (t) => {
 	const { managed } = manager(t, "process.exit(3);");
 	managed.start();
-	await until(() => managed.status().state === "failed", 5000);
-	assert.deepEqual([managed.status().restarts, managed.status().lastExit], [5, "exited with code 3"]);
+	// Past the five restarts after which an agent used to stay down.
+	await until(() => managed.status().restarts > 6, 5000);
+	assert.equal(managed.status().lastExit, "exited with code 3");
+	assert.ok(["starting", "restarting"].includes(managed.status().state));
+});
+
+test("an agent whose process cannot be made is taken as ended: it is tried again, and a stop does not wait for it", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "agentx-manager-"));
+	mkdirSync(join(dir, "storage"));
+	// Its directory is not there, so no process is made for it.
+	const managed = new AgentManager(join(dir, "gone"), join(dir, "storage"), processHost(join(dir, "process.mjs")), quick);
+	t.after(() => managed.stop(true));
+	managed.start();
+	await until(() => managed.status().restarts >= 2, 5000);
+	assert.match(managed.status().lastExit, /^could not start: .*ENOENT/);
+	await managed.stop();
+	assert.equal(managed.status().state, "stopped");
 });
 
 test("a process is starting until it writes a heartbeat, and one that stops writing it is killed and started again", async (t) => {
@@ -62,6 +77,26 @@ test("a process is starting until it writes a heartbeat, and one that stops writ
 	assert.match(managed.status().lastExit, /^was hung: no heartbeat for 0\.4 s, and was killed$/);
 	await until(() => managed.status().pid !== null && managed.status().pid !== first, 5000);
 	assert.equal(alive(first), false);
+});
+
+test("an agent told to finish its work is still watched: one that goes on writing its heartbeat is left to finish, and one that stops is killed", async (t) => {
+	// Neither obeys control.json. The first writes its heartbeat for as long as it runs.
+	const working = manager(t, `import { writeFileSync } from "node:fs"; setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50);`).managed;
+	working.start();
+	await until(() => working.status().state === "running", 5000);
+	const pid = working.status().pid;
+	void working.stop();
+	// Longer than a hung agent is given.
+	await sleep(3 * quick.hungMs);
+	assert.deepEqual([working.status().state, working.status().lastExit, alive(pid)], ["stopping", null, true]);
+
+	// The second writes it for its first 300 ms, then never again.
+	const hung = manager(t, `import { writeFileSync } from "node:fs"; const beat = setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50); setTimeout(() => clearInterval(beat), 300); setInterval(() => {}, 1000);`).managed;
+	hung.start();
+	await until(() => hung.status().state === "running", 5000);
+	await hung.stop();
+	assert.equal(hung.status().state, "stopped");
+	assert.match(hung.status().lastExit, /^was hung: no heartbeat for 0\.4 s, and was killed$/);
 });
 
 test("a process that never writes a heartbeat is hung too", async (t) => {
@@ -108,10 +143,6 @@ test("the relay names the sender by its token, takes a file of the agent but non
 	const main = project.agent;
 	const b = addAgent(project, "b");
 	const c = addAgent(project, "c");
-	// d's storage/ is a folder of its own: the host's refusals hold for what the relay delivers too.
-	const d = addAgent(project, "d");
-	unlinkSync(join(d, "storage"));
-	mkdirSync(join(d, "storage"));
 	await relayFor(t, main);
 
 	writeFileSync(join(main, "storage", "workspace", "f.txt"), "the file");
@@ -135,8 +166,7 @@ test("the relay names the sender by its token, takes a file of the agent but non
 	symlinkSync(outside, join(main, "storage", "workspace", "link.txt"));
 	await assert.rejects(sendEvent(main, { content: "x" }, { to: "b", files: [join(main, "storage", "workspace", "link.txt")] }), /is outside the agent's directory and storage/);
 	await assert.rejects(sendEvent(main, { content: "x" }, { to: "b", files: [join(main, "nope.txt")] }), /nope\.txt is not a file\./);
-	// Refused as the host refuses every delivery, and for an agent there is not.
-	await assert.rejects(sendEvent(main, { content: "for d" }, { to: "d" }), /The event was not sent: \S+ is not a link to \S+, so the host cannot reach the agent's state/);
+	// Refused for an agent there is not.
 	await assert.rejects(sendEvent(main, { content: "x" }, { to: "nobody" }), /The event was not sent: this project has no agent "nobody"\./);
 	assert.equal(inboxEvents(b).length, 1);
 	// Sent again with its key: the event that waits in b's inbox is not added twice.
@@ -274,7 +304,7 @@ test("a workflow sends from its babysitter thread, which the receiver answers, a
 	await until(() => events(project.agent).find((found) => found.id === run)?.status === "failed");
 });
 
-test("a schedule fires when its cron pattern is due, once with fireOnce, never when inactive, and missed fires once with catchUp; a broken entry, and a fire the agent refuses, are reported on main", (t) => {
+test("a schedule fires when its cron pattern is due, once with fireOnce, never when inactive, and missed fires once with catchUp; a broken entry is reported on main, and a fire for a workflow the agent lacks is delivered as any other", (t) => {
 	const project = createAgent(model.port);
 	const main = project.agent;
 	// The patterns are in the time zone the coordinator runs in.
@@ -285,7 +315,7 @@ test("a schedule fires when its cron pattern is due, once with fireOnce, never w
 	writeFileSync(
 		list,
 		JSON.stringify({
-			// First, so that a fire it could not send would hold up the others.
+			// For a workflow the agent lacks: it fires as any other, and the agent fails its events.
 			ghost: { cron: "* * * * *", content: "for a workflow the agent lacks", threadId: "workflow.gone" },
 			minutely: { cron: "* * * * *", content: "every minute", threadId: "ticks", metadata: { from: "cron" } },
 			once: { cron: "* * * * *", content: "once", fireOnce: true },
@@ -317,12 +347,9 @@ test("a schedule fires when its cron pattern is due, once with fireOnce, never w
 	const report = inboxEvents(main).find((mail) => mail.event.threadId === "workflow.report");
 	assert.deepEqual([report.event.content, report.event.metadata], ["", { month: "january", pages: 2, source: "schedule" }]);
 	assert.ok(inboxEvents(main).some((mail) => mail.event.content.endsWith('schedule "mute" is skipped: it needs content, the text of its event, unless it runs a workflow.')));
-	// Sent as every sender's events are, the fire for a workflow the agent does not have is refused: it is reported once, and the others fire.
-	assert.deepEqual(fired("for a workflow the agent lacks"), []);
-	assert.deepEqual(
-		inboxEvents(main).filter((mail) => mail.event.key.startsWith("schedule-error:ghost:")).map((mail) => mail.event.content),
-		[`${list}: schedule "ghost" did not fire: Agent "main" has no workflow "gone".`],
-	);
+	// A fire for a workflow the agent does not have is delivered as every other: what a thread means is the agent's to say, and its workflow runner fails the event.
+	assert.deepEqual(fired("for a workflow the agent lacks").map((mail) => mail.event.threadId), ["workflow.gone", "workflow.gone"]);
+	assert.deepEqual(inboxEvents(main).filter((mail) => mail.event.key.startsWith("schedule-error:ghost:")), []);
 
 	// agentx serve was down for three hours: a new coordinator reads what this one kept. Without catchUp the missed fires are skipped; with it, one late fire.
 	new Scheduler(main, join(main, "storage")).tick(t0 + 180 * minute);
@@ -346,16 +373,20 @@ test("the scheduler fires nothing while the coordinator stops", () => {
 	assert.ok(existsSync(join(main, "storage", "schedule-state.json")));
 });
 
-test("a killed agent process is started again; the API stops and starts an agent; a SIGTERM lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
+test("a killed agent process is started again; a SIGTERM lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
 	const project = createAgent(model.port);
 	// An agent whose process stops at once: its queue file cannot be opened.
 	const broken = addAgent(project, "broken");
 	mkdirSync(join(broken, "storage", "event_queue.db"));
 	// A limit that is no number above 0 is reported, and the default used.
 	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, main: { ...config.agents.main, runner: { maxThreads: -1, stallSeconds: 30 } } } }));
+	// An agent.json that was there for every user to read, as from a copy, is the coordinator's user's alone again.
+	writeFileSync(join(project.agent, "storage", "agent.json"), "{}");
+	chmodSync(join(project.agent, "storage", "agent.json"), 0o644);
 	const server = await serve(t, project);
 	assert.match(server.output(), /agents\.main\.runner\.maxThreads must be a number above 0; 4 is used\./);
 	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "agent.json"), "utf8")).runner, { maxThreads: 4, stallSeconds: 30 });
+	assert.equal(statSync(join(project.agent, "storage", "agent.json")).mode & 0o777, 0o600);
 	const pid = await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main" && agent.state === "running")?.pid);
 	const agents = await server.get("/agents");
 	assert.equal(agents.status, 503);
@@ -367,15 +398,6 @@ test("a killed agent process is started again; the API stops and starts an agent
 	assert.equal(restarted.restarts, 1);
 	assert.match(restarted.lastExit, /stopped by SIGKILL/);
 
-	// The API stops and starts an agent, with the API token only. A stopped agent is no fault, so /agents is 503 still only for the broken one.
-	assert.equal((await fetch(`${server.address}/agents/main/stop`, { method: "POST" })).status, 401);
-	assert.equal((await server.post("/agents/nobody/stop")).status, 404);
-	assert.equal((await server.post("/agents/main/stop")).status, 202);
-	await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main").state === "stopped");
-	assert.equal(alive(restarted.pid), false);
-	assert.equal((await server.post("/agents/main/start")).status, 202);
-	const again = await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main" && agent.state === "running"));
-	assert.equal(again.restarts, 0);
 
 	const id = await send(project, "--thread-id", "main", "[sleep 2] finish me");
 	await until(() => events(project.agent).find((found) => found.id === id)?.entryId);
@@ -383,7 +405,7 @@ test("a killed agent process is started again; the API stops and starts an agent
 	server.child.kill("SIGTERM");
 	assert.equal(await server.exited, 0);
 	assert.equal(events(project.agent).find((found) => found.id === id).status, "done");
-	assert.equal(alive(again.pid), false);
+	assert.equal(alive(restarted.pid), false);
 });
 
 test("killing agentx serve ends the agents' processes, once they have not heard from it for half a minute", async (t) => {
@@ -454,7 +476,7 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	assert.deepEqual(await call("GET", "/services/probe/mine", { token: "the-token" }), { status: 200, body: '{"ok":true}' });
 	const { routes } = JSON.parse((await call("GET", "/routes", { token: "the-token" })).body);
 	assert.deepEqual(routes.find((route) => route.path === "/services/probe/hook/:id"), { method: "POST", path: "/services/probe/hook/:id", access: "public", summary: "A webhook." });
-	assert.deepEqual(routes.find((route) => route.path === "/agents/:agent/stop").access, "private");
+	assert.deepEqual(routes.find((route) => route.path === "/agents").access, "private");
 	assert.equal(routes.find((route) => route.path === "/health").access, "public");
 	assert.equal((await post("/services/probe/hook/a", Buffer.alloc(1024 * 1024 + 1))).status, 413);
 	assert.equal((await post("/services/broken/hook", "")).status, 404);
@@ -579,19 +601,6 @@ export default class Echo implements ServiceDefinition {
 	assert.ok(said.some((line) => line.startsWith("agentx/services/unlisted is not listed under \"services\"")));
 });
 
-test("the host follows no link in an agent's storage to its inbox: an inbox that is a link gets no event", async (t) => {
-	const project = createAgent(model.port);
-	const main = project.agent;
-	const b = addAgent(project, "b");
-	await relayFor(t, main);
-	// b points its inbox at main's: an event for b must not land there.
-	const bInbox = join(b, "storage", "workspace", "inbox");
-	rmSync(bInbox, { recursive: true, force: true });
-	symlinkSync(join(main, "storage", "workspace", "inbox"), bInbox);
-	await assert.rejects(sendEvent(main, { content: "for b" }, { to: "b" }), /is a link, which the host does not follow in an agent's storage/);
-	assert.equal(inboxEvents(main).length, 0);
-});
-
 /** The headers Composio signs `body` with: `secret` as it is, the key of a base64 HMAC-SHA256 of `<id>.<seconds>.<body>`. */
 function composioHeaders(secret, id, body, seconds = Math.floor(Date.now() / 1000)) {
 	const signature = createHmac("sha256", secret).update(`${id}.${seconds}.${body}`).digest("base64");
@@ -668,7 +677,7 @@ async function submitSecret(server, project, agent, service, route, body, value)
 	return path;
 }
 
-test("an agent keeps its webhooks through the webhooks service: one runs the workflow it names with the request's body and headers; a wrong token, a deleted webhook or an old URL gets 404, and a webhook whose workflow is gone 503, which main hears of once", async (t) => {
+test("an agent keeps its webhooks through the webhooks service: one runs the workflow it names with the request's body and headers; a wrong token, a deleted webhook or an old URL gets 404, and a webhook whose workflow is gone takes the request, whose event fails, which main hears of", async (t) => {
 	const project = createAgent(model.port);
 	const knowledge = join(project.agent, ".pi", "knowledge");
 	const workspace = join(project.agent, "storage", "workspace");
@@ -689,8 +698,12 @@ export default async function (event) {
 	const calls = { name: "calls", workflow: "call-ended", description: "Retell agent a1's webhook_url" };
 	const path = (output) => /^https:\/\/agents\.example\.com(\/services\/webhooks\/main\/[\w-]+\/[\w-]{43})$/.exec(JSON.parse(output).url)?.[1];
 
-	// Not without its workflow, a name or a description.
-	assert.match((await webhooks("create", { ...calls, workflow: "nope" })).stderr, /^The webhook was not made: you have no workflow "nope"\./m);
+	// Not without a workflow name that can be one, a name or a description.
+	assert.match((await webhooks("create", { ...calls, workflow: "no pe" })).stderr, /^The webhook was not made: "workflow" is the name of a workflow of yours/m);
+	assert.match((await webhooks("create", { ...calls, workflow: "x-" })).stderr, /^The webhook was not made: "workflow" is the name of a workflow of yours/m);
+	// For a workflow that is not written yet it is made: whether the agent has it shows when a request comes.
+	assert.ok(path((await webhooks("create", { ...calls, name: "early", workflow: "not-written-yet" })).stdout));
+	assert.equal(JSON.parse((await webhooks("delete", { name: "early" })).stdout).deleted, "early");
 	assert.match((await webhooks("create", { ...calls, name: "a b" })).stderr, /"name" has only letters, digits and dashes/);
 	assert.match((await webhooks("create", { ...calls, description: " " })).stderr, /"description" says who calls it/);
 	const made = await webhooks("create", calls);
@@ -740,17 +753,16 @@ export default async function (event) {
 	assert.equal(await call(second), 404);
 	assert.match((await webhooks("delete", { name: "calls" })).stderr, /^You have no webhook "calls"\.$/m);
 
-	// A webhook whose workflow is gone answers 503, so its caller sends again, and main hears of it once.
+	// A webhook whose workflow is gone takes the request as any other: the agent's workflow runner fails its event, and main, the babysitter thread of a workflow that is gone, hears why.
 	const gone = path((await webhooks("create", { name: "sms", workflow: "call-ended", description: "ClickSend inbound SMS rule 7" })).stdout);
 	writeFileSync(join(knowledge, "workflows", "workflows.json"), "{}");
-	assert.equal(await call(gone), 503);
-	assert.equal(await call(gone), 503);
-	const report = await until(() => events(project.agent).find((found) => found.metadata.webhook === "sms"));
+	assert.equal(await call(gone), 200);
+	const lost = await until(() => events(project.agent).find((found) => found.metadata.webhook === "sms" && found.status === "failed"));
+	assert.deepEqual([lost.threadId, lost.error], ["workflow.call-ended", "workflow not found: workflows.json has no such workflow, or its entry is wrong"]);
+	const report = await until(() => events(project.agent).find((found) => found.metadata.source === "workflow.call-ended" && found.content.includes(lost.id)));
 	assert.equal(report.threadId, "main");
-	assert.match(report.content, /^Webhook `sms` was called, but the request could not be delivered, so it got 503 and its caller may send it again: Agent "main" has no workflow "call-ended"\./);
+	assert.match(report.content, /^Workflow `call-ended` failed on event `[\w-]{12}`: workflow not found/);
 	await until(() => inboxEvents(project.agent).length === 0);
-	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "sms").length, 1);
-	assert.match(readFileSync(join(workspace, "webhook-logs", "sms.log"), "utf8"), /( 503 not delivered: Agent "main" has no workflow "call-ended"\.\n.*){2}$/);
 
 	// At start, main hears of each webhook whose URL is new on this machine, as with another address; a plain start tells of none.
 	const toldOf = (hook) => [...inboxEvents(project.agent).map((mail) => mail.event), ...events(project.agent)].filter((found) => found.content?.startsWith(`Webhook \`${hook}\` has a new URL`));
@@ -825,10 +837,15 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	const body = '{"order": 1}';
 	const sig = (key) => `sha256=${createHmac("sha256", key).update(`v0:77:${body}`).digest("hex").toUpperCase()}`;
 
-	// Without its secret, 503, and main hears why.
+	// Without its secret, 503 each time, so its caller sends again; main hears why once, and its log has each request.
+	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
 	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
 	const report = await until(() => events(project.agent).find((found) => found.metadata.webhook === "signed"));
-	assert.match(report.content, /no person has submitted its signing secret/);
+	assert.equal(report.threadId, "main");
+	assert.match(report.content, /^Webhook `signed` was called, but the request could not be delivered, so it got 503 and its caller may send it again: no person has submitted its signing secret/);
+	await until(() => inboxEvents(project.agent).length === 0);
+	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "signed").length, 1);
+	assert.match(readFileSync(join(project.agent, "storage", "workspace", "webhook-logs", "signed.log"), "utf8"), /( 503 not delivered: no person has submitted its signing secret[^\n]*\n.*){2}$/);
 
 	// The agent asks; the link's page names the agent, the secret and its use, with what the agent wrote as text. Opening it leaves it good.
 	assert.match(await call("webhooks", "secret", { name: "a b", description: "x" }), /^The secret was not asked for: you have no webhook "a b"\.$/m);

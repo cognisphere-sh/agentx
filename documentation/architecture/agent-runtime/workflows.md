@@ -37,7 +37,7 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 | `timeoutSeconds` | no | How long a run may take. Default 600 |
 | `babysitterThread` | no | The thread that looks after it. Default `main` |
 
-A name has letters, digits and dashes. A broken entry is skipped, and the agent's log says why, once. An event for a broken entry fails and is reported; one for a name the list lacks is refused ([what crosses](../contract.md#what-crosses)).
+A name has letters, digits and dashes. A broken entry is skipped, and the agent's log says why, once. An event for a broken entry, or for a name the list lacks, fails and is reported: the coordinator delivers it without looking at the list.
 
 ## The script
 

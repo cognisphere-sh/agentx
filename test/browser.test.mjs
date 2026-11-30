@@ -17,8 +17,8 @@ test("the model's bash runs the pinned agent-browser on the agent's profile", as
 	const project = createAgent(model.port);
 	const out = join(project.agent, "storage", "workspace", "out.txt");
 	// The guide is the pinned agent-browser's own, so it matches its version.
-	assert.equal((await work(project, `[bash (echo $AGENT_BROWSER_SESSION $AGENT_BROWSER_PROFILE; agent-browser skills get core) > ${out}]`)).status, "done");
+	assert.equal((await work(project, `[bash (echo $AGENT_BROWSER_PROFILE; agent-browser skills get core) > ${out}]`)).status, "done");
 	const [first, ...guide] = readFileSync(out, "utf8").split("\n");
-	assert.equal(first, `default ${join(project.agent, "storage", "workspace", "browser", "profile")}`);
+	assert.equal(first, join(project.agent, "storage", "workspace", "browser", "profile"));
 	assert.match(guide.join("\n"), /^---\nname: core\n/);
 });

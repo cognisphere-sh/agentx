@@ -42,11 +42,10 @@ storage/workspace/inbox/<id>/<file>            its files; the content's last lin
 storage/workspace/inbox/.pending/<time>-<id>   empty: the event waits
 ```
 
-- **Writing** (`src/coordinator-runtime/agents/deliver-event.ts`). The folder is written under a hidden name and renamed, then the marker is made, so a reader never sees half an event. A file given by its path is cloned where the file system can, else copied, so the sender cannot change it later.
+- **Writing** (`src/coordinator-runtime/agents/deliver-event.ts`). The folder is written under a hidden name and renamed, then the marker is made, so a reader never sees half an event, and a write that fails leaves nothing behind. A file given by its path is cloned where the file system can, else copied, so the sender cannot change it later.
 - **Order.** Markers sort oldest first by name. The coordinator never gives two the same time.
 - **Reading** (`event-router.ts`). The router loop lists the markers, reads each event, and deletes the marker once the event is on the queue. The folder is kept, so the files the content names stay.
 - **A bad entry is dropped**, and the agent's log says why. The agent can write its own storage, so an entry may hold anything; it must not stop the loop.
-- **No link is followed.** The coordinator refuses an inbox reached through a link, which an agent could point at another agent's inbox.
 
 ## Routing
 

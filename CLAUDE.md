@@ -18,7 +18,8 @@ Each module's doc is the only place its facts are written. This table only point
 | `src/agent-runtime/workflows/` | Events handled by a script | [workflows.md](documentation/architecture/agent-runtime/workflows.md) |
 | `src/agent-runtime/pi/` | The Pi runner: a Pi process per thread | [pi.md](documentation/architecture/agent-runtime/pi.md) |
 | `src/agent-runtime/pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills | [pi-package.md](documentation/architecture/agent-runtime/pi-package.md) |
-| `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | not moved yet: `docs/architecture/coordinator-runtime/` |
+| `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | the rest is not moved yet: `docs/architecture/coordinator-runtime/` |
+| `src/coordinator-runtime/agents/` | Keeps the agents running and writes into their storage | [agents.md](documentation/architecture/coordinator-runtime/agents.md) |
 | `test/` | Tests, against the built `dist/`, with a fake model | |
 
 ### Documentation

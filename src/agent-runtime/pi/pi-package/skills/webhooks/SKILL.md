@@ -2,7 +2,7 @@
 name: webhooks
 description: How to get events from an outside service through a webhook, a URL of yours that the service calls when something happens, such as a call that ended in Retell or an SMS that came in on ClickSend; each request runs one of your workflows, or is an event on a thread of yours. Read it to make, change, list, rotate or delete a webhook, and when an event with agentX-Service webhooks reaches you.
 metadata:
-  version: 10
+  version: 11
 ---
 
 # Webhooks
@@ -79,4 +79,6 @@ export default run;
 
 ## When a request is not delivered
 
-A request that cannot be delivered gets 503, so its caller may send it again, and an event on `main` says why, once for each reason. The reasons: its workflow is gone, its signing secret was never submitted, its `verify` or `respond` is wrong, or the event could not be written. Fix the cause: write the workflow, ask for the secret, or `create` it again with the right settings. Or `delete` it. Its log shows each request it refused.
+A request that cannot be delivered gets 503, so its caller may send it again, and an event on `main` says why, once for each reason. The reasons: its signing secret was never submitted, its `verify` or `respond` is wrong, or the event could not be written. Fix the cause: ask for the secret, or `create` it again with the right settings. Or `delete` it. Its log shows each request it refused.
+
+A webhook is made whether or not you have its workflow yet. A request for a workflow you do not have is taken with 200, and its event fails with "workflow not found", told on `main`: write the workflow, or `create` the webhook again with another.

@@ -69,7 +69,7 @@ export class WorkflowRunner {
 		const event = this.queue.claimOldest(thread);
 		const workflow = loadWorkflows(this.agentRoot).get(name);
 		if (event === undefined || workflow === undefined) {
-			if (event !== undefined) this.end(thread, name, event, "workflow not found: it was removed after the event was routed");
+			if (event !== undefined) this.end(thread, name, event, "workflow not found: workflows.json has no such workflow, or its entry is wrong");
 			this.queue.release(thread);
 			return;
 		}

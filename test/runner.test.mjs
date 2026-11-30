@@ -4,13 +4,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
-import { deliverTo } from "../dist/coordinator-runtime/agents/deliver-event.js";
+import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-runner.js";
 import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work } from "./project.mjs";
@@ -365,10 +365,9 @@ test("a session that loses its thread to another process lets go of it, and the 
 
 test("a delivery takes the thread, its flags, a key, metadata and files into the agent's inbox; the agent sends through the relay, which needs agentx serve, from the thread that calls", async (t) => {
 	const { project } = setup(t);
-	const agentX = join(project.agent, "..", "..");
 	const report = join(project.agent, "storage", "workspace", "report.txt");
 	writeFileSync(report, "the report");
-	const id = deliverTo(agentX, "main", { threadId: "support", content: "two words", metadata: { from: "ops", ticket: "42" }, doNotSteer: true, isSilent: true }, { files: [report] });
+	const id = deliverEvent(project.agent, { threadId: "support", content: "two words", metadata: { from: "ops", ticket: "42" }, doNotSteer: true, isSilent: true }, { files: [report] });
 	const [mail] = inboxEvents(project.agent);
 	assert.equal(mail.id, id);
 	const { threadId, content, metadata, doNotSteer, isSilent } = mail.event;
@@ -376,20 +375,19 @@ test("a delivery takes the thread, its flags, a key, metadata and files into the
 	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "inbox", id, "report.txt"), "utf8"), "the report");
 
 	// A file that is missing, or a folder, is refused.
-	for (const file of [join(project.agent, "storage", "workspace", "none.txt"), join(project.agent, "storage", "workspace")]) assert.throws(() => deliverTo(agentX, "main", { content: "x" }, { files: [file] }), { message: `${file} is not a file.` });
+	for (const file of [join(project.agent, "storage", "workspace", "none.txt"), join(project.agent, "storage", "workspace")]) assert.throws(() => deliverEvent(project.agent, { content: "x" }, { files: [file] }), { message: `${file} is not a file.` });
 	assert.equal(inboxEvents(project.agent).length, 1);
 
 	// Without a thread the event waits for the router.
-	deliverTo(agentX, "main", { content: "for the router" });
+	deliverEvent(project.agent, { content: "for the router" });
 	assert.equal(inboxEvents(project.agent)[1].event.threadId, undefined);
 
 	// The same key twice is one event, with one id.
-	assert.equal(deliverTo(agentX, "main", { key: "k1", content: "once" }), deliverTo(agentX, "main", { key: "k1", content: "once again" }));
+	assert.equal(deliverEvent(project.agent, { key: "k1", content: "once" }), deliverEvent(project.agent, { key: "k1", content: "once again" }));
 
-	// Metadata with a name the harness keeps for itself is refused, and so are a workflow and an agent the project does not have.
-	assert.throws(() => deliverTo(agentX, "main", { content: "hello", metadata: { "agentX-MessageId": "9" } }), { message: /Invalid metadata name/ });
-	assert.throws(() => deliverTo(agentX, "main", { threadId: "workflow.missing", content: "hello" }), { message: /has no workflow "missing"/ });
-	assert.throws(() => deliverTo(agentX, "nobody", { content: "hello" }), { message: /This project has no agent "nobody"/ });
+	// Metadata with a name the harness keeps for itself is refused, and so is content that is not text, with files too: the line that names them makes it no text.
+	assert.throws(() => deliverEvent(project.agent, { content: "hello", metadata: { "agentX-MessageId": "9" } }), { message: /Invalid metadata name/ });
+	assert.throws(() => deliverEvent(project.agent, { threadId: "main" }, { files: [report] }), { message: "Invalid event: its content must be text." });
 	assert.equal(inboxEvents(project.agent).length, 3);
 
 	// The agent sends through agentx serve's relay: without it, the send fails at once.
@@ -562,14 +560,18 @@ test("an agent's state is in agentx/storage/<agent>, which its storage/ links to
 	assert.ok(lstatSync(link).isSymbolicLink());
 	assert.equal(readdirSync(join(central, "sessions", "main")).length, 1);
 
+	// A link that leads nowhere, as after the agent's folder and its central folder were both renamed, is made again.
+	unlinkSync(link);
+	symlinkSync(join("..", "..", "storage", "an-old-name"), link);
+	new Coordinator(join(root, "agentx"));
+	assert.equal(readlinkSync(link), join("..", "..", "storage", "main"));
+
 	// A storage/ that is a folder of its own, as a sandbox's mount will be, is used as it is. agentx serve does not run the agent: it reads the central folder.
 	unlinkSync(link);
 	mkdirSync(link);
 	assert.equal((await work(project, "hi")).status, "done");
 	assert.equal(readdirSync(join(link, "sessions", "main")).length, 1);
 	assert.equal(new Coordinator(join(root, "agentx")).agents.length, 0);
-	// Nor does a delivery reach it: it fails at once.
-	assert.throws(() => deliverTo(join(root, "agentx"), "main", { content: "hello" }), { message: /storage is not a link to \S+agentx\/storage\/main, so the host cannot reach the agent's state/ });
 });
 
 test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for each kind, and Pi loads the prompt text, skills and extensions there", async (t) => {

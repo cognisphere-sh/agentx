@@ -111,7 +111,7 @@ export class Scheduler {
 	}
 
 	// The event of the fire due at `due`. Its key holds the time, so a fire put twice, as after a crash, is one event; it is sent at the time it was due.
-	// A fire the agent refuses, such as one for a workflow it does not have, is reported instead, so that it holds up no other schedule.
+	// A fire that cannot be delivered is reported instead, so that it holds up no other schedule.
 	private fire(name: string, schedule: Schedule, due: number): void {
 		try {
 			deliverEvent(this.agentRoot, { ...schedule.event, key: `schedule:${name}:${due}` }, { facts: { "agentX-Schedule": name }, sentAt: due });

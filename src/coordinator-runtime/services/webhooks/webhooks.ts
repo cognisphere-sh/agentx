@@ -8,7 +8,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { isThreadId, nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
-import { hasWorkflow } from "../../agents/deliver-event.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { authentic } from "../shared/auth.js";
 import { askSecret, escaped, notAsked, secretRoutes } from "../shared/secret-page.js";
@@ -133,7 +132,7 @@ export class WebhooksService extends Service {
 	private create(agent: ServiceAgent, { name, workflow, threadId, description, verify, respond }: Record<string, unknown>): unknown {
 		if (typeof name !== "string" || !nameRule.test(name)) throw new Error('The webhook was not made: "name" has only letters, digits and dashes.');
 		if (workflow !== undefined && threadId !== undefined) throw new Error('The webhook was not made: it names "workflow" or "threadId", not both.');
-		if (workflow !== undefined && (typeof workflow !== "string" || !hasWorkflow(agent.root, workflow))) throw new Error(`The webhook was not made: you have no workflow "${String(workflow)}". Write it first, in .pi/knowledge/workflows/workflows.json.`);
+		if (workflow !== undefined && (typeof workflow !== "string" || !nameRule.test(workflow) || !isThreadId(`${workflowPrefix}${workflow}`))) throw new Error('The webhook was not made: "workflow" is the name of a workflow of yours, of letters, digits and dashes.');
 		if (threadId !== undefined && !isThreadId(threadId)) throw new Error('The webhook was not made: "threadId" is a thread of yours, such as "main": letters, digits, ".", "_" and "-".');
 		if (typeof description !== "string" || description.trim() === "") throw new Error('The webhook was not made: "description" says who calls it and where its URL is set.');
 		const settings: HookSettings = { ...(workflow === undefined ? {} : { workflow }), ...(threadId === undefined ? {} : { threadId }), description: description.trim() };
@@ -265,7 +264,7 @@ export class WebhooksService extends Service {
 		}
 	}
 
-	// A request the agent refuses, such as one for a workflow it no longer has, is logged and told to its main thread, once for each reason, as the scheduler tells of a fire.
+	// A request that cannot be delivered, such as one to a hook whose settings are wrong, is logged and told to the agent's main thread, once for each reason, as the scheduler tells of a fire.
 	private refused(agent: ServiceAgent, name: string, why: string): void {
 		logRequest(agent, name, 503, `not delivered: ${why}`);
 		try {

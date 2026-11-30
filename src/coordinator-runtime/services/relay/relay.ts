@@ -9,7 +9,6 @@ import { deliverEvent } from "../../agents/deliver-event.js";
 import { Service } from "../service.js";
 import { nameRule, type NewEvent } from "../../../contract/event-and-inbox.js";
 import { agentIn, agentXOf, canSendTo } from "../../project/project-config.js";
-import { missingWorkflow } from "../../agents/deliver-event.js";
 
 // What an agent sends the relay: an event, the agent it is for, and its files.
 interface Sending {
@@ -57,9 +56,8 @@ function relay({ agent: sender, thread, workflow, body }: AgentRequest): string 
 	if (to !== sender.name && !allowed.includes(to)) throw new Error(`this agent may send events only to ${allowed.length === 0 ? "no agent" : allowed.join(", ")}, by its canSendTo in agentx.json.`);
 	if (typeof event !== "object" || event === null) throw new Error("it has no event.");
 	if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) throw new Error('"files" must be a list of paths.');
-	// The thread that sent it, which gets the answers: the one the call comes from; main when that is none the sender has.
-	const fromThread = missingWorkflow(sender.root, thread) === undefined ? thread : "main";
-	const facts: Record<string, string> = { "agentX-FromAgent": sender.name, "agentX-FromThread": fromThread };
+	// The thread that sent it, the one the call comes from, gets the answers.
+	const facts: Record<string, string> = { "agentX-FromAgent": sender.name, "agentX-FromThread": thread };
 	if (workflow !== undefined) facts["agentX-FromWorkflow"] = workflow;
 	const clean = { threadId: event.threadId, content: event.content, metadata: event.metadata, key: event.key, doNotSteer: event.doNotSteer === true, isSilent: event.isSilent === true };
 	return deliverEvent(receiver, clean, { facts, files: files.map((file) => agentFile(sender, file)) });

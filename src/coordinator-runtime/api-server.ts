@@ -11,7 +11,7 @@ import type { ServiceAgent } from "./agents/agent.js";
 // What every route has.
 interface RouteBase {
 	method: "GET" | "POST";
-	/** Its path, such as `agents/:agent/stop`; a segment that starts with `:` is a parameter. A service's routes are below `services/<name>/`. */
+	/** Its path, such as `submit/:token`; a segment that starts with `:` is a parameter. A service's routes are below `services/<name>/`. */
 	path: string;
 	/**
 	 * Who may call it. `private`, the default: the project's own systems, with the API token. `public`: anyone; a webhook checks its caller itself.
