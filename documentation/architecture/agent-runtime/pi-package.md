@@ -241,7 +241,7 @@ Limits:
 
 ## Services
 
-The model's way to the coordinator's [services](../../../docs/architecture/coordinator-runtime/README.md#services), such as sending an event, Telegram, the agent's webhooks and outside APIs. One tool and one section. No setting.
+The model's way to the coordinator's [services](../coordinator-runtime/services/services.md), such as sending an event, Telegram, the agent's webhooks and outside APIs. One tool and one section. No setting.
 
 **`service({ service, route, body })`** calls one route of one service:
 
@@ -258,7 +258,7 @@ The model's way to the coordinator's [services](../../../docs/architecture/coord
 
 A workflow calls the same routes with `ctx.service` ([the script](workflows.md#the-script)).
 
-**Composio** is one of these services ([Composio service](../../../docs/architecture/coordinator-runtime/services/composio/README.md)). The model runs every Composio tool, an app's or one of Composio's own, such as `COMPOSIO_SEARCH_TOOLS`, with `service({ service: "composio", route: "execute", body: { tool, arguments } })`, in the Composio session of its thread, which the coordinator keeps. The agent holds no Composio key: its Composio user id and session policy are `services.composio.agents.<agent>` in `agentx.json`. The service trims a search's answer before the model reads it. A refusal of the call itself, such as a slug Composio does not know or an account to connect, reaches the model as `Composio tool <slug> was refused: …`, so it mends the call; a refused key or Composio being down reads `Composio is not available: …`, and the model tells the person. The prompt's `agentx-core-external-services` section says to run a known tool at once and to read the `composio` skill for anything else, and that skill teaches Composio's own tools.
+**Composio** is one of these services ([Composio service](../coordinator-runtime/services/composio.md)). The model runs every Composio tool, an app's or one of Composio's own, such as `COMPOSIO_SEARCH_TOOLS`, with `service({ service: "composio", route: "execute", body: { tool, arguments } })`, in the Composio session of its thread, which the coordinator keeps. What the service does with the call, and the refusals the model reads, are in the service's doc. The prompt's `agentx-core-external-services` section says to run a known tool at once and to read the `composio` skill for anything else, and that skill teaches Composio's own tools.
 
 Limits:
 
