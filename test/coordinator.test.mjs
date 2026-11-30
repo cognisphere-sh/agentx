@@ -767,6 +767,45 @@ export default async function (event) {
 	assert.equal(moved.threadId, "main");
 });
 
+test("a webhook that names a thread sends its requests there, and one that names neither a workflow nor a thread leaves them to the agent's router", async (t) => {
+	const project = createAgent(model.port);
+	const knowledge = join(project.agent, ".pi", "knowledge");
+	writeFileSync(join(knowledge, "router", "event_router.ts"), `export default async (event) => ({ thread: event.metadata.webhook === "open" ? "routed" : "main" });`);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/" }));
+	const server = await serve(t, project);
+	const webhooks = (route, body = {}) => serviceCall(project, "webhooks", route, JSON.stringify(body));
+	const made = async (body) => new URL(JSON.parse((await webhooks("create", body)).stdout).url).pathname;
+
+	// One target at most, and a thread's id as an event takes it.
+	assert.match((await webhooks("create", { name: "both", workflow: "note", threadId: "notes", description: "Both." })).stderr, /^The webhook was not made: it names "workflow" or "threadId", not both\./m);
+	assert.match((await webhooks("create", { name: "bad", threadId: "a b", description: "Bad." })).stderr, /^The webhook was not made: "threadId" is a thread of yours/m);
+	const named = await made({ name: "named", threadId: "notes", description: "An API client." });
+	const open = await made({ name: "open", description: "Another client.", verify: { type: "bearer" } });
+	assert.deepEqual(JSON.parse(readFileSync(join(knowledge, "webhooks", "webhooks.json"), "utf8")), {
+		named: { threadId: "notes", description: "An API client." },
+		open: { description: "Another client.", verify: { type: "bearer" } },
+	});
+	assert.deepEqual(JSON.parse((await webhooks("list")).stdout).webhooks.map((hook) => [hook.name, hook.threadId, hook.workflow]), [["named", "notes", undefined], ["open", undefined, undefined]]);
+
+	const post = (to, headers = {}) => fetch(`${server.address}${to}`, { method: "POST", body: JSON.stringify({ message: "hello" }), headers }).then((response) => response.status);
+	const event = (hook) => until(() => events(project.agent).find((found) => found.metadata.webhook === hook));
+	assert.equal(await post(named), 200);
+	const onThread = await event("named");
+	assert.equal(onThread.threadId, "notes");
+	// The thread's model reads the request from the event's folder, as a workflow does.
+	assert.match(onThread.content, /^Webhook named was called\. The request's body is in the file body, and its headers are in headers\.json\./);
+	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "inbox", onThread.id, "body"), "utf8"), '{"message":"hello"}');
+
+	// Without a workflow it is as much a webhook: its secret is asked for, and it checks its requests with it.
+	assert.equal(await post(open), 503);
+	const link = new URL(JSON.parse((await webhooks("secret", { name: "open", description: "The client's token." })).stdout).url).pathname;
+	assert.equal((await fetch(`${server.address}${link}`, { method: "POST", body: new URLSearchParams({ value: "s3cret" }) })).status, 200);
+	assert.equal(await post(open, { authorization: "Bearer wrong" }), 401);
+	assert.equal(await post(open, { authorization: "Bearer s3cret" }), 200);
+	const routed = await until(() => events(project.agent).find((found) => found.metadata.webhook === "open" && found.content.startsWith("Webhook open was called")));
+	assert.equal(routed.threadId, "routed");
+});
+
 test("a webhook checks each request with a secret a person submitted for it, and for no other webhook; it answers what its respond says, and echoes a handshake's value; a secret's link is good once, and opening it does not use it", async (t) => {
 	const project = createAgent(model.port);
 	const knowledge = join(project.agent, ".pi", "knowledge");

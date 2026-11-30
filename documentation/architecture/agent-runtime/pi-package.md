@@ -278,7 +278,7 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
 | `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, a broken entry, and polling a service with a schedule and a workflow |
 | `telegram` | Answering a person on Telegram with the `service` tool: messages, files, and questions with buttons |
-| `webhooks` | Making, checking and keeping webhooks, each a URL that runs a workflow |
+| `webhooks` | Making, checking and keeping webhooks, each a URL whose requests run a workflow or reach a thread |
 | `workflows` | Writing a [workflow](workflows.md): its entry in `workflows.json`, its script, `ctx.service`, and fixing a failed run; and `callService` for any other script that calls a service |
 
 **An agent's own skills** are `.pi/knowledge/skills/<name>/SKILL.md`, written by the agent and its developer. The `skills` setting in the agent's `.pi/settings.json` lists their folders, by path from `.pi/`: `["knowledge/skills"]` in a new agent ([Pi reference](pi-reference.md#config-locations)). A skill the agent writes shows from its next run. An agent's skill with the name of one of the nine is left out, and listed so.

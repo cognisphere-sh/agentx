@@ -1,4 +1,4 @@
-// An agent's webhooks: URLs of the coordinator that outside services call, each running one of the agent's workflows. What each one does is in the
+// An agent's webhooks: URLs of the coordinator that outside services call, each an event for a workflow or a thread of the agent. What each one does is in the
 // agent's checked-in .pi/knowledge/webhooks/webhooks.json, which the webhooks service keeps for the agent and reads on every request. Its URL's token
 // is this machine's, in the project's central storage, .webhook-tokens.json, with the address it was last given out at, so no token is checked in.
 
@@ -20,7 +20,9 @@ export type Respond = { status?: number; body?: unknown } | { echo: string };
 /** What an agent sets of a webhook. */
 export interface HookSettings {
 	/** The workflow each request runs. */
-	workflow: string;
+	workflow?: string;
+	/** The thread each request's event goes to, when it names no workflow. With neither, the agent's router picks. */
+	threadId?: string;
 	/** Who calls it and where its URL is set, so the agent can set it again or take it off there. */
 	description: string;
 	verify?: Verify;
@@ -55,10 +57,10 @@ function saveHooks(agentRoot: string, hooks: Hooks): void {
 	writeFileSync(file, `${JSON.stringify(hooks, null, "\t")}\n`);
 }
 
-/** The settings of the hook `name` when it can take requests: it is in `hooks` and names a workflow. */
+/** The settings of the hook `name` when it can take requests: it is in `hooks`, with its settings. */
 export function usableHook(hooks: Hooks, name: string): HookSettings | undefined {
-	const hook = Object.hasOwn(hooks, name) ? hooks[name] : undefined;
-	return typeof hook?.workflow === "string" ? (hook as HookSettings) : undefined;
+	const hook: unknown = Object.hasOwn(hooks, name) ? hooks[name] : undefined;
+	return typeof hook === "object" && hook !== null && !Array.isArray(hook) ? (hook as HookSettings) : undefined;
 }
 
 /** The token of the hook `name` of `agent` on this machine, when it has one. */

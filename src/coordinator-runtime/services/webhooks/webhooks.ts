@@ -1,12 +1,13 @@
 // The webhooks service: each agent's webhooks, URLs that outside services call when something happens, such as a call that ended. The agent makes and
-// keeps them through the service's own routes. A request whose URL holds the hook's token goes to the workflow the hook names, with its body and
-// headers as files. A hook may also check each request with its signing secret, which a person submits for it through a link the agent asks for, kept
-// in agentx/storage/.webhooks-secrets.json, and say what to answer. Each machine gives a hook a URL of its own; at start the agent hears of each URL
-// that is new or changed, to set it where the hook's service calls it. Off without publicUrl.
+// keeps them through the service's own routes. A request whose URL holds the hook's token is an event for the workflow or the thread the hook names,
+// else for the agent's router to place, with its body and headers as files. A hook may also check each request with its signing secret, which a
+// person submits for it through a link the agent asks for, kept in agentx/storage/.webhooks-secrets.json, and say what to answer. Each machine gives
+// a hook a URL of its own; at start the agent hears of each URL that is new or changed, to set it where the hook's service calls it. Off without
+// publicUrl.
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
+import { isThreadId, nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
 import { hasWorkflow } from "../../agents/deliver-event.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
 import { authentic } from "../shared/auth.js";
@@ -21,7 +22,7 @@ const notFound: ApiResponse = { status: 404, body: { error: "Not found." } };
 // A 503, so the caller sends the request again.
 const notDelivered: ApiResponse = { status: 503, body: { error: "The request could not be delivered." } };
 
-/** Each agent's webhooks: the agent keeps them, and a request with a hook's token runs the workflow it names. */
+/** Each agent's webhooks: the agent keeps them, and a request with a hook's token is an event for the workflow or the thread it names. */
 export class WebhooksService extends Service {
 	override readonly routes: Route[] = [
 		{
@@ -29,7 +30,7 @@ export class WebhooksService extends Service {
 			path: "create",
 			access: "agent",
 			summary:
-				'Makes a webhook of yours, or changes the one of that name and keeps its URL: { name, workflow, description, verify?, respond? }. Answers { url }, to set at the service that calls it. "verify" checks each request with the webhook\'s signing secret: { "type": "bearer" } | { "type": "header", "header" } | { "type": "hmac-sha256", "header", "prefix"?, "signed"? }; ask a person for the secret with route secret. "respond" is { "status"?, "body"? }, or { "echo": "body.<field>" | "query.<name>" } for a handshake. Read the webhooks skill.',
+				'Makes a webhook of yours, or changes the one of that name and keeps its URL: { name, description, workflow?, threadId?, verify?, respond? }. Answers { url }, to set at the service that calls it. Each request runs "workflow", or is an event on "threadId", a thread of yours; with neither, your router picks. "verify" checks each request with the webhook\'s signing secret: { "type": "bearer" } | { "type": "header", "header" } | { "type": "hmac-sha256", "header", "prefix"?, "signed"? }; ask a person for the secret with route secret. "respond" is { "status"?, "body"? }, or { "echo": "body.<field>" | "query.<name>" } for a handshake. Read the webhooks skill.',
 			handle: (request) => this.kept(request, (agent, given) => this.create(agent, given)),
 		},
 		{
@@ -40,7 +41,7 @@ export class WebhooksService extends Service {
 				'Asks a person for the signing secret of a webhook of yours that has "verify": { name, description, thread? }, "description" saying where the person finds it. Answers { url }: give the link to the person; it is good once, for a day. The thread you call from, or "thread", gets an event when they submit it.',
 			handle: (request) => this.secret(request),
 		},
-		{ method: "POST", path: "list", access: "agent", summary: "Your webhooks: each one's URL, workflow, description, verify, whether its signing secret is in, respond and last request.", handle: (request) => this.kept(request, (agent) => this.list(agent)) },
+		{ method: "POST", path: "list", access: "agent", summary: "Your webhooks: each one's URL, workflow or threadId, description, verify, whether its signing secret is in, respond and last request.", handle: (request) => this.kept(request, (agent) => this.list(agent)) },
 		{
 			method: "POST",
 			path: "rotate",
@@ -78,7 +79,7 @@ export class WebhooksService extends Service {
 			method: "POST",
 			path: ":agent/:name/:token",
 			access: "public",
-			summary: "An agent's webhook: a request with the hook's token goes to the workflow the hook names, with its body and headers as files.",
+			summary: "An agent's webhook: a request with the hook's token is an event for the workflow or the thread the hook names, else for the agent's router, with its body and headers as files.",
 			handle: (request: ApiRequest) => this.receive(request),
 		},
 		{ method: "GET", path: ":agent/:name/:token", access: "public", summary: "An agent's webhook, for a handshake that asks for a value of its query back.", handle: (request: ApiRequest) => this.handshake(request) },
@@ -99,8 +100,10 @@ export class WebhooksService extends Service {
 	// Gives out each webhook of the agent's URL on this machine, and tells the agent's main thread of each one that is new or changed, as on a new
 	// machine or a new tunnel's address, so it sets the URL where the webhook's service calls it. A plain start tells of none.
 	private announce(agent: ServiceAgent): void {
-		for (const [name, hook] of Object.entries(loadHooks(agent.root))) {
-			if (typeof hook.workflow !== "string") continue;
+		const hooks = loadHooks(agent.root);
+		for (const name of Object.keys(hooks)) {
+			const hook = usableHook(hooks, name);
+			if (hook === undefined) continue;
 			const { url, changed } = this.issue(agent, name);
 			if (!changed) continue;
 			this.context.deliver(agent.name, {
@@ -127,11 +130,13 @@ export class WebhooksService extends Service {
 		return { url: `${this.publicUrl}/services/webhooks/${agent.name}/${name}/${token}`, changed };
 	}
 
-	private create(agent: ServiceAgent, { name, workflow, description, verify, respond }: Record<string, unknown>): unknown {
+	private create(agent: ServiceAgent, { name, workflow, threadId, description, verify, respond }: Record<string, unknown>): unknown {
 		if (typeof name !== "string" || !nameRule.test(name)) throw new Error('The webhook was not made: "name" has only letters, digits and dashes.');
-		if (typeof workflow !== "string" || !hasWorkflow(agent.root, workflow)) throw new Error(`The webhook was not made: you have no workflow "${String(workflow)}". Write it first, in .pi/knowledge/workflows/workflows.json.`);
+		if (workflow !== undefined && threadId !== undefined) throw new Error('The webhook was not made: it names "workflow" or "threadId", not both.');
+		if (workflow !== undefined && (typeof workflow !== "string" || !hasWorkflow(agent.root, workflow))) throw new Error(`The webhook was not made: you have no workflow "${String(workflow)}". Write it first, in .pi/knowledge/workflows/workflows.json.`);
+		if (threadId !== undefined && !isThreadId(threadId)) throw new Error('The webhook was not made: "threadId" is a thread of yours, such as "main": letters, digits, ".", "_" and "-".');
 		if (typeof description !== "string" || description.trim() === "") throw new Error('The webhook was not made: "description" says who calls it and where its URL is set.');
-		const settings: HookSettings = { workflow, description: description.trim() };
+		const settings: HookSettings = { ...(workflow === undefined ? {} : { workflow }), ...(threadId === undefined ? {} : { threadId }), description: description.trim() };
 		try {
 			if (verify !== undefined) settings.verify = verifyOf(verify);
 		} catch (error) {
@@ -239,7 +244,8 @@ export class WebhooksService extends Service {
 			const id = this.context.deliver(
 				agent.name,
 				{
-					threadId: `${workflowPrefix}${hook.workflow}`,
+					// The workflow first, so a file edited by hand that names both still has one target. With neither, the agent's router picks.
+					threadId: hook.workflow === undefined ? hook.threadId : `${workflowPrefix}${hook.workflow}`,
 					// Each request is an event of its own: a provider that sends one again sends the same id, which the workflow keys its work by.
 					key: `webhook:${newId()}`,
 					content: `Webhook ${params.name} was called. The request's body is in the file body, and its headers are in headers.json.`,
