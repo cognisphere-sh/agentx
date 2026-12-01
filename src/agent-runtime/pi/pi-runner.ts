@@ -1,18 +1,39 @@
-// PiRunner: one of the three loops of `agentx run`. It serves the Pi threads of one agent's event queue by running a Pi process for each thread that has events.
-// It only starts the processes: the Pi CLI in RPC mode, with what `agentx chat` gives it, as a worker. The event queue extension in the session
+// PiRunner: one of the three loops of the agent's process. It serves the Pi threads of one agent's event queue by running a Pi process for each thread that has events.
+// It only starts the processes: the Pi CLI in RPC mode. The event queue extension in the session
 // takes the thread's events, delivers and settles them, and ends the session when the thread has no more.
 // The runner changes an event's status only when a thread's process ends with a failure. Workflow threads are the WorkflowRunner's.
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 // Types only, which the build removes: the runner does not load Pi.
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
-import { agentEnv } from "../agent-env.js";
-import { piCli, sessionFlags } from "./pi-launch.js";
 import { Queue } from "../events/queue.js";
 
 // How often the queue is checked for threads with work.
 const pollMs = 1000;
+
+/** The Pi CLI this harness pins: Pi's own dependency, never a global `pi` on PATH, so every agent runs the same version. */
+export const piCli = fileURLToPath(new URL("bundle/cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
+
+// agentx's Pi package. Pi loads it from source, so this is the folder in src/, also when this file runs from dist/.
+const piPackage = fileURLToPath(new URL("../../../src/agent-runtime/pi/pi-package", import.meta.url));
+
+/** The folder of the thread `threadId`'s Pi sessions, of the agent in `agentRoot`. */
+export const threadFolder = (agentRoot: string, threadId: string) => join(agentRoot, "storage", "sessions", threadId);
+
+/**
+ * Pi's arguments for a session of the agent in `agentRoot` on the thread `threadId`: agentx's part of the config, so the agent's .pi/settings.json holds only
+ * what its author wrote.
+ */
+export function sessionFlags(agentRoot: string, threadId: string): string[] {
+	// -nc: no AGENTS.md or CLAUDE.md from the agent or its parents.
+	// --approve: trust the agent's .pi/ for this run. Without a terminal Pi cannot ask and would skip .pi/ otherwise.
+	// A thread is a folder of Pi sessions, and its latest session goes on: Pi continues it, or starts one in an empty folder.
+	// RPC mode: Pi stays open until its input closes, and tells its host, the Pi runner, what it does.
+	return ["-nc", "--approve", "-e", piPackage, "--session-dir", threadFolder(agentRoot, threadId), "--continue", "--mode", "rpc"];
+}
 
 // The records in Pi's RPC output that the runner acts on. All others report the session's activity. Pi exports no type for an extension's error.
 type PiRecord = RpcExtensionUIRequest | { type: "extension_error"; event: string; extensionPath: string; error: string };
@@ -28,8 +49,6 @@ export class PiRunner {
 	// When each Pi process last wrote to its output. Pi writes while a run makes progress: the model's text, tool calls, tool output.
 	private readonly heardAt = new Map<ChildProcessWithoutNullStreams, number>();
 	private stopping = false;
-	// When the loop last looked at the queue.
-	private roundAt = Date.now();
 
 	constructor(
 		private readonly agentRoot: string,
@@ -42,7 +61,6 @@ export class PiRunner {
 	/** Serves the queue until `stop` is called and the running threads have finished. */
 	async run(): Promise<void> {
 		while (!this.stopping || this.workers.size > 0) {
-			this.roundAt = Date.now();
 			// The runner starts no second process for a thread it is running, so a worker that is stuck would keep its thread and its place forever.
 			for (const [threadId, child] of this.workers) {
 				// Its lease ran out: its main thread is blocked, and only SIGKILL ends it. Its exit is handled as any death.
@@ -75,18 +93,12 @@ export class PiRunner {
 		if (force) for (const child of this.workers.values()) child.kill("SIGTERM");
 	}
 
-	/** When the loop last looked at the queue. */
-	lastRound(): number {
-		return this.roundAt;
-	}
-
-	// One worker: the thread's Pi session in a process of its own, started the way `agentx chat --thread-id <thread> --mode rpc` starts it.
+	// One worker: the thread's Pi session in a process of its own.
 	// In RPC mode Pi stays open until its input closes, so a session ends when it decides to, and at the latest with the runner.
-	// In a process group of its own, so that a terminal's Ctrl-C reaches only `agentx run`, which lets the run finish; Pi ends on SIGINT at once.
+	// In a process group of its own, so that a terminal's Ctrl-C does not reach Pi, which ends on SIGINT at once: the agent's process decides when a session stops.
 	private work(threadId: string): void {
-		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId), "--mode", "rpc", "--agentx-worker"], {
+		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId)], {
 			cwd: this.agentRoot,
-			env: agentEnv(this.agentRoot),
 			detached: true,
 		});
 		this.workers.set(threadId, child);

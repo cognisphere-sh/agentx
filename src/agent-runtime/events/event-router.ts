@@ -1,56 +1,83 @@
-// EventRouter: one of the three loops of `agentx run`, and the only one that adds events to the queue. It takes the agent's inbox oldest first:
+// EventRouter: one of the three loops of the agent's process, and the only one that adds events to the queue. It takes the agent's inbox oldest first:
 // an event without a thread gets the thread its router picks, .pi/knowledge/router/event_router.ts when it exists, called in a child process of its
 // own for each event; else `main`. An event that names a thread keeps it. A router that fails counts as one that picked none, and the event gets
-// `agentX-RouterError: <why>`, so no event is stuck and the agent learns that its router broke; what the router printed is kept in a log.
+// `agentX-RouterError: <why>`, so no event is stuck and the agent learns that its router broke.
+//
+// The inbox's format is in contract/event-and-inbox.ts; only the coordinator writes it (deliver-event.ts), and this file is its reading side.
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Event } from "../functions/contracts.js";
-import { type Call, callFunction, type Outcome } from "../functions/function-call.js";
-import { done, inbox, type Mail, reject, waiting } from "./mailbox.js";
-import { checkEvent, isThreadId, Queue, withoutBlockTag, workflowName } from "./queue.js";
-import { storageOf } from "../storage.js";
-import { loadWorkflows, type WorkflowDefinition } from "../workflows/workflows.js";
+import { fileURLToPath } from "node:url";
+import { checkEvent, eventFile, type InboxEvent, inboxOf, isThreadId, markerId, pendingMarkers, withoutBlockTag, workflowName } from "../../contract/event-and-inbox.js";
+import { Queue } from "./queue.js";
+import { storageOf } from "../../contract/agent-config.js";
+import { type Call, callInChild, type Outcome } from "../utils/child-call.js";
+import { loadWorkflows } from "../workflows/workflows.js";
+
+/** The event `id` in `inbox`, as its event.json holds it; undefined when there is none. Throws when its event.json is not a file or not this event. */
+export function readInboxEvent(inbox: string, id: string): InboxEvent | undefined {
+	const folder = join(inbox, id);
+	const file = join(folder, eventFile);
+	if (!existsSync(file)) return undefined;
+	// A folder that is a link, as the agent could make in its own storage, would lead out of the inbox.
+	if (!lstatSync(folder).isDirectory()) throw new Error(`${folder} is not a folder.`);
+	if (!lstatSync(file).isFile()) throw new Error(`${file} is not a plain file.`);
+	const found = JSON.parse(readFileSync(file, "utf8")) as InboxEvent | null;
+	if (typeof found !== "object" || found?.id !== id) throw new Error(`${file} is not this event.`);
+	return found;
+}
 
 // How often the inbox is checked when it is empty.
 const pollMs = 1000;
-// How much of what the router printed is kept when it fails: the end.
-const keptOutput = 2048;
+// How long the router may take for one event.
+const routerMs = 60_000;
 
 // The router, from the agent directory, which its developer and the agent both edit. It may be missing.
 const router = join(".pi", "knowledge", "router", "event_router.ts");
+// The child process that calls it.
+const host = fileURLToPath(new URL("router-host.js", import.meta.url));
 
-// Where what the router printed for an event it failed on is kept, from the agent directory.
-const routerLog = (eventId: string) => join("storage", "workspace", "router-logs", `${eventId}.log`);
+/** An event as the agent's router and its workflows get it. */
+export interface Event {
+	id: string;
+	/** Markdown. When files came with it, its last line names them, and each is in its folder of the agent's inbox, `storage/workspace/inbox/<id>/`. */
+	content: string;
+	/** Facts about the event, such as `source`. */
+	metadata: Record<string, unknown>;
+	/** When it was sent, in milliseconds since 1970. */
+	createdAt: number;
+}
 
-/** Takes the inbox of the agent in `agentRoot` into its queue, oldest first, with up to `routerMs` for each router call of an event without a thread. */
+/** The router's answer: a thread of the agent, such as `main`, `workflow.<name>` to run a workflow, or `pass` to drop the event. A router that returns nothing leaves the event to `main`. */
+export interface RouteResult {
+	thread: string;
+}
+
+/** The default export of the agent's event router, `.pi/knowledge/router/event_router.ts`, a .ts file, which agentx asks about every event without a thread. */
+export type Router = (event: Event) => RouteResult | void | Promise<RouteResult | void>;
+
+/** Takes the inbox of the agent in `agentRoot` into its queue, oldest first, with up to a minute for each router call of an event without a thread. */
 export class EventRouter {
 	private readonly queue: Queue;
 	private readonly inbox: string;
 	private stopping = false;
 	private call: Call | undefined;
-	// When the loop last looked at the inbox.
-	private roundAt = Date.now();
 
-	constructor(
-		private readonly agentRoot: string,
-		private readonly routerMs: number,
-	) {
+	constructor(private readonly agentRoot: string) {
 		this.queue = new Queue(agentRoot);
-		this.inbox = inbox(storageOf(agentRoot));
+		this.inbox = inboxOf(storageOf(agentRoot));
 	}
 
 	/** Takes events until `stop` is called. A router call in progress ends first. */
 	async run(): Promise<void> {
 		while (!this.stopping) {
-			this.roundAt = Date.now();
 			let took = false;
-			for (const { marker, mail } of waiting(this.inbox, (marker, why) => this.setAside(marker, why))) {
+			// The markers are listed once, so a backlog costs one listing.
+			for (const marker of pendingMarkers(this.inbox)) {
 				took = true;
-				await this.takeOne(marker, mail);
+				await this.takeOne(marker);
 				if (this.stopping) break;
-				this.roundAt = Date.now();
 			}
 			if (!took) await sleep(pollMs);
 		}
@@ -63,43 +90,38 @@ export class EventRouter {
 		if (force) this.call?.stop();
 	}
 
-	/** When the loop last looked at the inbox; now while it waits for a router call, which has a time limit of its own. */
-	lastRound(): number {
-		return this.call === undefined ? this.roundAt : Date.now();
-	}
-
-	// Adds the event of a marker to the queue, and ends its wait.
-	private async takeOne(marker: string, mail: Mail): Promise<void> {
+	// Adds the event of a marker to the queue, and ends its wait: deletes the marker.
+	private async takeOne(marker: string): Promise<void> {
+		const done = () => rmSync(join(this.inbox, ".pending", marker), { force: true });
+		let entry: InboxEvent | undefined;
 		try {
-			checkEvent(mail.event);
+			const id = markerId(marker);
+			entry = id === undefined ? undefined : readInboxEvent(this.inbox, id);
+			if (entry === undefined) throw new Error("it has no event.json");
+			checkEvent(entry.event);
 		} catch (error) {
-			reject(this.inbox, marker);
-			return this.setAside(marker, (error as Error).message);
+			// The agent can write its own storage, so an entry may be anything, and one that cannot be taken must not stop the loop. Its folder stays.
+			console.error(`router: inbox event ${marker} cannot be taken and is dropped: ${(error as Error).message}`);
+			return done();
 		}
 		// Sent again with its key, it has the id of an event on the queue already, and adds nothing: no router is asked.
-		if (this.queue.get(mail.id) !== undefined) return done(this.inbox, marker);
-		let { threadId } = mail.event;
-		let facts = mail.facts;
+		if (this.queue.get(entry.id) !== undefined) return done();
+		let { threadId } = entry.event;
+		let facts = entry.facts;
 		if (threadId === undefined) {
-			const routed = await this.thread({ id: mail.id, content: mail.event.content, metadata: { ...mail.event.metadata, ...mail.facts }, createdAt: mail.sentAt });
+			const routed = await this.thread({ id: entry.id, content: entry.event.content, metadata: { ...entry.event.metadata, ...entry.facts }, createdAt: entry.sentAt });
 			// Stopped: the event waits in the inbox for the next start.
 			if (routed === undefined) return;
 			threadId = routed.thread;
 			facts = { ...facts, ...routed.facts };
 		}
-		this.queue.enqueue({ ...mail.event, threadId }, facts, { id: mail.id, sentAt: mail.sentAt });
-		done(this.inbox, marker);
-	}
-
-	// Says that an inbox event cannot be taken; its marker is in .rejected/ already.
-	private setAside(marker: string, why: string): void {
-		console.error(`router: inbox event ${marker} cannot be taken and is set aside in .rejected/: ${why}`);
+		this.queue.enqueue({ ...entry.event, threadId }, facts, { id: entry.id, sentAt: entry.sentAt });
+		done();
 	}
 
 	// The thread for an event without one, with the facts it gets on the way; undefined when the call was stopped.
 	private async thread(event: Event): Promise<{ thread: string; facts: Record<string, string> } | undefined> {
-		// The workflows are read for each event, so the router sees them as they are.
-		const answer = existsSync(join(this.agentRoot, router)) ? await this.ask(event, loadWorkflows(this.agentRoot)) : {};
+		const answer = existsSync(join(this.agentRoot, router)) ? await this.ask(event) : {};
 		// Stopped: the event waits in the inbox for the next start.
 		if (answer === undefined) return undefined;
 		const thread = "why" in answer ? "main" : (answer.thread ?? "main");
@@ -109,30 +131,17 @@ export class EventRouter {
 	}
 
 	// What the router answered: a thread, none, or why it failed; undefined when the call was stopped.
-	private async ask(event: Event, workflows: Map<string, WorkflowDefinition>): Promise<{ thread?: string } | { why: string } | undefined> {
-		let output = "";
-		this.call = callFunction(
-			this.agentRoot,
-			join(this.agentRoot, router),
-			event,
-			{ kind: "router", workflows: [...workflows.values()].map(({ name, description }) => ({ name, description })) },
-			this.routerMs,
-			(chunk) => (output = (output + chunk).slice(-keptOutput)),
-		);
+	private async ask(event: Event): Promise<{ thread?: string } | { why: string } | undefined> {
+		this.call = callInChild(this.agentRoot, host, { file: join(this.agentRoot, router), event }, routerMs, () => {});
 		const outcome = await this.call.done;
 		this.call = undefined;
 		if ("kind" in outcome && outcome.kind === "stopped") return undefined;
 
-		const answer = checked(outcome, workflows);
+		// The workflows are read for each event, so a new one can be named at once.
+		const answer = checked(outcome, loadWorkflows(this.agentRoot));
 		if (!("why" in answer)) return answer;
-		let why = `${router}: ${answer.why}`;
+		const why = `${router}: ${answer.why}`;
 		console.error(`router: ${event.id}: ${why}`);
-		if (output !== "") {
-			const log = routerLog(event.id);
-			mkdirSync(dirname(join(this.agentRoot, log)), { recursive: true });
-			writeFileSync(join(this.agentRoot, log), output);
-			why += ` What it printed: ${log}`;
-		}
 		return { why };
 	}
 }

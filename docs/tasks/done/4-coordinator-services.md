@@ -37,7 +37,7 @@ In the commit that moves this task to `done/`.
 - **`publicUrl` is in `agentx.json`**, not `--public-url` on `serve`.
 - **Schedules do not fire while the coordinator stops.**
 - **`deliver` takes file paths**, as `deliverEvent` does.
-- **The Composio webhook moved** to [Composio](../backlog/composio-service.md), with its triggers; the web app and Telegram are tasks of their own, [web app](../backlog/web-app-api.md) and [Telegram](6-telegram.md).
+- **The Composio webhook moved** to [Composio](17-composio-service.md), with its triggers; the web app and Telegram are tasks of their own, [web app](../backlog/web-app-api.md) and [Telegram](6-telegram.md).
 
 ## Migration
 
@@ -52,7 +52,7 @@ In the commit that moves this task to `done/`.
 
 ## Follow-ups
 
-- [Composio](../backlog/composio-service.md): the webhook, then the triggers.
+- [Composio](17-composio-service.md): the webhook, then the triggers.
 - [The web app](../backlog/web-app-api.md): the token in the web app, its pages, and events from people.
 - [Telegram](6-telegram.md), the first optional service.
 - How agents' answers get back to the web app and Telegram, settled in those tasks.
@@ -68,7 +68,7 @@ Not as loops, the way the [AgentSupervisor](../../architecture/agent-runtime/sup
 - **An HTTP server** with two fixed `GET` routes, `/health` and `/agents`. It reads no request body.
 - **Stopping:** the agents drain, the round goes on meanwhile, then one more delivery, then the server closes.
 
-Each part is wired into `coordinator.ts` by hand. What is planned, webhooks from external services, [Composio triggers](../backlog/composio-service.md), Telegram, polling and an API for the web app, needs the same things: setting up at start, work on a timer, HTTP routes, a clean stop, and a way to put events into inboxes. This task gives them one contract, moves the built parts onto it, and adds Composio's webhook.
+Each part is wired into `coordinator.ts` by hand. What is planned, webhooks from external services, [Composio triggers](17-composio-service.md), Telegram, polling and an API for the web app, needs the same things: setting up at start, work on a timer, HTTP routes, a clean stop, and a way to put events into inboxes. This task gives them one contract, moves the built parts onto it, and adds Composio's webhook.
 
 ### The Service class
 
@@ -130,7 +130,7 @@ Always on, in this order:
 |---|---|---|---|---|
 | `relay` | | 1 s: each agent's outbox into the inboxes it names, as `deliverOutbox` does today | | one last delivery |
 | `scheduler` | | 1 s: each agent's `Scheduler.tick`, as today | | |
-| `composio` | checks its secret; makes each agent's triggers match ([Composio triggers](../backlog/composio-service.md)) | 5 s: matches again when an agent's trigger file changes | `POST webhook`, access `public` | |
+| `composio` | checks its secret; makes each agent's triggers match ([Composio triggers](17-composio-service.md)) | 5 s: matches again when an agent's trigger file changes | `POST webhook`, access `public` | |
 
 The relay and the scheduler move with no change in behavior. The scheduler keeps its one-second check, not a timer per schedule: a cron job per schedule would fire at the exact millisecond, not up to a second late, but the files must still be polled for changes ([D64](../../architecture/coordinator-runtime/services/scheduler/README.md#d64)), and each change would mean stopping and making timers again, with catch-up and `fireOnce` handled apart from them. The check costs three file reads of metadata per agent per second.
 
@@ -145,7 +145,7 @@ How a service, core or optional, takes an external service's webhook in a route 
 
 ### The Composio service
 
-Composio's triggers cover many services through one webhook, so it is a core service: on whenever its secret is set. This task builds its webhook; [Composio triggers](../backlog/composio-service.md) adds the making of triggers to the same service, which shares the trigger ids it gets back with the webhook in memory.
+Composio's triggers cover many services through one webhook, so it is a core service: on whenever its secret is set. This task builds its webhook; [Composio triggers](17-composio-service.md) adds the making of triggers to the same service, which shares the trigger ids it gets back with the webhook in memory.
 
 From Composio's docs, and a check on 2026-11-13 with a Gmail trigger, a webhook subscription to a local listener, and one email:
 
@@ -205,7 +205,7 @@ Built into agentx, each in its folder in `services/`, and off until the project 
    - A service's config, and turning an optional service on, in `agentx.json`.
    - Composio: set the Composio project's webhook to `https://<host>/services/composio/webhook`, version V3, event `composio.trigger.message`, and copy its secret into `COMPOSIO_WEBHOOK_SECRET` in `agent-x/.env.services`. Use one Composio project per environment, because a project has one URL. Locally, forward events with Composio's CLI, `COMPOSIO_WEBHOOK_SECRET=<its value> composio dev triggers listen --forward http://localhost:3100/services/composio/webhook`, logged in to the agents' Composio project; or use a tunnel (cloudflared, ngrok) with a Composio project of one's own.
 
-Then [Composio triggers](../backlog/composio-service.md), and Telegram.
+Then [Composio triggers](17-composio-service.md), and Telegram.
 
 ### To decide
 
@@ -219,7 +219,7 @@ Then [Composio triggers](../backlog/composio-service.md), and Telegram.
 
 ### Not in this plan
 
-- Composio's triggers, and its other events (`composio.trigger.disabled`, `composio.connected_account.expired`, `composio.connected_account.activated`): [Composio triggers](../backlog/composio-service.md).
+- Composio's triggers, and its other events (`composio.trigger.disabled`, `composio.connected_account.expired`, `composio.connected_account.activated`): [Composio triggers](17-composio-service.md).
 - Telegram and the other optional services: each a task of its own.
 - Services from the project's own modules. The contract allows it later: a module path in a service's config.
 - Starting, stopping or adding a service while `serve` runs.

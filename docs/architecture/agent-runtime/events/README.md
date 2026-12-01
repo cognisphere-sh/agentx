@@ -12,8 +12,7 @@ What reaches an agent is an event ([D47](#d47)). Every event comes in through th
 ```
 src/agent-runtime/events/
   queue.ts          class Queue: the agent's queue file and every step on it
-  mailbox.ts        the inbox and outbox: a folder per event, a marker per waiting event
-  send-event.ts     sendEvent: the agent sends, into its outbox
+  mailbox.ts        the inbox: a folder per event, a marker per waiting event
   event-router.ts   class EventRouter: the loop that takes the inbox into the queue
 ```
 
@@ -27,7 +26,7 @@ A sender gives:
 |---|---|
 | `threadId` | Optional. A thread, the folder of its Pi sessions ([D21](../pi/README.md#d21)), `workflow.<name>`, or `pass`: letters, digits, `.`, `_`, `-`, starting and ending with a letter or digit, at most 200 characters. Without it, the router picks. |
 | `content` | Markdown for the agent. It may not contain `<agentX-metadata` ([D25](../pi/pi-package/event-queue/README.md#d25)). Large data goes in a file ([D49](#d49)). |
-| `metadata` | Optional facts for the model, one per line. A name may not start with `agentX-`, or hold `:` or a line break. `source` says where the event came from, such as `cli` or `workflow.<name>`. |
+| `metadata` | Optional facts for the model, one per line. A name may not start with `agentX-`, or hold `:` or a line break. `source` says where the event came from, such as `telegram` or `workflow.<name>`. |
 | `key` | Optional. An event whose key is there already is added once ([D50](#d50)). |
 | `doNotSteer` | Optional. Never joins a run in progress; waits for the next one. |
 | `isSilent` | Optional. Never starts a run; goes along with the next event that does. |
@@ -38,34 +37,33 @@ An event's `id` has 12 letters, digits, `-` and `_`, and never starts with `-`. 
 
 Events are first in, first out: the router takes the inbox oldest first, the Pi runner serves the thread of the oldest waiting event first, and a thread's events go oldest first. A newer event can still be steered into a run ahead of an older `doNotSteer` one.
 
-## Mailboxes
+## The inbox
 
-Every event reaches an agent through its **inbox**, and only the [router loop](#routing) adds events to the queue ([D54](#d54)). Every event the agent sends, also to itself, leaves through its **outbox**, which the [coordinator](../../coordinator-runtime/services/relay/README.md) takes. Both are mailboxes ([D55](#d55)):
+Every event reaches an agent through its **inbox**, which only the host writes, and only the [router loop](#routing) adds events to the queue ([D54](#d54)). The inbox is a mailbox ([D55](#d55)):
 
 ```
 storage/workspace/inbox/<id>/event.json        the event, its agentX- facts, its id, when it was sent
 storage/workspace/inbox/<id>/<file>            its files; the content's last line names them
 storage/workspace/inbox/.pending/<time>-<id>   empty: the event waits
-storage/workspace/outbox/...                   the same, with `to` and `from`, and without agentX- facts or the files line
 ```
 
 - **Writing.** The folder is written under a hidden name and renamed, then the marker is created. A reader never sees half an event.
 - **Files.** Each file is in the folder by its name, a plain name with no folder in it. A file given by its path is cloned where the file system can, else copied, so the sender cannot change it later; one given by its name and content, such as a service's download, is written straight into the hidden folder, with no file of its own first.
 - **Reading.** Markers sort oldest first by name. A marker's name starts with a time that never repeats in one process, so one sender's events keep their order.
-- **No locks.** Each writer makes its own folder and marker, and the reader deletes its own marker. Any number of processes can write one mailbox.
+- **No locks.** Each writer makes its own folder and marker, and the reader deletes its own marker. Any number of processes can write one inbox.
 - **Folders are kept** after the event is taken, so the files the content names stay there.
 - An event that cannot be read has its marker moved to `.rejected/`, for a person to look at.
 
 ## Sending and delivering
 
-Two functions put an event into a mailbox ([D48](#d48)):
+An agent sends with one call, and the host delivers with one function ([D48](#d48)):
 
-- **`sendEvent`** sends from inside an agent, into its own outbox. Only the agent sends: the model with `agentx event send` in its bash, its workflows with `ctx.send`, and the workflow runner with its [failure reports](../workflows/README.md#failure-reports). `agentx event send` needs `AGENTX_AGENT`, which only the agent's processes have ([D43](../agent/README.md#d43)), and sends only as that agent.
-- **`deliverEvent`**, in the coordinator runtime, writes an inbox; nothing outside the coordinator runtime does. Only the host calls it: the coordinator, and a person's `agentx event deliver` ([Coordinator](../../coordinator-runtime/README.md#delivering)).
+- **The relay's `send` route** takes what an agent sends ([D60](../../coordinator-runtime/services/relay/README.md#d60)). Only the agent sends: its workflows with `ctx.service("relay", "send", …)`, the workflow runner with its [failure reports](../workflows/README.md#failure-reports), and the model with the same call through its `service` tool ([services extension](../pi/pi-package/services/README.md)). The call names the thread it comes from ([calling services](../README.md#calling-the-coordinators-services)), which the receiver answers: the session's thread for the model, the babysitter thread for a workflow.
+- **`deliverEvent`**, in the coordinator runtime, writes an inbox; nothing outside the coordinator runtime does. Only the coordinator calls it ([Coordinator](../../coordinator-runtime/README.md#delivering)).
 
-`sendEvent` checks the event as the queue would, copies its files into the event's folder, and records the thread that sends it: the folder of Pi's `PI_SESSION_FILE` in the model's bash ([Pi](../pi/pi-reference/README.md#tools)), the babysitter thread for a workflow, and `main` otherwise.
+Each is a [`callService`](../README.md#calling-the-coordinators-services) of the route, with the event, the agent it is for and its files as paths. It resolves to the event's id once the event is in the receiver's inbox.
 
-The coordinator delivers the event, to another agent or the sender itself, with `agentX-FromAgent`, `agentX-FromThread` and, from a workflow, `agentX-FromWorkflow`. The receiver answers on that thread. A refused event comes back to the sending thread ([Coordinator](../../coordinator-runtime/services/relay/README.md)). Without `agentx serve`, sent events wait in the outbox.
+The [relay](../../coordinator-runtime/services/relay/README.md) delivers the event, to another agent or the sender itself, with `agentX-FromAgent`, `agentX-FromThread` and, from a workflow, `agentX-FromWorkflow`. The receiver answers on that thread. An event the relay refuses, and a send without `agentx serve`, is an error of the send.
 
 ## States
 
@@ -77,16 +75,15 @@ stateDiagram-v2
   in_flight --> done: run completed
   in_flight --> queued: run failed or cut off, or the process died
   in_flight --> failed: the same, on the third attempt, or at once for a workflow
-  in_flight --> cancelled: run aborted by a person
 ```
 
 - **Claim.** To start a run, a Pi session takes all queued events of its thread, or none if all are silent. To steer, it takes those not marked `doNotSteer`. The workflow runner takes the oldest one.
 - **Delivered.** Once Pi has saved the user message, the extension writes its session entry id to `entryId`.
-- **Settle.** When a Pi run ends, its events become `done`, go back to the queue, or become `failed` on the third attempt ([D24](../pi/pi-package/event-queue/README.md#d24)). An aborted run's events become `cancelled`, or get another attempt in a worker ([D32](../pi/pi-package/event-queue/README.md#d32)).
+- **Settle.** When a Pi run ends, its events become `done`, go back to the queue, or become `failed` on the third attempt ([D24](../pi/pi-package/event-queue/README.md#d24)). An aborted run's events get another attempt ([D32](../pi/pi-package/event-queue/README.md#d32)).
 - **Finish.** A workflow's event becomes `done`, or `failed` with the reason. It gets one attempt ([D53](../workflows/README.md#d53)).
 - **Process died.** What a dead holder left in flight goes back to the queue the same way ([Pi runner](../pi/README.md#when-a-pi-process-ends)), or fails on a workflow's thread.
 
-`done`, `failed`, `cancelled` and `passed` are final. To try again, send the event again.
+`done`, `failed` and `passed` are final. To try again, send the event again.
 
 ## Threads and leases
 
@@ -97,14 +94,14 @@ Two processes writing one Pi session would split the conversation, and Pi has no
 - Only the holder can claim or settle the thread's events.
 - The workflow runner holds a workflow's thread while it runs one of its events, so a workflow runs one event at a time.
 - Taking over a thread ends the attempt of what the old holder left in flight. This waits for the lease to run out, unless the Pi runner frees the thread of its own dead Pi process ([D33](../pi/README.md#d33)).
-- `agentx chat` refuses a thread another live process holds ([Agent](../agent/README.md#threads)).
+- `agentx remove-thread` refuses a thread a live process holds.
 
 ## The Queue class
 
 | Methods | Used by | Do |
 |---|---|---|
 | `enqueue`, `get` | the router | Add an event with its thread, id and facts; find a copy by id |
-| `acquire`, `renew`, `release`, `heldElsewhere` | holders, `agentx chat` | Take, keep, give up and check a thread's lease |
+| `acquire`, `renew`, `release`, `heldElsewhere` | holders, `agentx remove-thread` | Take, keep, give up and check a thread's lease |
 | `abandon`, `expired`, `nextThread` | the Pi runner, the workflow runner | Free a dead process's thread; pick the next thread with work |
 | `claim`, `claimOldest`, `delivered`, `settle`, `finish`, `fail` | the extension, the workflow runner | Take events, record the session entry, end the run |
 
@@ -147,11 +144,10 @@ export default route;
 - No delay between Pi attempts, so a model outage fails events within seconds.
 - A thread held by a killed process stays blocked for up to 2 minutes, unless the Pi runner that started it frees it.
 - Nothing prunes settled events, mailbox folders or logs.
-- Nothing carries an answer back to a person who delivered an event. It is in the thread's session.
 - The queue file must be on a local disk; SQLite locking is not reliable on network file systems.
 - SQLite before 3.51.3 has a rare bug that can corrupt a WAL file ([sqlite.org](https://sqlite.org/wal.html)). `node -p process.versions.sqlite` shows Node's version.
-- No event reaches the queue without `agentx run`. Events are routed one at a time, so a burst, and an event that names its thread, waits behind a slow router.
-- Until sandboxes, an agent can write any agent's inbox, outbox or queue, and a process of the agent can drop `AGENTX_AGENT` and run `agentx event deliver` past its `canSendTo`.
+- No event reaches the queue while the agent's process is not running. Events are routed one at a time, so a burst, and an event that names its thread, waits behind a slow router.
+- Until sandboxes, an agent can write any agent's inbox or queue,.
 
 ## Decisions
 
@@ -176,11 +172,11 @@ export default route;
 - **Why.** One table and one set of states for every input, and each row shows where its event went. An event that names a thread reaches it even when the agent's router is broken.
 
 <a id="d48"></a>
-### D48. Only the agent sends, into its own outbox; only the host delivers, with `deliverEvent`
+### D48. Only the agent sends, with a call to the relay; only the coordinator delivers, with `deliverEvent`
 
-- **Decision.** The agent sends with `sendEvent`: the model's `agentx event send`, its workflows' `ctx.send`, and failure reports. Every event it sends, also to itself, goes into its own outbox. `deliverEvent`, in the coordinator runtime, writes every inbox: for the coordinator, and for a person's `agentx event deliver`.
-- **Why.** Every event an agent sends takes one path, and every event goes into an inbox through one function with one set of checks. An agent writes only its own `storage/`, as a sandbox will allow. The sender is the outbox the event was found in, so no agent can pose as another. A person is not an agent: a delivery from a terminal is held to no `canSendTo`, and needs no `agentx serve`.
-- **Consequence.** An agent's events to itself, failure reports included, arrive only under `agentx serve`.
+- **Decision.** The agent sends with a call to the coordinator's relay: its workflows with `ctx.service("relay", "send", …)`, the workflow runner's failure reports with the same call, the model with its `service` tool. Every event it sends, also to itself, is that call ([D60](../../coordinator-runtime/services/relay/README.md#d60)). `deliverEvent`, in the coordinator runtime, writes every inbox.
+- **Why.** Every event an agent sends takes one path, and every event goes into an inbox through one function with one set of checks. An agent never writes an inbox, its own included, as a sandbox will require. The sender is the agent whose token made the call, so no agent can pose as another.
+- **Consequence.** An agent's events to itself, failure reports included, are sent only under `agentx serve`; without it, the send fails.
 
 <a id="d49"></a>
 ### D49. An event's files are in its inbox folder
@@ -200,7 +196,7 @@ export default route;
 
 - **Decision.** An event without a thread goes to the agent's router, `.pi/knowledge/router/event_router.ts`, then `main`. The router is optional: a module whose default export returns `{ thread }` or nothing, called in a child process per event. A new agent has one that sends everything to `main`. A router that fails counts as one that picked nothing, and the event gets `agentX-RouterError`.
 - **Why.** One file holds every rule, so the agent and its developer see the same routing and change it in one place, as all of the agent's knowledge ([D35](../agent/README.md#d35)). A child process keeps a router that loops or crashes from stalling the agent, and applies an edit at once.
-- **Rejected.** A router loaded into `agentx run`: faster, but one stuck in a loop stops the agent.
+- **Rejected.** A router loaded into the agent's process: faster, but one stuck in a loop stops the agent.
 - **Consequence.** Each event without a thread starts a router process, until the router is deleted. A router the agent breaks sends every event without a thread to `main`, with `agentX-RouterError`, until it is fixed.
 
 <a id="d54"></a>
@@ -209,7 +205,7 @@ export default route;
 - **Decision.** `deliverEvent` writes an agent's inbox. The `EventRouter` takes it oldest first, routes events without a thread, and is the only code that adds events to the queue. The coordinator never opens a queue file.
 - **Why.** One way in and one order for every event, with copies caught in one place. SQLite in WAL mode needs every process on one machine; an inbox of plain files works across a sandbox's boundary and holds events while the agent is down.
 - **Rejected.** The coordinator writing the queue file; an HTTP port per agent, which loses events while the agent is down.
-- **Consequence.** An event reaches the queue only while `agentx run` runs.
+- **Consequence.** An event reaches the queue only while the agent's process runs.
 
 <a id="d55"></a>
 ### D55. A mailbox is a folder per event, kept, and an empty marker per waiting event

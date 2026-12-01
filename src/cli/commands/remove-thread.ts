@@ -1,23 +1,27 @@
-// `agentx remove-thread <thread-id> [--yes]`: deletes one of the agent's Pi threads, its sessions in storage/sessions/<thread>/, and takes its episodes out
-// of the agent's memory. A person's command, which the agent's own processes cannot run. Without --yes it says what it deletes and asks first.
+// `agentx remove-thread <thread-id> --agent <name> [--yes]`: deletes one of an agent's Pi threads, its sessions in storage/sessions/<thread>/, and takes its episodes out
+// of the agent's memory. Without --yes it says what it deletes and asks first.
 
 import { existsSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { isThreadId, type Queue, withQueue } from "../../agent-runtime/events/queue.js";
-import { threadFolder } from "../../agent-runtime/pi/pi-launch.js";
+import { isThreadId } from "../../contract/event-and-inbox.js";
+import { type Queue, withQueue } from "../../agent-runtime/events/queue.js";
+import { threadFolder } from "../../agent-runtime/pi/pi-runner.js";
+import { agentIn } from "../../coordinator-runtime/project/project-config.js";
 import { forgetThread } from "../../agent-runtime/pi/pi-package/extensions/memory/index-db.js";
+import { projectAgentX } from "../project.js";
 import { confirmed } from "../confirmed.js";
 
-/** Runs `agentx remove-thread <thread-id> [--yes]` for the agent in `agentRoot`; without --yes, asks first. */
-export async function removeThread(agentRoot: string, args: string[]): Promise<void> {
-	if (process.env.AGENTX_AGENT !== undefined) throw new Error("agentx remove-thread is for people, not the agent's processes.");
-	const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: "boolean", default: false } } });
+/** Runs `agentx remove-thread <thread-id> --agent <name> [--yes]` in the project whose root, `agentx/` or `agentx/agents/` is `cwd`; without --yes, asks first. */
+export async function removeThread(cwd: string, args: string[]): Promise<void> {
+	const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { agent: { type: "string" }, yes: { type: "boolean", default: false } } });
 	const [thread] = positionals;
-	if (positionals.length !== 1 || !isThreadId(thread)) throw new Error("usage: agentx remove-thread <thread-id> [--yes]");
+	if (positionals.length !== 1 || !isThreadId(thread) || values.agent === undefined) throw new Error("usage: agentx remove-thread <thread-id> --agent <name> [--yes]");
+	const agentRoot = agentIn(projectAgentX(cwd), values.agent);
+	if (agentRoot === undefined) throw new Error(`This project has no agent "${values.agent}".`);
 	const folder = threadFolder(agentRoot, thread);
-	if (!existsSync(folder)) throw new Error(`This agent has no thread "${thread}".`);
+	if (!existsSync(folder)) throw new Error(`Agent "${values.agent}" has no thread "${thread}".`);
 	const what = `its sessions, ${folder}, and its episodes in the agent's memory`;
-	const running = `Thread "${thread}" is running. Close its agentx chat, or let agentx run finish its events, first.`;
+	const running = `Thread "${thread}" is running. Let it finish its events first.`;
 	// Checked before the question and again after it, which may wait a long time.
 	const refuseIfBusy = (queue: Queue) => {
 		if (queue.heldElsewhere(thread)) throw new Error(running);
@@ -34,11 +38,12 @@ export async function removeThread(agentRoot: string, args: string[]): Promise<v
 	}
 	withQueue(agentRoot, (queue) => {
 		refuseIfBusy(queue);
-		// Holding the thread keeps agentx run from starting it meanwhile.
+		// Holding the thread keeps the agent's process from starting it meanwhile.
 		if (!queue.acquire(thread)) throw new Error(running);
 		try {
-			rmSync(folder, { recursive: true, force: true });
+			// The index first: one that cannot be written leaves the thread whole, so the command can run again.
 			forgetThread(agentRoot, thread);
+			rmSync(folder, { recursive: true, force: true });
 		} finally {
 			queue.release(thread);
 		}

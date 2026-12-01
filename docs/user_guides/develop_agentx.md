@@ -12,8 +12,8 @@ pnpm test         # builds, then runs test/*.test.mjs
 The tests need no login and no network.
 
 - `test/queue.test.mjs` tests the queue, with several processes sharing one file.
-- `test/runner.test.mjs` creates scratch projects in the temp directory, with this checkout linked in as their agentx. It runs the built CLI, `agentx run` and real Pi processes against `test/fake-model.mjs`, a fake model server on localhost.
-- `test/agentx-run.test.mjs` does the same for the rest of `agentx run`: the routers, workflows and their failure reports, stopping, and a crashed loop.
+- `test/runner.test.mjs` creates scratch projects in the temp directory, with this checkout linked in as their agentx. It runs the built CLI, the agent's process and real Pi processes against `test/fake-model.mjs`, a fake model server on localhost.
+- `test/agentx-run.test.mjs` does the same for the rest of the agent's process: the routers, workflows and their failure reports, stopping, and a crashed loop.
 - `test/coordinator.test.mjs` tests the `AgentManager` with stand-in processes, delivery and schedules, and `agentx serve` end to end: two agents, delivery between them, refusals, restarts and stopping.
 - `test/composio.test.mjs` does the same for the Composio extension, also against `test/fake-composio.mjs`, a fake Composio with its session routes and an MCP endpoint.
 
@@ -33,7 +33,7 @@ agentx init-project my-project         # anywhere
 To try a local build in a project, link it in place of the version it pins:
 
 ```sh
-cd my-project/agent-x
+cd my-project/agentx
 pnpm link <path-to-agentx>        # with npm: npm install <path-to-agentx>
 ```
 
@@ -44,7 +44,7 @@ After a change to agentx:
 | Changed | Do |
 |---|---|
 | Most code | `pnpm run build`. The project uses `dist/` through the link. |
-| `src/agent-runtime/pi/pi-package/`, and `events/queue.ts`, `sqlite.ts`, `project-config.ts` and `time-zone.ts`, which its extensions import | Nothing for Pi, which loads them as source when a session starts. For `queue.ts`, `sqlite.ts`, `project-config.ts` and `time-zone.ts`, also `pnpm run build`: the rest of agentx uses them from `dist/`. |
+| `src/agent-runtime/pi/pi-package/`, and `events/queue.ts`, `sqlite.ts` and `time-zone.ts`, which its extensions import | Nothing for Pi, which loads them as source when a session starts. For `queue.ts`, `sqlite.ts` and `time-zone.ts`, also `pnpm run build`: the rest of agentx uses them from `dist/`. |
 
 ## Branches, pull requests and releases
 

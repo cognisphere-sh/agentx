@@ -7,10 +7,29 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { markerId, pending, read } from "../dist/agent-runtime/events/mailbox.js";
+import { parseArgs } from "node:util";
+import { callCoordinator, callService } from "../dist/agent-runtime/coordinator-call.js";
+import { readAgentConfig } from "../dist/agent-runtime/utils/agent-config.js";
+import { agentEnv } from "../dist/coordinator-runtime/agents/agent-config.js";
+import { markerId, pendingMarkers } from "../dist/contract/event-and-inbox.js";
+import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
+import { Queue } from "../dist/agent-runtime/events/queue.js";
+import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
+import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.js";
+import { ComposioService } from "../dist/coordinator-runtime/services/composio/composio.js";
+import { RelayService } from "../dist/coordinator-runtime/services/relay/relay.js";
 
 /** The CLI under test. Tests run after `tsc`, so dist/ is current. */
+/** Writes an agent's agent.json, as the coordinator does. */
+export const writeAgentConfig = (storage, config) => writeFileSync(join(storage, "agent.json"), JSON.stringify(config));
+
+/** What the coordinator gave the agent, as the agent reads it. */
+export { readAgentConfig };
+
 export const cli = fileURLToPath(new URL("../dist/cli/agentx.js", import.meta.url));
+
+// The process the coordinator starts for an agent, in the agent's directory.
+const agentProcess = fileURLToPath(new URL("../dist/agent-runtime/supervisor/agent-process.js", import.meta.url));
 
 /** Creates a project with one agent, `main`, set up to use the fake model on `port`. Returns `{ agent, env }`: its directory and the environment to run agentx in. */
 export function createAgent(port) {
@@ -21,12 +40,12 @@ export function createAgent(port) {
 	const env = { PATH: process.env.PATH, HOME: home, PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" };
 	setUp(["init-project", "project"], root, env);
 	// The project's agentx is this checkout, linked as `pnpm link` does: without an installed agentx, commands in a project stop.
-	mkdirSync(join(root, "project", "agent-x", "node_modules", "@cognisphere-sh"), { recursive: true });
-	symlinkSync(fileURLToPath(new URL("..", import.meta.url)), join(root, "project", "agent-x", "node_modules", "@cognisphere-sh", "agentx"));
+	mkdirSync(join(root, "project", "agentx", "node_modules", "@cognisphere-sh"), { recursive: true });
+	symlinkSync(fileURLToPath(new URL("..", import.meta.url)), join(root, "project", "agentx", "node_modules", "@cognisphere-sh", "agentx"));
 	// Pi's agent directory of the project: a provider that needs no login.
-	mkdirSync(join(root, "project", "agent-x", ".pi"));
+	mkdirSync(join(root, "project", "agentx", ".pi"));
 	writeFileSync(
-		join(root, "project", "agent-x", ".pi", "models.json"),
+		join(root, "project", "agentx", ".pi", "models.json"),
 		JSON.stringify({
 			providers: {
 				fake: {
@@ -38,7 +57,7 @@ export function createAgent(port) {
 			},
 		}),
 	);
-	const project = { agent: join(root, "project", "agent-x", "agents", "main"), env };
+	const project = { agent: join(root, "project", "agentx", "agents", "main"), env };
 	addAgent(project, "main");
 	return project;
 }
@@ -56,6 +75,8 @@ export const projectRoot = ({ agent }) => join(agent, "..", "..", "..");
 export function addAgent(project, name, agentx = {}) {
 	setUp(["init-agent", name], projectRoot(project), project.env);
 	const dir = join(project.agent, "..", name);
+	// Pi's own switches, which under agentx serve reach the agent only as its variables in agentx.json.
+	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, [name]: { ...config.agents[name], env: { PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" } } } }));
 	// No retries inside Pi, so a failing model call fails the run at once.
 	editSettings(dir, (settings) => ({ ...settings, defaultProvider: "fake", defaultModel: "fake-model", retry: { enabled: false }, agentx: { ...settings.agentx, ...agentx } }));
 	return dir;
@@ -67,10 +88,15 @@ function setUp(args, cwd, env) {
 	if (result.status !== 0) throw new Error(`agentx ${args.join(" ")} failed: ${result.stderr}`);
 }
 
-/** Changes the project's agent-x/agentx.json: `change` gets it and returns the new one. */
+// The project's agentx/agentx.json.
+const configFile = (project) => join(projectRoot(project), "agentx", "agentx.json");
+
+/** The project's agentx/agentx.json. */
+export const readConfig = (project) => JSON.parse(readFileSync(configFile(project), "utf8"));
+
+/** Changes the project's agentx/agentx.json: `change` gets it and returns the new one. */
 export function editConfig(project, change) {
-	const file = join(projectRoot(project), "agent-x", "agentx.json");
-	writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, "utf8")))));
+	writeFileSync(configFile(project), JSON.stringify(change(readConfig(project))));
 }
 
 /** Changes the checked-in settings of the agent in `dir`: `change` gets them and returns the new ones. */
@@ -89,33 +115,96 @@ export function agentx({ agent, env }, args) {
 	return new Promise((resolve) => child.on("close", (status) => resolve({ status, stdout, stderr })));
 }
 
-/** Starts `agentx <args>` in the agent directory with its input open, as a session that stays. It is killed when the test `t` ends. */
-export function open({ agent, env }, args, t) {
-	const child = spawn(process.execPath, [cli, ...args], { cwd: agent, env, stdio: ["pipe", "pipe", "pipe"] });
-	t.after(() => child.kill("SIGKILL"));
-	return child;
-}
-
-/** The project as the agent's own processes, such as the model's bash, run agentx in it: `agentx event send` then sends from inside the agent. */
+/** The project as the agent's own processes run agentx in it. */
 export const asAgent = (project) => ({ ...project, env: { ...project.env, AGENTX_AGENT: basename(project.agent) } });
 
-/** Gives the agent an event as a person does, with `agentx event deliver` in the agent directory, and returns the event's id. */
+/**
+ * Calls the route `route` of the service `service` as the project's agent does, from `thread` when given, with `body`, an object or its JSON.
+ * Resolves as a command would, to `{ status, stdout, stderr }`: the answer as JSON, or the route's error.
+ */
+export async function serviceCall(project, service, route, body = {}, thread) {
+	try {
+		return { status: 0, stdout: JSON.stringify(await callService(project.agent, service, route, typeof body === "string" ? JSON.parse(body) : body, { thread })), stderr: "" };
+	} catch (error) {
+		return { status: 1, stdout: "", stderr: error.message };
+	}
+}
+
+/** Sends `event` from the agent in `agentRoot` through the relay, as its processes do, from `thread` when given, and resolves to its id. */
+export async function sendEvent(agentRoot, event, { to, thread, files } = {}) {
+	return (await callService(agentRoot, "relay", "send", { to, event, files }, { thread })).id;
+}
+
+/** The routes the project's agent may call, as `{ stdout }`: a line `<service> <route>` each, then its summary, indented. */
+export async function serviceList(project) {
+	const { routes } = await callCoordinator(project.agent, "GET", "agent/routes");
+	return { stdout: routes.map(({ service, route, summary }) => `${service} ${route}\n  ${summary}`).join("\n") };
+}
+
+/** Runs a person's command about the project's agent, such as `agentx remove-thread <args>`, in the project's agentx/, with `--agent <its name>`. */
+export function person(project, [command, ...args]) {
+	return agentx({ ...project, agent: join(project.agent, "..", "..") }, [command, "--agent", basename(project.agent), ...args]);
+}
+
+/**
+ * Delivers an event to the project's agent, as the coordinator does, and returns its id. `args` are options, then the content: `--agent` (another
+ * agent of the project), `--thread-id`, `--key` and `--meta <name>=<value>`.
+ */
 export async function send(project, ...args) {
-	const delivered = await agentx(project, ["event", "deliver", ...args]);
-	assert.equal(delivered.status, 0, delivered.stderr);
-	return /^Delivered event ([\w-]{12})/.exec(delivered.stdout)[1];
+	const options = { agent: { type: "string", default: basename(project.agent) }, "thread-id": { type: "string" }, key: { type: "string" }, meta: { type: "string", multiple: true, default: [] } };
+	const { values, positionals } = parseArgs({ args, allowPositionals: true, options });
+	const metadata = Object.fromEntries(values.meta.map((entry) => entry.split(/=(.*)/s).slice(0, 2)));
+	return deliverEvent(join(project.agent, "..", values.agent), { threadId: values["thread-id"], key: values.key, content: positionals.join(" "), metadata });
 }
 
-/** Sends an event as the agent does, with `agentx event send` from its own processes, into its outbox, and returns the event's id. */
-export async function agentSend(project, ...args) {
-	const sent = await agentx(asAgent(project), ["event", "send", ...args]);
+/**
+ * Serves the relay's route for the agents in `roots`, as agentx serve does, until the test `t` ends: what each sends is delivered. For a test that
+ * runs an agent without agentx serve.
+ */
+export const relayFor = (t, ...roots) => servicesFor(t, roots);
+
+/**
+ * Serves the relay's routes and the Composio service's for the agents in `roots`, as agentx serve does at its start, until the test `t` ends, with
+ * those agents' entries in the project's services.composio. With `composio`, a fake Composio, the service has its key and reaches it; without, the
+ * service has no key. Returns the address. For a test that runs an agent without agentx serve.
+ */
+export async function servicesFor(t, roots, composio) {
+	const agents = roots.map((root) => ({ name: basename(root), root, storage: join(root, "..", "..", "storage", basename(root)) }));
+	const services = { relay: new RelayService(), composio: new ComposioService() };
+	// The service reads Composio's address from the coordinator's environment, which here is this process's.
+	if (composio) process.env.COMPOSIO_BASE_URL = composio.url;
+	const entries = readConfig({ agent: roots[0] }).services.composio.agents;
+	const config = { agents: Object.fromEntries(agents.map(({ name }) => [name, entries[name]])), ...(composio ? { apiKey: composio.env.COMPOSIO_API_KEY } : {}) };
+	// Its line about a missing secret is not what a test reads.
+	const error = console.error;
+	console.error = () => {};
+	await services.composio.onStart({ config, agents, storage: join(roots[0], "..", "..", "storage"), stopping: () => false, deliver: () => "", every: () => {} });
+	console.error = error;
+	const api = new ApiServer();
+	const tokens = agents.map((agent) => ({ agent, token: `token-of-${agent.name}` }));
+	const served = Object.entries(services).flatMap(([name, service]) => service.routes.map((route) => ({ ...route, service: name, path: `services/${name}/${route.path}` })));
+	// The coordinator's own list of the routes an agent may call.
+	const listed = served.filter((route) => route.access === "agent").map(({ service, path, summary }) => ({ service, route: path.slice(`services/${service}/`.length), summary }));
+	const routes = [...served, { method: "GET", path: "agent/routes", access: "agent", summary: "The routes an agent may call.", handle: () => ({ status: 200, body: { routes: listed } }) }];
+	const url = await api.listen(0, routes, undefined, tokens);
+	for (const { agent, token } of tokens) {
+		mkdirSync(agent.storage, { recursive: true });
+		writeAgentConfig(agent.storage, { url, token, canSendTo: [], env: agentEnv(agent.root), runner: { maxThreads: 4, stallSeconds: 600 } });
+	}
+	t.after(() => api.close());
+	return url;
+}
+
+/** Sends `sending` as the agent does, through the relay's send route, and returns the event's id. */
+export async function agentSend(project, sending) {
+	const sent = await serviceCall(project, "relay", "send", JSON.stringify(sending));
 	assert.equal(sent.status, 0, sent.stderr);
-	return /^Sent event ([\w-]{12})/.exec(sent.stdout)[1];
+	return JSON.parse(sent.stdout).id;
 }
 
-/** Starts `agentx <args>` in `cwd`, in a process group of its own, so a test can signal it as a terminal does, the whole group at once. */
-export function background(cwd, env, args) {
-	const child = spawn(process.execPath, [cli, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+/** Starts `agentx <args>` in `cwd`, or the script `entry` in place of agentx, in a process group of its own, so a test can signal it as a terminal does, the whole group at once. */
+export function background(cwd, env, args, entry = cli) {
+	const child = spawn(process.execPath, [entry, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 	let output = "";
 	child.stdout.on("data", (chunk) => (output += chunk));
 	child.stderr.on("data", (chunk) => (output += chunk));
@@ -123,16 +212,22 @@ export function background(cwd, env, args) {
 }
 
 /**
- * Starts `agentx run` for the agent, with `agentx.runner` in its settings: `maxThreads` Pi threads at a time, and a stall time unless the default.
- * `end()` asks it to finish and resolves to its exit status; `stop()` kills it; `exited` resolves to its exit status.
+ * Starts the agent's process, as the coordinator starts it, with its limits in agent.json: `maxThreads` Pi threads at a time, and a stall time unless the default.
+ * `tell(state)` tells it `drain` or `stop`, as the coordinator does; `end()` asks it to finish and resolves to its exit status; `stop()` kills it; `exited` resolves to its exit status.
  */
-export function runner({ agent, env }, maxThreads = 4, stallSeconds) {
-	editSettings(agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, runner: { ...settings.agentx?.runner, maxThreads, ...(stallSeconds === undefined ? {} : { stallSeconds }) } } }));
-	const started = background(agent, env, ["run"]);
+export function runner({ agent, env }, maxThreads = 4, stallSeconds = 600) {
+	// What the coordinator writes before it starts an agent; a test's own stand-in for the coordinator has written its own, without the limits.
+	const config = existsSync(join(agent, "storage", "agent.json")) ? readAgentConfig(agent) : { url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent) };
+	writeAgentConfig(join(agent, "storage"), { ...config, runner: { maxThreads, stallSeconds } });
+	// What the coordinator tells a running agent, in control.json; dated far ahead, so this agent does not take its coordinator for gone.
+	const tell = (state) => writeFileSync(join(agent, "storage", "control.json"), JSON.stringify({ state, at: Date.now() + 86_400_000 }));
+	tell("run");
+	const started = background(agent, env, [], agentProcess);
 	return {
 		...started,
+		tell,
 		end: () => {
-			started.child.kill("SIGINT");
+			tell("drain");
 			return started.exited;
 		},
 		stop: () => {
@@ -143,7 +238,25 @@ export function runner({ agent, env }, maxThreads = 4, stallSeconds) {
 }
 
 /**
- * A fresh project for the test `t`: `event(id)` is the event on the agent's queue, `send(...args)` runs `agentx event send`, `start(...)` starts `agentx run`,
+ * Queues `content` as an event on the agent's thread `threadId` and runs it under an agent process of its own, which ends once the event is settled
+ * and its session has closed. Returns the event. So each call is a new Pi session on the thread.
+ */
+export async function work(project, content, threadId = "main") {
+	const queue = new Queue(project.agent);
+	const id = queue.enqueue({ threadId, content });
+	queue.close();
+	const run = runner(project);
+	const settled = () => events(project.agent).find((event) => event.id === id && ["done", "failed"].includes(event.status));
+	try {
+		await until(settled);
+	} finally {
+		await run.end();
+	}
+	return settled();
+}
+
+/**
+ * A fresh project for the test `t`: `event(id)` is the event on the agent's queue, `send(...args)` runs `agentx event deliver`, `start(...)` starts the agent's process,
  * which is stopped when the test ends, and `reach(status, ...ids)` resolves when the events are all in that status.
  */
 export function scratch(t, port) {
@@ -230,18 +343,18 @@ export function events(agentRoot) {
 		attempts: row.attempts,
 		error: row.error,
 		entryId: row.entry_id,
-		key: row.key,
+		createdAt: row.created_at,
 		updatedAt: row.updated_at,
 	}));
 }
 
-/** The events that wait in the agent's inbox, oldest first, as their event.json holds them: { id, sentAt, event, facts, to, from }. */
-export function inboxEvents(agentRoot, box = "inbox") {
-	const dir = join(agentRoot, "storage", "workspace", box);
-	return pending(dir).map((marker) => read(dir, markerId(marker)));
+/** The events that wait in the agent's inbox, oldest first, as their event.json holds them: { id, sentAt, event, facts }. */
+export function inboxEvents(agentRoot) {
+	const dir = join(agentRoot, "storage", "workspace", "inbox");
+	return pendingMarkers(dir).map((marker) => readInboxEvent(dir, markerId(marker)));
 }
 
-/** The id of the process that holds the thread's lease: the Pi process that runs the thread, or `agentx run` for a workflow's thread. */
+/** The id of the process that holds the thread's lease: the Pi process that runs the thread, or the agent's process for a workflow's thread. */
 export function holder(agentRoot, threadId) {
 	const lease = onQueueFile(agentRoot, (db) => db.prepare("SELECT owner FROM threads WHERE thread_id = ?").get(threadId));
 	return lease && Number(lease.owner.split(".")[0]);

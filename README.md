@@ -10,25 +10,20 @@ agentx is a harness around the [pi coding agent](https://github.com/earendil-wor
 
 ## Quick start
 
-You need Node 24.12 or later, pnpm and git.
+You need Node 26 or later, pnpm and git.
 
 ```sh
 pnpm add -g @cognisphere-sh/agentx      # once: the agentx command
 agentx init-project my-project          # or, without installing: npx @cognisphere-sh/agentx init-project my-project
 cd my-project
-pnpm install                            # installs agent-x/ and web/
+pnpm install                            # installs agentx/ and web/
 agentx init-agent main
 pnpm dev                                # the agents, and the app on http://localhost:3000
 ```
 
-In a second terminal, talk to the agent:
+`pnpm dev` runs `agentx dev`, which logs you in to the model provider when the project has no login.
 
-```sh
-cd my-project/agent-x/agents/main
-agentx chat
-```
-
-The first time, type `/login` in the session and pick a model provider. For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in the agent's `.env`: `COMPOSIO_API_KEY=...`.
+Nobody watches an agent's session, and no command gives it an event: it works on the events that reach it, such as a message to its [Telegram bot](docs/user_guides/run_on_a_server.md#telegram), and answers on the channel an event came on. For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agentx/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
 
 Inside a project, `agentx` always runs the version the project pins. Without a global install, use `pnpm agentx <command>` in the project root.
 
@@ -36,28 +31,14 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 
 ## Commands
 
-| Where | Command | What it does |
-|---|---|---|
-| Anywhere | `agentx init-project [name]` | Creates a project with `web/` (Next.js) and `agent-x/` |
-| In a project | `agentx init-agent <name>` | Creates `agent-x/agents/<name>` |
-| | `agentx remove-agent <name>` | Deletes an agent and its state |
-| | `agentx serve` | Runs every agent until stopped |
-| | `agentx dev` | Runs the agents and the web app on this machine, with an ngrok tunnel |
-| | `agentx server setup\|start\|stop\|…` | Sets up an Ubuntu server and runs the project on it |
-| | `agentx upgrade-project` | Moves the project to the latest agentx |
-| In an agent | `agentx chat` | Talks to the agent, on the thread `main` unless given `--thread-id` |
-| | `agentx run` | Runs the agent alone until stopped |
-| | `agentx event deliver <content>` | Gives the agent an event |
-| | `agentx webhook create\|list\|…` | Manages the agent's webhooks |
-
-`agentx` with no command prints every option.
+Every command is in the [CLI doc](documentation/architecture/cli.md#commands). `agentx` with no command prints every option.
 
 ## A project
 
 ```
 my-project/
   web/                     the Next.js app
-  agent-x/                 the agents' package, which pins agentx
+  agentx/                 the agents' package, which pins agentx
     agentx.json            the agents, and the config of each service
     agents/main/           one agent
       .pi/settings.json    its Pi packages, and agentx's settings for it
@@ -77,17 +58,16 @@ docs/                     High-level design, one folder per module as in src/, u
 src/
   index.ts                The package's types, for the routers, workflows and services a project writes.
   cli/                    The agentx command: entry point, the hand-over to the pinned copy, one file per command, and what the upgrade adds from the templates.
-    deploy/               agentx dev and agentx server: the logins and keys they ask for, the tunnel, the server's setup, units and Caddy config, the web app's builds.
+    deploy/               agentx dev and agentx server: the model logins they check, the tunnel, the server's setup, units and Caddy config.
   agent-runtime/          Everything that runs one agent.
-    supervisor/           agentx run: three loops, their limits, stopping, and the agent's process the coordinator starts.
-    events/               The queue (SQLite), the inbox and outbox, sending, and the router loop.
+    supervisor/           The agent's process, which the coordinator starts: three loops, their limits, stopping.
+    events/               The queue (SQLite), the inbox, sending, and the router loop.
     workflows/            Events handled by a script.
-    functions/            Calls a router or workflow in a child process; their types; a workflow's Composio tools.
+    functions/            Calls a router or workflow in a child process; their types; a workflow's Composio tools and its calls to the coordinator's services.
     pi/                   Starting Pi, whether the agent's model can be reached, the Pi runner, and pi-package/, which Pi loads into every agent: extensions, and skills such as how to write a workflow.
-    browser/              The agent's browser: agentx-browser, agent-browser on its profiles.
-  coordinator-runtime/    agentx serve: every agent of a project, the API server, and the services, agentx's and the project's own.
-    services/             One folder per service: relay/ (delivery between agents), scheduler/ (schedules), composio/ (Composio's webhook), telegram/ (Telegram bots), webhooks/ (each agent's webhooks).
-test/                     The queue, and end to end agentx run, agentx serve, agentx dev, Composio and the upgrade, against a fake model and a fake Composio; what agentx server writes and builds.
+  coordinator-runtime/    agentx serve: every agent of a project, the API server, with the routes agents call, and the services, agentx's and the project's own, each with its config from agentx.json and the values its "$NAME"s name.
+    services/             One folder per service: relay/ (the events agents send), scheduler/ (schedules), composio/ (the agents' Composio sessions, tools and triggers, and Composio's webhook), telegram/ (Telegram bots), webhooks/ (each agent's webhooks, with their signing secrets), api/ (outside APIs that need a secret, with the agents' own).
+test/                     The queue, and end to end the agent's process, agentx serve, agentx dev, Composio and the upgrade, against a fake model and a fake Composio; what agentx server writes.
 templates/                project/ for init-project, agent/ for init-agent.
 ```
 

@@ -1,19 +1,18 @@
-// The Telegram service, an optional one: each agent that `services.telegram` in agentx.json lists gets a Telegram bot. At start it points each bot's
-// webhook at the bot's route, and connects the bot in Composio for the agent's Composio user id; each message from a chat the agent lists goes into its
-// inbox, with the message's files downloaded into the event, and so does a tap on an inline button, after which the service takes the message's buttons
-// off. An album, which Telegram sends as one message per photo or file, goes in as one event. The agent answers with Composio's Telegram tools, which
-// send as its bot.
+// The Telegram service: each agent that `services.telegram` in agentx.json lists with its bot's token gets a Telegram bot. At start it points each bot's
+// webhook at the bot's route; each message from a chat the agent lists goes into its inbox, with the message's files downloaded into the event, and so
+// does a tap on an inline button, after which the service takes the message's buttons off. An album, which Telegram sends as one message per photo or
+// file, goes in as one event. The agent answers, and does anything else its bot can, through the service's `bot/<method>` route, which calls Telegram's
+// Bot API with the bot's token, so no agent holds one.
 
 import { createHmac } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
-import { withoutBlockTag } from "../../../agent-runtime/events/queue.js";
-import { type ApiRequest, type ApiResponse, type Route, sameText } from "../../api-server.js";
-import { agentVariable, Service, type ServiceContext } from "../../service.js";
-import { composioUserId } from "../composio/composio-user-id.js";
-import { connectBot } from "./composio-bot.js";
-
-// Each agent's bot token is a variable of its own: TELEGRAM_BOT_TOKEN_MAIN for the agent main, TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent.
-const tokenPrefix = "TELEGRAM_BOT_TOKEN_";
+import { Agent, buildConnector, FormData, fetch, type RequestInit, type Response } from "undici";
+import { withoutBlockTag } from "../../../contract/event-and-inbox.js";
+import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
+import { agentFile } from "../shared/agent-file.js";
+import { fields } from "../shared/auth.js";
+import { Service, type ServiceContext } from "../service.js";
 
 // An agent's bot.
 interface Bot {
@@ -25,8 +24,25 @@ interface Bot {
 	chats: string[];
 	// What Telegram sends in X-Telegram-Bot-Api-Secret-Token, made from the token, so it needs no setting of its own and only the token's holder knows it.
 	secret: string;
-	// The agent's Composio user id, which the bot is connected for.
-	userId?: string;
+}
+
+// The Bot API's methods an agent may not call: they would point the bot's updates elsewhere, read them, or log the bot out.
+const reserved = ["setwebhook", "deletewebhook", "getwebhookinfo", "getupdates", "logout", "close"];
+// How long a call to the Bot API may take, in ms: an upload of several files is slow.
+const callTimeout = 90_000;
+
+// Node offers a post-quantum key share in its TLS handshake, which some networks reset; a connection to Telegram whose handshake is reset is made
+// again with classical key exchange. A handshake comes before any byte of a call, so no call reaches Telegram twice. Only Telegram's connections:
+// every other keeps Node's key exchange.
+const postQuantum = buildConnector({});
+const classical = buildConnector({ ecdhCurve: "X25519:P-256:P-384" });
+function connect(options: buildConnector.Options, callback: buildConnector.Callback): void {
+	postQuantum(options, (error, socket) => {
+		if (error === null) return callback(null, socket);
+		if ((error as NodeJS.ErrnoException).code !== "ECONNRESET") return callback(error, null);
+		console.error("telegram: a TLS handshake with Telegram was reset; this connection uses classical key exchange.");
+		classical(options, callback);
+	});
 }
 
 // A Telegram user, as the service reads one.
@@ -91,8 +107,6 @@ interface Album {
 
 /** Telegram: each listed agent's bot sends the messages of the agent's chats into its inbox. */
 export class TelegramService extends Service {
-	// The coordinator's Composio key, which may connect accounts, unlike the agents' own; COMPOSIO_BASE_URL points elsewhere, such as at a fake in tests.
-	override readonly secrets = [`${tokenPrefix}*`, "COMPOSIO_COORDINATOR_API_KEY", "COMPOSIO_BASE_URL?"];
 	override readonly routes: Route[] = [
 		{
 			method: "POST",
@@ -101,53 +115,95 @@ export class TelegramService extends Service {
 			summary: "Telegram's updates for the agent's bot, with the bot's secret token; a message or a button tap from a chat the agent lists goes into its inbox.",
 			handle: (request) => this.receive(request),
 		},
+		{
+			method: "POST",
+			path: "bot/:method",
+			access: "agent",
+			summary:
+				'Calls a method of Telegram\'s Bot API as the agent\'s bot, such as bot/sendMessage, with the method\'s parameters as the body; "chat_id" must be a chat the agent lists. To upload, name a parameter "attach://<name>" and give "files": { "<name>": "<path>" }. Answers with Telegram\'s result.',
+			handle: (request) => this.bot(request),
+		},
 	];
 	private context!: ServiceContext;
 	private api = "https://api.telegram.org";
+	// The connections to Telegram, closed when the service stops.
+	private readonly dispatcher = new Agent({ connect });
 	private readonly bots = new Map<string, Bot>();
 	// The albums on their way in, by agent, chat and media_group_id.
 	private readonly albums = new Map<string, Album>();
 	// When each part of an album delivered lately was delivered, by its album's id and its message_id.
 	private readonly delivered = new Map<string, number>();
 
-	/** Checks the config and each agent's token, and sets each bot's webhook, any failure leaving the service off; then connects each bot in Composio. */
+	/**
+	 * Checks the config and each agent's token, and sets each bot's webhook, any failure leaving the service off. An agent whose token has no value has
+	 * no bot, and the others go on.
+	 */
 	override async onStart(context: ServiceContext): Promise<void> {
-		const { apiUrl, agents } = (context.config ?? {}) as { apiUrl?: unknown; agents?: unknown };
-		if (context.publicUrl === undefined) throw new Error('it needs "publicUrl" in agentx.json, the address Telegram sends to.');
-		if (typeof agents !== "object" || agents === null || Array.isArray(agents)) throw new Error('services.telegram needs "agents": { "<agent>": { "chats": [<chat id>] } }.');
+		const { apiUrl, agents = {} } = fields(context.config);
+		if (typeof agents !== "object" || agents === null || Array.isArray(agents)) throw new Error('services.telegram needs "agents": { "<agent>": { "botToken": "$<variable>", "chats": [<chat id>] } }.');
 		// Another address of the Bot API, such as a Bot API server of one's own.
 		if (typeof apiUrl === "string") this.api = apiUrl;
 		this.context = context;
 		for (const [agent, entry] of Object.entries(agents)) {
 			const running = context.agents.find((candidate) => candidate.name === agent);
 			if (running === undefined) throw new Error(`services.telegram names agent "${agent}", which agentx serve does not run.`);
-			const chats = (entry as { chats?: unknown } | null)?.chats;
+			const { chats, botToken: token } = fields(entry);
 			if (!Array.isArray(chats) || !chats.every((chat) => typeof chat === "number" || typeof chat === "string")) throw new Error(`services.telegram: agent "${agent}" needs "chats", the ids of the chats it takes messages from.`);
-			const variable = agentVariable(tokenPrefix, agent);
-			const token = context.secrets[variable];
-			if (!token) throw new Error(`${variable}, the bot token of agent "${agent}", is not set in the environment or agent-x/.env.`);
+			if (typeof token !== "string") continue;
+			if (context.publicUrl === undefined) throw new Error('it needs publicUrl in agentx.json, or a value for the variable it names, the address Telegram sends to.');
 			// A bot has one webhook, so the second agent's would take the first's messages.
 			const sharing = [...this.bots.values()].find((other) => other.token === token);
 			if (sharing !== undefined) throw new Error(`agents "${sharing.agent}" and "${agent}" have the same bot token; each agent needs a bot of its own.`);
 			const secret = createHmac("sha256", token).update("agentx webhook").digest("base64url");
-			const bot = { agent, token, id: token.split(":")[0], chats: chats.map(String), secret, userId: composioUserId(running.root) };
-			await this.call(bot, "setWebhook", { url: `${context.publicUrl.replace(/\/$/, "")}/services/telegram/${agent}`, secret_token: bot.secret, allowed_updates: ["message", "callback_query"] });
+			const bot = { agent, token, id: token.split(":")[0], chats: chats.map(String), secret };
+			await this.setWebhook(bot, `${context.publicUrl}/services/telegram/${agent}`);
 			this.bots.set(agent, bot);
 		}
-		// Messages come in without Composio, so a bot that cannot be connected is logged, and the service stays on.
-		const key = context.secrets.COMPOSIO_COORDINATOR_API_KEY;
-		if (!key) {
-			console.error("telegram: COMPOSIO_COORDINATOR_API_KEY is not set, in the environment or agent-x/.env, so no bot is connected in Composio; an agent answers only with a bot connected by hand.");
-			return;
-		}
-		const composio = { base: context.secrets.COMPOSIO_BASE_URL ?? "https://backend.composio.dev", key };
-		for (const { agent, token, userId } of this.bots.values()) {
+	}
+
+	// Points the bot's webhook at `url`, trying again a few times while Telegram cannot be reached, so one dropped connection does not leave the
+	// service off for the whole run. setWebhook does the same however often it is made; a call such as sendMessage, dropped after Telegram took it, would send twice.
+	private async setWebhook(bot: Bot, url: string): Promise<void> {
+		const params = { url, secret_token: bot.secret, allowed_updates: ["message", "callback_query"] };
+		for (const wait of [500, 2_000, 5_000]) {
 			try {
-				if (userId === undefined) throw new Error("it has no agentx.composio.userId in its .pi/settings.json.");
-				await connectBot(composio, userId, token);
+				await this.call(bot, "setWebhook", params);
+				return;
 			} catch (error) {
-				console.error(`telegram: agent ${agent}'s bot is not connected in Composio, so the agent cannot answer in Telegram: ${(error as Error).message}`);
+				if (!(error instanceof Unreachable)) throw error;
+				console.error(`telegram: ${error.message} Trying again in ${wait / 1000} s.`);
+				await new Promise((resolve) => setTimeout(resolve, wait));
 			}
+		}
+		await this.call(bot, "setWebhook", params);
+	}
+
+	// Calls the Bot API for the agent that asks, as its bot: 200 with Telegram's result, 400 for a call the service does not make, 502 with Telegram's refusal.
+	private async bot({ params, agent, body }: AgentRequest): Promise<ApiResponse> {
+		const bot = this.bots.get(agent.name);
+		if (!bot) return { status: 404, body: { error: `Agent "${agent.name}" has no Telegram bot: services.telegram in agentx.json does not list it, or its botToken has no value, which the project's developer sets in agentx/.env.` } };
+		const { method } = params;
+		if (!/^[A-Za-z]+$/.test(method) || reserved.includes(method.toLowerCase())) return { status: 400, body: { error: `The Telegram service does not call ${method} for an agent.` } };
+		let files: Record<string, string>;
+		let parameters: Record<string, unknown>;
+		try {
+			const given = jsonBody(body);
+			if (given === undefined) throw new Error("the body must be an object, the method's parameters.");
+			({ files = {}, ...parameters } = given as { files?: Record<string, string> });
+			if (typeof files !== "object" || files === null) throw new Error('"files" must be an object: { "<name>": "<path>" }.');
+			// The real paths, inside the agent's directory or storage.
+			files = Object.fromEntries(Object.entries(files).map(([name, path]) => [name, agentFile(agent, String(path))]));
+		} catch (error) {
+			return { status: 400, body: { error: `Telegram's ${method} was not called: ${(error as Error).message}` } };
+		}
+		const chat = parameters.chat_id;
+		if (chat !== undefined && !bot.chats.includes(String(chat))) {
+			return { status: 400, body: { error: `Telegram's ${method} was not called: chat ${String(chat)} is not one of this agent's chats, which services.telegram in agentx.json lists.` } };
+		}
+		try {
+			return { status: 200, body: { result: await this.call(bot, method, parameters, files) } };
+		} catch (error) {
+			return { status: 502, body: { error: (error as Error).message } };
 		}
 	}
 
@@ -191,10 +247,11 @@ export class TelegramService extends Service {
 		}
 	}
 
-	/** Delivers the albums still on their way in, so a stop loses none. */
+	/** Delivers the albums still on their way in, so a stop loses none, then closes the connections to Telegram. */
 	override async onStop(): Promise<void> {
 		for (const album of this.albums.values()) clearTimeout(album.timer);
 		await Promise.all([...this.albums.keys()].map((id) => this.flush(id)));
+		await this.dispatcher.close();
 	}
 
 	// Takes a part of an album, starting its files' download, and answers at once, so Telegram sends the next part. Once no part has come for
@@ -312,7 +369,9 @@ export class TelegramService extends Service {
 		for (const id of ids) {
 			try {
 				const { file_path: path } = (await this.call(bot, "getFile", { file_id: id })) as { file_path: string };
-				const response = await fetch(`${this.api}/file/bot${bot.token}/${path}`);
+				const response = await fetch(`${this.api}/file/bot${bot.token}/${path}`, { dispatcher: this.dispatcher }).catch((error: unknown) => {
+					throw unreachable(error, "");
+				});
 				if (!response.ok) throw new Error(`Telegram answered ${response.status}.`);
 				// Named by Telegram, such as file_3.jpg, with its number first should two have the same name, so the event never refuses them.
 				const name = basename(path);
@@ -324,13 +383,39 @@ export class TelegramService extends Service {
 		return { files, failures };
 	}
 
-	// Calls the Bot API's `method` for `bot`, and returns its result; throws Telegram's description of a failure.
-	private async call(bot: Bot, method: string, params: object): Promise<unknown> {
-		const response = await fetch(`${this.api}/bot${bot.token}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) });
-		const answer = (await response.json()) as { ok?: boolean; result?: unknown; description?: string };
+	// Calls the Bot API's `method` for `bot`, and returns its result; throws Telegram's description of a failure, never the address, which holds the
+	// token. `files` are uploaded as parts of the request, each under the name a parameter gives as `attach://<name>`.
+	private async call(bot: Bot, method: string, params: object, files: Record<string, string> = {}): Promise<unknown> {
+		let init: RequestInit = { headers: { "content-type": "application/json" }, body: JSON.stringify(params) };
+		if (Object.keys(files).length > 0) {
+			const form = new FormData();
+			for (const [name, value] of Object.entries(params)) if (value !== undefined) form.append(name, typeof value === "object" ? JSON.stringify(value) : String(value));
+			// Read as the request is sent, so a large upload neither holds up the other routes nor sits in memory.
+			for (const [name, path] of Object.entries(files)) form.append(name, await openAsBlob(path), basename(path));
+			init = { body: form };
+		}
+		let response: Response;
+		try {
+			response = await fetch(`${this.api}/bot${bot.token}/${method}`, { method: "POST", ...init, dispatcher: this.dispatcher, signal: AbortSignal.timeout(callTimeout) });
+		} catch (error) {
+			if ((error as Error).name === "TimeoutError") throw new Error(`Telegram's ${method}: Telegram did not answer in ${callTimeout / 1000} s.`);
+			throw unreachable(error, `Telegram's ${method}: `);
+		}
+		const answer = (await response.json().catch(() => ({}))) as { ok?: boolean; result?: unknown; description?: string };
 		if (!answer.ok) throw new Error(`Telegram's ${method}: ${answer.description ?? `answered ${response.status}`}`);
 		return answer.result;
 	}
+}
+
+// A failure to reach Telegram from the network, such as a dropped connection, after which a call may be made again; never Telegram's refusal.
+class Unreachable extends Error {}
+
+// A fetch's failure to reach Telegram, said by its code alone, such as ECONNRESET, as its message may hold the address, which holds the token.
+// Without a code, as with a bad address, it is no network's failure, and no Unreachable.
+function unreachable(error: unknown, prefix: string): Error {
+	const code = ((error as Error).cause as { code?: unknown } | undefined)?.code;
+	if (typeof code !== "string") return new Error(`${prefix}Telegram could not be reached.`);
+	return new Unreachable(`${prefix}Telegram could not be reached (${code}).`);
 }
 
 // The ids of the files a message carries: the largest size of a photo, and each other kind, once each, as an animation comes as a document too.

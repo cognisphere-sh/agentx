@@ -1,16 +1,26 @@
-// The Composio service, a core service: Composio's webhook. Composio sends every trigger event of the Composio project to one URL, signed with the
-// project's secret; the service checks the signature and delivers each event to the agent whose Composio user id the trigger was made for. On only
-// when COMPOSIO_WEBHOOK_SECRET is set.
+// The Composio service: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each
+// thread's session with the project's key, for the Composio user id and policy of the agent's entry in its config (`agents.<agent>`), and runs
+// in it the tools the model and the workflows call, Composio's meta tools too; and makes, lists and deletes the triggers of each agent whose entry
+// does not turn them off. Composio sends every trigger event of the Composio project to one URL, its webhook subscription, signed with the subscription's secret;
+// the service points the subscription at its webhook route at each start, with the project's public address, takes the secret from Composio, checks
+// each event's signature with it, and delivers the event to the agent whose Composio user id the trigger was made for. All of it needs the project's
+// key, `apiKey` in its config, which names its variable, such as "$COMPOSIO_API_KEY".
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import { agentTimeZone, dayDateTime } from "../../../agent-runtime/time-zone.js";
-import type { ApiRequest, ApiResponse, Route } from "../../api-server.js";
-import { Service, type ServiceContext } from "../../service.js";
-import { composioUserId } from "./composio-user-id.js";
+import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
+import { fields } from "../shared/auth.js";
+import { Service, type ServiceContext } from "../service.js";
+import { type ComposioAgent, composioAgents } from "./composio-agents.js";
+import { ComposioSessions } from "./composio-sessions.js";
+import { subscribe } from "./composio-subscription.js";
+import { createTrigger, deleteTrigger, listTriggers, triggerTypes } from "./composio-triggers.js";
+import { trimSearch } from "./trim-search.js";
 
 // How far a request's timestamp may be from now, as Composio's SDK allows, so a request recorded and sent again later is refused.
 const toleranceSeconds = 300;
+// How often the service tries again to set the project's webhook when it could not, as when Composio was out of reach at start.
+const subscribeRetryMs = 5 * 60_000;
 
 // The parts of Composio's V3 event the service reads.
 interface ComposioEvent {
@@ -20,33 +30,130 @@ interface ComposioEvent {
 	data?: unknown;
 }
 
-/** Composio's webhook: each trigger event, signed with COMPOSIO_WEBHOOK_SECRET, goes into the inbox of the agent whose `agentx.composio.userId` it names. */
+// Why an agent's Composio calls are refused.
+const noKey = "the project has no Composio API key: its developer sets the variable that services.composio.apiKey in agentx.json names.";
+
+/** The agents' way to Composio, and its webhook: each trigger event, signed with the webhook's secret, goes into the inbox of the agent whose Composio user id it names. */
 export class ComposioService extends Service {
-	// Optional: without it, Composio's events are not taken, and nothing else is off.
-	override readonly secrets = ["COMPOSIO_WEBHOOK_SECRET?"];
 	override readonly routes: Route[] = [
+		{
+			method: "POST",
+			path: "execute",
+			access: "agent",
+			summary:
+				"Runs one Composio tool by its slug, an app's tool or a COMPOSIO_* meta tool such as COMPOSIO_SEARCH_TOOLS, as you, with your connected accounts and policy: { tool, arguments }; the composio skill says how. Answers { data }; refuses with why when the tool fails or needs a person, such as an account to connect.",
+			handle: (request) => {
+				const { tool, arguments: args = {} } = jsonBody(request.body) ?? {};
+				// Said as it is, not as Composio being away, so the model mends its call instead of giving up.
+				if (typeof tool !== "string" || typeof args !== "object" || args === null) return { status: 400, body: { error: 'The call needs { "tool", "arguments"? }.' } };
+				return this.asked(request, async (sessions, agent, thread) => {
+					const data = await sessions.execute(agent, thread, tool, args as Record<string, unknown>);
+					return { data: tool === "COMPOSIO_SEARCH_TOOLS" ? trimSearch(data) : data };
+				});
+			},
+		},
+		{
+			method: "POST",
+			path: "triggers/types",
+			access: "agent",
+			summary: 'The Composio trigger types of a toolkit: { toolkit }, such as "gmail". Answers { types }, each with its slug, what it watches and its config\'s JSON schema.',
+			handle: (request) => this.triggered(request, async (key, _userId, { toolkit }) => ({ types: await triggerTypes(key, toolkit) })),
+		},
+		{
+			method: "POST",
+			path: "triggers/create",
+			access: "agent",
+			summary:
+				'Makes a Composio trigger of yours: { slug, config? }, from triggers/types. It watches your connected account for its toolkit, so connect one first, and sends you an event each time it fires, such as for a new email: to your router, with source "composio", the slug in "trigger", the id in "trigger-id" and the data in data.json. The same slug and config again is the same trigger, turned back on. Answers { id, type, fallbackReason? }; "poll" checks on an interval.',
+			handle: (request) =>
+				this.triggered(request, async (key, userId, { slug, config }) => ({
+					...(await createTrigger(key, userId, slug, config)),
+					...(this.secret === undefined ? { warning: "No event reaches you yet: the service has not set the Composio project's webhook, which needs publicUrl in agentx.json. agentx serve's log says why." } : {}),
+				})),
+		},
+		{
+			method: "POST",
+			path: "triggers/list",
+			access: "agent",
+			summary: "Your Composio triggers: each one's id, slug, config, account and whether it is on. Composio turns one off when its account's login expires; create it again once the account is connected.",
+			handle: (request) => this.triggered(request, async (key, userId) => ({ triggers: await listTriggers(key, userId) })),
+		},
+		{
+			method: "POST",
+			path: "triggers/delete",
+			access: "agent",
+			summary: "Deletes a Composio trigger of yours: { id }.",
+			handle: (request) => this.triggered(request, (key, userId, { id }) => deleteTrigger(key, userId, id)),
+		},
 		{
 			method: "POST",
 			path: "webhook",
 			access: "public",
-			summary: "Composio's trigger events, signed with COMPOSIO_WEBHOOK_SECRET; each goes to the agent whose Composio user id it names.",
-			handle: (request: ApiRequest) => this.receive(request),
+			summary: "Composio's trigger events, signed with the secret of the Composio project's webhook, which the service points here at its start; each goes to the agent whose Composio user id it names.",
+			handle: (request) => this.receive(request),
 		},
 	];
 	private context!: ServiceContext;
-	private secret = "";
+	private secret: string | undefined;
+	private key: string | undefined;
+	private sessions: ComposioSessions | undefined;
+	private agents!: Map<string, ComposioAgent>;
 
-	override onStart(context: ServiceContext): void {
-		const secret = context.secrets.COMPOSIO_WEBHOOK_SECRET;
-		if (!secret) throw new Error("COMPOSIO_WEBHOOK_SECRET is not set, in the environment or agent-x/.env.");
+	override async onStart(context: ServiceContext): Promise<void> {
 		this.context = context;
+		const { apiKey, agents = {} } = fields(context.config);
+		this.agents = composioAgents(agents, context.agents);
+		if (typeof apiKey !== "string") return;
+		const key = (this.key = apiKey);
+		this.sessions = new ComposioSessions(key, context.storage, this.agents);
+		const { publicUrl } = context;
+		if (publicUrl === undefined) {
+			console.error("composio: the project has no publicUrl in agentx.json, so Composio's trigger events do not reach its agents.");
+			return;
+		}
+		// A failure leaves the webhook off, not the sessions, and is tried again.
+		const listen = () => this.listen(key, `${publicUrl}/services/composio/webhook`);
+		await listen().catch((error: unknown) => console.error(`composio: ${(error as Error).message}`));
+		context.every(subscribeRetryMs, () => (this.secret === undefined ? listen() : undefined));
+	}
+
+	// Points the Composio project's webhook at `url`, and takes its secret: until then, the webhook answers 404.
+	private async listen(key: string, url: string): Promise<void> {
+		const { secret, moved } = await subscribe(key, url).catch((error: unknown) => {
+			throw new Error(`the Composio project's webhook is not set, so its trigger events do not reach the agents; tried again every ${subscribeRetryMs / 60_000} minutes: ${(error as Error).message}`);
+		});
+		if (moved !== undefined) console.error(`composio: the Composio project's webhook pointed at ${moved}; it points here now, so agents elsewhere that use this Composio project get none of its events.`);
 		this.secret = secret;
+	}
+
+	// Answers a call with what `work` resolves to, and what it throws, as `refused` words it, as a 400; 503 without `have`, which only the project's key gives.
+	private async answer<T>(have: T | undefined, work: (have: T) => Promise<unknown>, refused = (why: string) => why): Promise<ApiResponse> {
+		if (have === undefined) return { status: 503, body: { error: `Composio is not available: ${noKey}` } };
+		try {
+			return { status: 200, body: await work(have) };
+		} catch (error) {
+			return { status: 400, body: { error: refused((error as Error).message) } };
+		}
+	}
+
+	// Runs `work` in the sessions for the agent that calls, from its thread. A tool that ran and failed says so itself; anything
+	// else is Composio not being there for the agent.
+	private asked({ agent, thread }: AgentRequest, work: (sessions: ComposioSessions, agent: string, thread: string) => Promise<unknown>) {
+		return this.answer(this.sessions, (sessions) => work(sessions, agent.name, thread), (why) => (why.startsWith("Composio tool ") ? why : `Composio is not available: ${why}`));
+	}
+
+	// Runs `work` with the calling agent's Composio user id and its JSON body, unless its developer turned triggers off for it.
+	private triggered({ agent, body }: AgentRequest, work: (key: string, userId: string, given: Record<string, unknown>) => Promise<unknown>) {
+		const entry = this.agents.get(agent.name);
+		if (!entry?.triggers) return { status: 403, body: { error: `Composio triggers are off for you: the project's developer turns them on with "triggers": true in services.composio.agents.${agent.name} in agentx.json.` } };
+		return this.answer(this.key, (key) => work(key, entry.userId, jsonBody(body) ?? {}));
 	}
 
 	// 200 for an event delivered and for one to ignore, which Composio would only send again; 503 when it cannot be written, so Composio sends it again.
 	private receive({ headers, body }: ApiRequest): ApiResponse {
+		if (this.secret === undefined) return { status: 404, body: { error: "Not found." } };
 		const id = signedId(this.secret, headers, body);
-		if (id === undefined) return { status: 401, body: { error: "The request is not signed with COMPOSIO_WEBHOOK_SECRET, or is too old." } };
+		if (id === undefined) return { status: 401, body: { error: "The request is not signed with the webhook's secret, or is too old." } };
 		const ignore = (why: string): ApiResponse => {
 			console.error(`composio: event ${id} is ignored: ${why}`);
 			return { status: 200, body: { ignored: why } };
@@ -59,21 +166,21 @@ export class ComposioService extends Service {
 		}
 		if (event?.type !== "composio.trigger.message") return ignore(`its type is ${JSON.stringify(event?.type)}.`);
 		const { trigger_slug: trigger, trigger_id: triggerId, connected_account_id: account, user_id: userId } = event.metadata ?? {};
-		const agent = typeof userId === "string" ? this.context.agents.find((candidate) => composioUserId(candidate.root) === userId) : undefined;
+		const agent = [...this.agents.values()].find((entry) => entry.userId === userId)?.agent;
 		if (agent === undefined) return ignore(`no agent has Composio user id ${JSON.stringify(userId)}.`);
-		// Composio gives the event's time in UTC; the agent reads every time in its own time zone. One that does not parse goes in as it is.
+		// When Composio sent it, which the agent reads as the event's send time, in its own time zone; now when it does not parse.
 		const sentAt = Date.parse(String(event.timestamp));
-		const eventTime = Number.isNaN(sentAt) ? event.timestamp : dayDateTime(sentAt, agentTimeZone(agent.root));
 		try {
 			const delivered = this.context.deliver(
 				agent.name,
 				{
 					key: `composio:${id}`,
 					content: `Composio trigger ${String(trigger)} fired. Its event's data is in data.json.`,
-					metadata: { source: "composio", trigger, "trigger-id": triggerId, account, "event-time": eventTime },
+					metadata: { source: "composio", trigger, "trigger-id": triggerId, account },
 				},
 				// Composio's data can be large, as a raw email, so it goes in as a file the agent reads when it needs to.
 				[{ name: "data.json", content: JSON.stringify(event.data ?? null, null, "\t") }],
+				Number.isNaN(sentAt) ? undefined : sentAt,
 			);
 			return { status: 200, body: { event: delivered } };
 		} catch (error) {

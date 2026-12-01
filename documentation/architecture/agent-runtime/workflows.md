@@ -1,0 +1,82 @@
+# Workflows
+
+A workflow handles an event with a fixed script instead of the model, such as filing an invoice email. Each workflow has a thread, `workflow.<name>`, and an event on that thread runs it. Events get there from the agent's router, schedules, webhooks, or a send. The code is `src/agent-runtime/workflows/`:
+
+| File | Does |
+|---|---|
+| `workflows.ts` | The script's types (`Workflow`, `WorkflowContext`), and reads and checks the list of workflows |
+| `workflow-runner.ts` | `WorkflowRunner`, one of the three loops of [the agent's process](runtime.md#the-agents-process) |
+| `workflow-host.ts` | The child process that calls a script ([child-call](runtime.md#helpers)) |
+
+## Design
+
+- **No model.** Work that needs no judgement is a script: cheaper, and the same every time.
+- **One attempt.** A run is never retried, since it may have done part of its work. A failure is reported instead.
+- **One way out.** A script reaches the outside only through `ctx.service`, the coordinator's services, so it holds no credential.
+- **A babysitter thread.** One thread of the agent looks after each workflow. It hears of failed runs and gets the answers to the workflow's sends.
+
+## The list of workflows
+
+`.pi/knowledge/workflows/workflows.json` in the agent's directory, with the scripts beside it. The agent and its developer both edit it, and an edit applies at once. A new agent has it, empty.
+
+```json
+{
+	"file-invoice": {
+		"description": "Files an invoice email. For events from the billing mailbox.",
+		"script": "file-invoice.ts",
+		"timeoutSeconds": 600,
+		"babysitterThread": "billing"
+	}
+}
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `description` | yes | What it does and which events it is for |
+| `script` | yes | A `.ts` file, by its path from this folder |
+| `timeoutSeconds` | no | How long a run may take. Default 600 |
+| `babysitterThread` | no | The thread that looks after it. Default `main` |
+
+A name has letters, digits and dashes. A broken entry is skipped, and the agent's log says why, once. An event for a broken entry, or for a name the list lacks, fails and is reported: the coordinator delivers it without looking at the list.
+
+## The script
+
+A `.ts` file with one default export. Node runs it by stripping its types.
+
+```ts
+import type { Workflow } from "@cognisphere-sh/agentx";
+
+const run: Workflow = async (event, ctx) => {
+	const { invoice } = JSON.parse(event.content); // the content and event.metadata are the input
+	await ctx.service("relay", "send", { event: { threadId: "main", content: `Filed invoice ${invoice}.` } });
+};
+
+export default run;
+```
+
+- **`event`** is `{ id, content, metadata, createdAt }`. Its content and metadata are the input. Its files are in its inbox folder, named on the content's last line ([the inbox](events.md#the-inbox)).
+- **`ctx.service(service, route, body)`** calls a coordinator service as the agent ([a call to the coordinator](../contract.md#a-call-to-the-coordinator)). It resolves to the route's answer, and throws its error, or when `agentx serve` is not running.
+  - `ctx.service("relay", "send", { event, to, files })` sends an event, to this agent or with `to` to another, and resolves to `{ id }` ([an event](events.md#an-event)). The answer comes to the babysitter thread.
+  - `ctx.service("composio", "execute", { tool, arguments })` runs a Composio tool with the agent's connected accounts.
+  - Any other service the same way, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`.
+- **Return** means the run worked; **throw** means it failed.
+- Send errors and reports with `doNotSteer: true` ([an event](events.md#an-event)).
+
+Node does not check the types, and refuses TypeScript that needs compiling, such as `enum`.
+
+## A run
+
+Once a second, the runner takes a workflow thread with work and runs its oldest event in a child process.
+
+- One event at a time per workflow. Up to 4 workflows at once, apart from Pi's threads.
+- What the script prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`, up to 1 MB.
+- After `timeoutSeconds` the run is killed, with everything it started.
+- The event becomes `done`, or `failed` with why.
+
+**A failure is reported** to the babysitter thread (`main` if the workflow is gone), with why and the log's path, sent with `doNotSteer`. A run cut off by the agent's process stopping is reported at the next start. Drain and stop are in [the agent's process](runtime.md#the-agents-process).
+
+## Limits
+
+- Without `agentx serve`, a workflow can only touch its own files.
+- A script imports the packages installed in `agentx/`.
+- Nothing prunes the run logs.

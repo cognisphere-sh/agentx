@@ -1,33 +1,56 @@
 // The coordinator's API server: one HTTP server for the coordinator's own routes and every service's, each declared as a Route. A private route needs
 // the API token, which only the project's own systems hold, such as the web app's server. A public route is open: one that must know its caller, such
-// as a webhook, checks the caller's signature or token itself. People are never authenticated here: the web app does that, and calls with the token.
+// as a webhook, checks the caller's signature or token itself. An agent route is for the project's agents: each calls with the token the coordinator
+// made for it, which names it. People are never authenticated here: the web app does that, and calls with the API token.
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { isThreadId, nameRule } from "../contract/event-and-inbox.js";
+import type { ServiceAgent } from "./agents/agent.js";
 
-/** A route of the API, the coordinator's or a service's. */
-export interface Route {
+// What every route has.
+interface RouteBase {
 	method: "GET" | "POST";
-	/** Its path, such as `agents/:agent/stop`; a segment that starts with `:` is a parameter. A service's routes are below `services/<name>/`. */
+	/** Its path, such as `submit/:token`; a segment that starts with `:` is a parameter. A service's routes are below `services/<name>/`. */
 	path: string;
-	/** Who may call it. `private`, the default: the project's own systems, with the API token. `public`: anyone; a webhook checks its caller itself. */
-	access?: "private" | "public";
+	/**
+	 * Who may call it. `private`, the default: the project's own systems, with the API token. `public`: anyone; a webhook checks its caller itself.
+	 * `agent`: an agent of the project, with its own token; the request names it in `agent`.
+	 */
+	access?: "private" | "public" | "agent";
 	/** What it does, in a line, for `GET /routes`. */
 	summary: string;
-	handle(request: ApiRequest): ApiResponse | Promise<ApiResponse>;
 }
+
+/** A route of the API, the coordinator's or a service's. An `agent` route's request names the agent that calls. */
+export type Route = RouteBase &
+	({ access?: "private" | "public"; handle(request: ApiRequest): ApiResponse | Promise<ApiResponse> } | { access: "agent"; handle(request: AgentRequest): ApiResponse | Promise<ApiResponse> });
 
 /** A request, with the parameters its route's path names. */
 export interface ApiRequest {
 	params: Record<string, string>;
+	/** The parameters after the path's `?`. */
+	query: URLSearchParams;
 	headers: IncomingHttpHeaders;
 	body: Buffer;
 }
 
-/** An answer, sent as JSON. */
+/** A request to an `agent` route. The thread and the workflow are the agent's word, as its body is. */
+export interface AgentRequest extends ApiRequest {
+	/** The agent that calls, by its token. */
+	agent: ServiceAgent;
+	/** The agent's thread the call comes from; `main` when the call names none. */
+	thread: string;
+	/** The agent's workflow that calls, when one does. */
+	workflow?: string;
+}
+
+/** An answer, sent as JSON, or with `type` as the text it is. */
 export interface ApiResponse {
 	status: number;
 	body?: unknown;
+	/** The content type of a body that is text sent as it is, such as a page; without it the body is sent as JSON. */
+	type?: string;
 }
 
 // The largest request body a route is given.
@@ -38,17 +61,27 @@ export class ApiServer {
 	private readonly server: Server = createServer((request, response) => void this.handle(request, response));
 	private routes: Route[] = [];
 	private token: string | undefined;
+	private agents: { agent: ServiceAgent; token: string }[] = [];
 
-	/** Serves `routes` on `host`:`port`, with `token` as the API token; resolves to the address. Without a token, private routes answer 503. */
-	async listen(host: string, port: number, routes: Route[], token: string | undefined): Promise<string> {
+	/**
+	 * Serves `routes` on 127.0.0.1 at `port`, with `token` as the API token and `agents` with each agent's own; resolves to the address. Without a token,
+	 * private routes answer 503.
+	 */
+	async listen(port: number, routes: Route[], token: string | undefined, agents: { agent: ServiceAgent; token: string }[]): Promise<string> {
 		this.routes = routes;
 		this.token = token;
+		this.agents = agents;
 		await new Promise<void>((resolve, reject) => {
 			this.server.once("error", reject);
-			this.server.listen(port, host, resolve);
+			this.server.listen(port, "127.0.0.1", resolve);
 		});
 		const address = this.server.address();
-		return typeof address === "object" && address !== null ? `http://${host}:${address.port}` : String(address);
+		return typeof address === "object" && address !== null ? `http://127.0.0.1:${address.port}` : String(address);
+	}
+
+	/** Serves `routes` from now on, in place of those it had. */
+	serve(routes: Route[]): void {
+		this.routes = routes;
 	}
 
 	/** Stops taking requests; resolves when the open ones have ended. */
@@ -59,8 +92,9 @@ export class ApiServer {
 	// Whatever goes wrong answers 500, never ends the coordinator. A log names a route by its pattern, never by its URL, which may hold a webhook's token.
 	private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
 		try {
-			const { status, body } = await this.answer(request);
-			response.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? "" : JSON.stringify(body));
+			const { status, body, type } = await this.answer(request);
+			if (type !== undefined) response.writeHead(status, { "content-type": type, "cache-control": "no-store" }).end(String(body ?? ""));
+			else response.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? "" : JSON.stringify(body));
 		} catch (error) {
 			console.error(`${request.method} request: ${(error as Error).message}`);
 			if (!response.headersSent) response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "The request failed." }));
@@ -68,7 +102,8 @@ export class ApiServer {
 	}
 
 	private async answer(request: IncomingMessage): Promise<ApiResponse> {
-		const segments = new URL(request.url ?? "/", "http://coordinator").pathname.split("/").filter(Boolean);
+		const url = new URL(request.url ?? "/", "http://coordinator");
+		const segments = url.pathname.split("/").filter(Boolean);
 		const matches = this.routes.flatMap((route) => {
 			const params = match(route.path, segments);
 			return params === undefined ? [] : [{ route, params }];
@@ -77,18 +112,28 @@ export class ApiServer {
 		const found = matches.find(({ route }) => route.method === request.method);
 		if (found === undefined) return { status: 405, body: { error: `Only ${matches.map(({ route }) => route.method).join(", ")}.` } };
 		if ((found.route.access ?? "private") === "private") {
-			if (this.token === undefined) return { status: 503, body: { error: "No API token is set: set AGENTX_API_TOKEN in agent-x/.env." } };
+			if (this.token === undefined) return { status: 503, body: { error: "No API token is set: set AGENTX_API_TOKEN in agentx/.env." } };
 			if (!sameText(request.headers.authorization ?? "", `Bearer ${this.token}`)) return { status: 401, body: { error: "This route needs the API token." } };
 		}
+		const agent = found.route.access === "agent" ? this.agents.find((one) => sameText(request.headers.authorization ?? "", `Bearer ${one.token}`))?.agent : undefined;
+		if (found.route.access === "agent" && agent === undefined) return { status: 401, body: { error: "This route needs an agent's token, which agentx serve gives each agent it runs." } };
 		try {
 			const body = await readBody(request);
 			if (body === undefined) return { status: 413, body: { error: "The body is larger than 1 MB." } };
-			return await found.route.handle({ params: found.params, headers: request.headers, body });
+			const asked = { params: found.params, query: url.searchParams, headers: request.headers, body };
+			return await (found.route.access === "agent" ? found.route.handle({ ...asked, agent: agent as ServiceAgent, ...caller(request) }) : found.route.handle(asked));
 		} catch (error) {
 			console.error(`${request.method} /${found.route.path}: ${(error as Error).message}`);
 			return { status: 500, body: { error: "The request failed." } };
 		}
 	}
+}
+
+// The thread and the workflow an agent's call names in its headers, each when it is well formed; without a thread, `main`.
+function caller(request: IncomingMessage): { thread: string; workflow?: string } {
+	const thread = request.headers["agentx-thread"];
+	const workflow = request.headers["agentx-workflow"];
+	return { thread: isThreadId(thread) ? thread : "main", workflow: typeof workflow === "string" && nameRule.test(workflow) ? workflow : undefined };
 }
 
 // The parameters of `segments` by the route path `pattern`, or undefined when it does not match.
@@ -118,4 +163,14 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
 		if (size <= maxBody) chunks.push(chunk);
 	}
 	return size > maxBody ? undefined : Buffer.concat(chunks);
+}
+
+/** The JSON object a request's body holds, or undefined when it is not one. */
+export function jsonBody(body: Buffer): Record<string, unknown> | undefined {
+	try {
+		const value = JSON.parse(body.toString("utf8")) as unknown;
+		return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+	} catch {
+		return undefined;
+	}
 }

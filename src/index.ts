@@ -1,6 +1,10 @@
-// The types of the @cognisphere-sh/agentx package, for the code a project writes for agentx: event routers, workflows and services. The package exports no values.
+// The @cognisphere-sh/agentx package, for the code a project writes for agentx: the types of event routers, workflows and services, and one value,
+// `callService`, with which a script of an agent's own calls the coordinator's services as the agent.
 
-export type * from "./agent-runtime/functions/contracts.js";
-export type { EventFile } from "./agent-runtime/events/mailbox.js";
-export type { ApiRequest, ApiResponse, Route } from "./coordinator-runtime/api-server.js";
-export type { ServiceAgent, ServiceContext, ServiceDefinition } from "./coordinator-runtime/service.js";
+export { callService } from "./agent-runtime/coordinator-call.js";
+export type { Event, Router, RouteResult } from "./agent-runtime/events/event-router.js";
+export type { Workflow, WorkflowContext } from "./agent-runtime/workflows/workflows.js";
+export type { EventFile } from "./coordinator-runtime/agents/deliver-event.js";
+export type { AgentRequest, ApiRequest, ApiResponse, Route } from "./coordinator-runtime/api-server.js";
+export type { ServiceAgent } from "./coordinator-runtime/agents/agent.js";
+export type { ServiceContext, ServiceDefinition } from "./coordinator-runtime/services/service.js";

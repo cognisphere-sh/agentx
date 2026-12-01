@@ -5,7 +5,7 @@ description: agentx gets the commands that run a project's web app and agents lo
 type: feature
 priority: none
 status: in-progress
-modules: [cli, cli/deploy, coordinator-runtime, agent-runtime/pi, agent-runtime/browser]
+modules: [cli, coordinator-runtime, agent-runtime/pi, agent-runtime/browser]
 created: 2026-11-24
 updated: 2026-11-24
 ---
@@ -14,20 +14,23 @@ updated: 2026-11-24
 
 ## Notes while building
 
-Built, with its docs ([cli/deploy](../../architecture/cli/deploy/README.md), D105 to D110): `agentx dev`, `agentx server`, the checks for logins and keys, and the template's `deploy/` stubs, `next.config.ts`, `tsconfig.json` and `.gitignore`. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, what `agentx server` writes, and the builds beside the running app, also with a real Next 16.4.5, whose `tsconfig.json` stayed unchanged.
+Built, with its docs ([cli](../../../documentation/architecture/cli.md#running-a-project)): `agentx dev`, `agentx server`, the checks for logins, and the template's `deploy/` stubs. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, and what `agentx server` writes.
 
-Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login prompt's yes path.
+Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
 
-Migration: a project made before these commands has no `deploy/` stubs, which it may add from the template, and needs `distDir: process.env.AGENTX_WEB_DIST_DIR ?? ".next"` in `web/next.config.ts` and the types folders of `.next-a` and `.next-b` in `web/tsconfig.json`'s `include`, as the template has them; `upgrade-project` adds the three lines of `.gitignore`. lps also replaces its `start.sh`, `server.sh` and `setup-server.sh` with the commands and a `deploy/check.sh` of its own.
+Migration: a project made before these commands has no `deploy/` stubs, which it may add from the template. lps also replaces its `start.sh`, `server.sh` and `setup-server.sh` with the commands and a `deploy/check.sh` of its own.
 
 Where the build differs from the plan below:
 
-- **Keys asked for:** each agent's from the agent template, and the secrets the services that start declare, except those a service marks optional with `?` (D110), such as `COMPOSIO_BASE_URL?` and Composio's `COMPOSIO_WEBHOOK_SECRET?`. A skipped key is written empty, and not asked again. A service's `secrets` is what it may read, not what it needs.
-- **The tunnel's address** goes to the run as `AGENTX_PUBLIC_URL` (D109), so the agents' own `agentx webhook` uses it too, not only the coordinator.
+- **Keys asked for:** each agent's from the agent template, and each variable that the config of the services that start names as `"$NAME"` and nothing sets (D68). A skipped key is written empty, and not asked again.
+- **The tunnel's address** goes to the run as `AGENTX_PUBLIC_URL` (D109).
 - **ngrok's address** comes from the log of the ngrok `agentx dev` starts, not its local API, which another ngrok may hold.
 - **Chrome:** agent-browser's docs say `install --with-deps` uses sudo itself for a user who is not root, so Chrome lands in that user's home.
 - **The units** put the folder of the Node that runs agentx first on their PATH, so the agents' commands use the same Node, with NodeSource or not.
-- **A build's check:** a `BUILD_ID` older than the build fails it, as the folder may hold the build before last.
+- **The web app's build** goes into `web/.next`, which the running app serves: no second build folder, so pages may fail during a build.
+- **No questions for keys, no DNS resolvers, no pnpm check:** the coordinator logs each missing value, and DNS and pnpm are the server's owner's.
+- **No `restart`:** `start` builds and starts both again.
+- **The domain's DNS** is not checked before Caddy asks for the certificate; the wait for the certificate fails when it is wrong.
 
 A project has two processes, the web app (`next`) and the agents (`agentx serve`), and today each project writes its own scripts to run them. lps has three (`start.sh`, `setup-server.sh`, `server.sh` in `projects-x/lps`): most of each is not specific to lps, and a copy in every project would never get a fix. These become agentx commands, which a project gets, and gets again with each new version, by pinning agentx. What only one project needs goes into the project's own scripts, which the commands call.
 
@@ -38,7 +41,7 @@ Nothing runs in production yet, so nothing here has to stay compatible.
 - **One target: an Ubuntu 24.04 VPS (Contabo).** Other hosts, such as AWS or GCP, come later as other targets.
 - **Caddy** as the HTTPS reverse proxy. It gets and renews the Let's Encrypt certificate itself, its config is a few lines, and it already runs lps. nginx would need certbot, a renewal timer and a longer config, for nothing a single VPS uses.
 - **systemd user services**, with lingering on, so they start at boot and outlive the SSH session. systemd is on every Ubuntu, logs to the journal with rotation, and drains a stop with `KillMode=mixed` and `TimeoutStopSec`. pm2 would sit on a systemd unit all the same (`pm2 startup`), and its defaults signal every child and kill after 1.6 s. Docker would need volumes for storage, Pi's login and the browser profiles, and an image build on each deploy.
-- **Node from NodeSource's apt repository, pnpm from `npm -g`.** Node and pnpm land in `/usr/bin`, on systemd's default PATH, so the units set none: the agents' own commands, `agentx` and `agentx-browser`, are already first on their PATH (`agent-env.ts`). `apt upgrade` patches Node. nvm puts Node on the PATH of interactive shells only. Corepack leaves Node after 24.
+- **Node from NodeSource's apt repository, pnpm from `npm -g`.** Node and pnpm land in `/usr/bin`, on systemd's default PATH, so the units set none: the agents' own commands, `agentx` and `agent-browser`, are already first on their PATH (`agent-env.ts`). `apt upgrade` patches Node. nvm puts Node on the PATH of interactive shells only. Corepack leaves Node after 24.
 
 ## `agentx dev`, on a laptop
 
@@ -51,7 +54,7 @@ In the project root, `agentx dev`:
 
 The first Ctrl-C lets the agents finish their running work, as with `serve`, and stops ngrok and `next dev`. The template's root `dev` script runs `agentx dev`.
 
-Telegram sends a bot's messages to one place: `agentx dev` points each bot at the laptop. The laptop's `agent-x/.env` holds a bot of its own, never the server's.
+Telegram sends a bot's messages to one place: `agentx dev` points each bot at the laptop. The laptop's `agentx/.env` holds a bot of its own, never the server's.
 
 ## `agentx server`, on a VPS
 
@@ -65,7 +68,7 @@ sudo apt-get install -y nodejs
 sudo npm install -g pnpm@11
 ```
 
-then `git clone` the project, `pnpm install`, set `publicUrl` in `agent-x/agentx.json` to `https://<domain>`, and point the domain's DNS A record (and AAAA, if any) at the VPS.
+then `git clone` the project, `pnpm install`, set `publicUrl` in `agentx/agentx.json` to `https://<domain>`, and point the domain's DNS A record (and AAAA, if any) at the VPS.
 
 ### `agentx server setup`
 
@@ -95,13 +98,13 @@ A deploy is `git pull`, `pnpm install`, `agentx server restart`.
 
 One check, in the coordinator runtime so that `serve` can use it, finds what is missing:
 
-- each agent's model login: Pi's `auth check` for its provider (`defaultProvider` in its `.pi/settings.json`, else Pi's in `agent-x/.pi/`);
-- each agent's keys that the agent template's `.env` names, such as `COMPOSIO_API_KEY`;
-- each secret that a service `agentx.json` turns on declares in `secrets`, agentx's and the project's own: a name with `*` once per agent the service lists, such as `TELEGRAM_BOT_TOKEN_ROSIE`.
+- each agent's model login: Pi's `auth check` for its provider (`defaultProvider` in its `.pi/settings.json`, else Pi's in `agentx/.pi/`);
+- each agent's variables that the agent template's `.env` names;
+- each variable that the config of a service that starts names as `"$NAME"` in `agentx.json`, agentx's and the project's own, such as `TELEGRAM_BOT_TOKEN_ROSIE` for rosie's bot.
 
 A key counts as missing when neither its `.env` nor the environment sets it, and the check says what is off without it. A project's own agent keys, such as lps's `LPS_SUPABASE_REF`, are its `deploy/check.sh`'s.
 
-The commands a person types (`dev`, `server setup`, `server start` and `restart`) ask for each: a missing login runs Pi's `auth login` (with `--no-browser` over SSH), and a key is written into its `.env`; an empty answer skips it. `serve` only logs what is missing, since under systemd it has no terminal, and under `dev` its questions would mix with Next's output.
+The commands a person types (`dev`, `server setup`, `server start` and `restart`) ask for each: a missing login runs Pi's `auth login` (with `--no-browser` over SSH), and nothing starts while it is still missing; a key is written into its `.env`, and an empty answer skips it. `serve` only logs what is missing, since under systemd it has no terminal, and under `dev` its questions would mix with Next's output.
 
 ## The project's own scripts
 
@@ -110,7 +113,7 @@ The commands a person types (`dev`, `server setup`, `server start` and `restart`
 - `deploy/check.sh` runs before `dev` and `server start` and `restart`, for the project's own keys and checks, such as lps's `LPS_SUPABASE_REF`. A non-zero exit stops the command.
 - `deploy/setup.sh` runs at the end of `server setup`, for what else the project needs on the server.
 
-A missing file is skipped, as in a project made before these commands: `upgrade-project` adds no files ([D100](../../architecture/cli/README.md#d100)).
+A missing file is skipped, as in a project made before these commands: `upgrade-project` adds no files ([cli](../../../documentation/architecture/cli.md#design)).
 
 ## To decide while building
 
@@ -119,7 +122,7 @@ A missing file is skipped, as in a project made before these commands: `upgrade-
 
 ## Docs when built
 
-- `docs/architecture/cli/deploy/README.md`, with the decisions above; `dev` and `server` in the CLI's commands table; the coordinator's README for the check and the run's `publicUrl`.
+- `../../../documentation/architecture/cli.md`, with the decisions above; `dev` and `server` in the CLI's commands table; the coordinator's README for the check and the run's `publicUrl`.
 - `run_on_a_server.md` rewritten around `agentx server`, `quick_start.md` for `agentx dev`, and in the project's doc the template's `deploy/` stubs, its root `dev` script, `next.config.ts`'s build folder, the build folders in `tsconfig.json`, and the two folders in `.gitignore`.
 - `docs/README.md` and `docs/high_level_design.md`: the module, its decisions and the status.
 

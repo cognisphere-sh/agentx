@@ -1,28 +1,31 @@
 // Coordinator: the one always-running process of a project, which `agentx serve` starts. It runs every agent with an AgentManager, and the services:
-// the core ones, the relay that delivers between agents and the scheduler, the optional ones agentx.json turns on (services/), and the project's own
-// in agent-x/services/, which agentx.json turns on too (project-services.ts). It owns the API server:
-// its own routes, which control the agents, and each service's routes under /services/<name>/. With a person's `agentx event deliver`, it is the only
-// way into an agent from outside it.
+// agentx's, such as the relay that delivers between agents and the scheduler, always on (services/), and the project's own in agentx/services/,
+// which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with its "$NAME" values (config-values.ts). It
+// owns the API server: its own routes, which say how the agents are, and each service's routes under /services/<name>/. It is
+// the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every
+// agent a token of its own.
 
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { withEnvFile } from "../agent-runtime/agent-env.js";
-import { agentFolders, agentIn, configFile, projectConfig, publicUrl } from "../agent-runtime/project-config.js";
-import { centralStorage, ensureStorage, storageProblem } from "../agent-runtime/storage.js";
-import { AgentManager } from "./agent-manager.js";
-import { deliverTo } from "./deliver-event.js";
+import { agentFolders, agentIn, configFile, type ProjectConfig, projectConfig } from "./project/project-config.js";
+import type { ServiceAgent } from "./agents/agent.js";
+import { writeAgentConfig } from "./agents/agent-config.js";
+import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
+import { AgentManager } from "./agents/agent-manager.js";
+import { deliverEvent } from "./agents/deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
-import { nameRule } from "../agent-runtime/events/queue.js";
-import { loadProjectService, projectServices } from "./project-services.js";
-import { agentVariable, isSecret } from "./service.js";
-import { ServiceRunner } from "./service-runner.js";
-import { coreServices, optionalServices, type ServiceClass } from "./services/services.js";
+import { nameRule } from "../contract/event-and-inbox.js";
+import { configVariables, envValues, publicUrl, resolved } from "./project/config-values.js";
+import { loadProjectService, projectServices } from "./services/project-services.js";
+import type { ServiceContext } from "./services/service.js";
+import { ServiceRunner } from "./services/service-runner.js";
+import { builtInServices, type ServiceClass } from "./services/services.js";
 
-/** Runs the agents and the services of the project's `agent-x/` directory, and serves on `host`:`port`. */
+/** Runs the agents and the services of the project's `agentx/` directory, and serves on 127.0.0.1. */
 export class Coordinator {
 	readonly agents: AgentManager[];
-	// The services that start, chosen once, at start or when asked what they need.
-	private chosen: Promise<ServiceRunner[]> | undefined;
 	private services: ServiceRunner[] = [];
+	private readonly config: ProjectConfig;
 	private readonly serviceConfig: Record<string, unknown>;
 	private readonly publicUrl: string | undefined;
 	private readonly api = new ApiServer();
@@ -30,12 +33,21 @@ export class Coordinator {
 	private routes: Route[] = [];
 	private stopping: Promise<void> | undefined;
 
-	/** `optional` is the optional services there are; a test gives its own. */
+	/** `builtIn` is agentx's services; a test gives its own. */
 	constructor(
 		private readonly agentX: string,
-		private readonly optional: Record<string, ServiceClass> = optionalServices,
+		private readonly builtIn: Record<string, ServiceClass> = builtInServices,
 	) {
-		const config = projectConfig(agentX);
+		const config = (this.config = projectConfig(agentX));
+		// The project's time zone, for this process and every one it starts: every time an agent sees is in it.
+		if (typeof config.timezone === "string") {
+			try {
+				new Intl.DateTimeFormat("en-US", { timeZone: config.timezone });
+				process.env.TZ = config.timezone;
+			} catch {
+				console.error(`${configFile(agentX)}: unknown "timezone" ${JSON.stringify(config.timezone)}, so times are the machine's. Use a name such as "Asia/Kolkata".`);
+			}
+		}
 		// The agents agentx.json lists, found once, so adding one means starting agentx serve again. A folder it does not list is not run.
 		const listed = Object.keys(config.agents).sort();
 		const folders = agentFolders(agentX);
@@ -46,71 +58,75 @@ export class Coordinator {
 
 		const { services = {} } = config;
 		this.serviceConfig = typeof services === "object" && services !== null && !Array.isArray(services) ? services : {};
-		if (this.serviceConfig !== services) console.error(`${configFile(agentX)}: "services" must be an object; no optional service is on.`);
-		this.publicUrl = publicUrl(config);
+		if (this.serviceConfig !== services) console.error(`${configFile(agentX)}: "services" must be an object; the services start without their config.`);
+		this.publicUrl = publicUrl(agentX);
 		if (config.publicUrl !== undefined && typeof config.publicUrl !== "string") console.error(`${configFile(agentX)}: "publicUrl" must be a URL, as text; it is left out.`);
 	}
 
-	/** Starts the services, then the agents and the API server; resolves to the address it listens on. */
-	async start(host: string, port: number): Promise<string> {
-		this.services = await this.servicesToStart();
-		const available = withEnvFile(join(this.agentX, ".env"));
-		const agents = this.agents.map(({ agent, root }) => ({ name: agent, root, storage: centralStorage(root) }));
-		// One at a time, in order: the relay first, so that it stops last.
-		for (const runner of this.services) {
-			const secrets: Record<string, string> = {};
-			const wanted = runner.service.secrets ?? [];
-			for (const [key, value] of Object.entries(available)) if (value !== undefined && wanted.some((name) => isSecret(name, key))) secrets[key] = value;
-			const config = this.serviceConfig[runner.name] ?? {};
-			await runner.start({
-				config,
-				secrets,
-				agents,
-				publicUrl: this.publicUrl,
-				stopping: () => this.stopping !== undefined,
-				deliver: (agent, event, files = []) => deliverTo(this.agentX, agent, event, { facts: { "agentX-Service": runner.name }, files }),
-			});
-		}
+	/** Starts the services, then the API server, on 127.0.0.1 at `port`, and the agents; resolves to the address it listens on. */
+	async start(port: number): Promise<string> {
+		this.services = await this.chooseServices();
+		const agents = this.serviceAgents();
+		// Read at start, as agentx dev writes agentx/.env after it makes the coordinator.
+		const values = envValues(this.agentX);
+		const variables = configVariables(this.config);
+		for (const { name, at } of variables) if (!values[name]) console.error(`${at} in agentx.json has no value: ${name} is not set, in the environment or agentx/.env.`);
+		// One at a time, in order.
+		for (const runner of this.services) await runner.start(this.contextFor(runner, values));
+		this.routes = this.routesNow();
+		const token = resolved(this.config.apiToken, values);
+		// A token per agent, new at each start of agentx serve, so an agent's route knows its caller and one agent cannot call as another.
+		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
+		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
+		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
+		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
 		for (const agent of this.agents) agent.start();
-		const serviceRoutes = this.services
-			.filter((running) => running.on)
-			.flatMap(({ name, service }) => (service.routes ?? []).map((route) => ({ ...route, path: `services/${name}/${route.path}` })));
-		this.routes = [...this.ownRoutes(), ...serviceRoutes];
-		const token = available.AGENTX_API_TOKEN || undefined;
-		if (token === undefined) console.error("AGENTX_API_TOKEN is not set, in the environment or agent-x/.env: private routes answer 503.");
-		return this.api.listen(host, port, this.routes, token);
+		return url;
 	}
 
-	/**
-	 * The secrets the services that would start need and are not optional, each with its service: a secret that is one per agent (`name*`) once for
-	 * each agent the service's config lists under `agents`, or else for every agent the coordinator runs.
-	 */
-	async secretsNeeded(): Promise<{ service: string; secret: string; variable: string }[]> {
-		return (await this.servicesToStart()).flatMap(({ name, service }) => {
-			const { agents } = (this.serviceConfig[name] ?? {}) as { agents?: unknown };
-			const perAgent = typeof agents === "object" && agents !== null && !Array.isArray(agents) ? Object.keys(agents) : this.agents.map((agent) => agent.agent);
-			return (service.secrets ?? [])
-				.filter((secret) => !secret.endsWith("?"))
-				.flatMap((secret) => (secret.endsWith("*") ? perAgent.map((agent) => agentVariable(secret.slice(0, -1), agent)) : [secret]).map((variable) => ({ service: name, secret, variable })));
-		});
+	// The agents as a service knows them.
+	private serviceAgents(): ServiceAgent[] {
+		return this.agents.map(({ agent, root }) => ({ name: agent, root, storage: centralStorage(root) }));
 	}
 
-	private servicesToStart(): Promise<ServiceRunner[]> {
-		this.chosen ??= this.chooseServices();
-		return this.chosen;
+	// What the service of `runner` starts with: its config, with the values in `values` it names, and only those.
+	private contextFor(runner: ServiceRunner, values: Record<string, string>): Omit<ServiceContext, "every"> {
+		return {
+			config: resolved(this.serviceConfig[runner.name] ?? {}, values),
+			agents: this.serviceAgents(),
+			storage: join(this.agentX, "storage"),
+			publicUrl: this.publicUrl,
+			stopping: () => this.stopping !== undefined,
+			deliver: (agent, event, files = [], sentAt) => {
+				const root = agentIn(this.agentX, agent);
+				if (root === undefined) throw new Error(`This project has no agent "${agent}".`);
+				return deliverEvent(root, event, { facts: { "agentX-Service": runner.name }, files, sentAt });
+			},
+		};
 	}
 
-	// The core services, then the optional ones agentx.json lists, then the project's own it lists, each with its config there. A project's service
-	// that cannot be loaded is off, alone.
+	// The coordinator's routes and those of the services that are on. An agent's route of a service that is off answers why, so the agent that
+	// calls it can tell a person.
+	private routesNow(): Route[] {
+		const under = (name: string, route: Route) => ({ ...route, path: `services/${name}/${route.path}` });
+		const off = ({ name, service, problem }: ServiceRunner) =>
+			(service.routes ?? [])
+				.filter((route) => route.access === "agent")
+				.map((route) => under(name, { ...route, handle: () => ({ status: 503, body: { error: `Service "${name}" is off: ${problem ?? "it did not start."}` } }) }));
+		const chosen = this.services.flatMap((runner) => (runner.on ? (runner.service.routes ?? []).map((route) => under(runner.name, route)) : off(runner)));
+		return [...this.ownRoutes(), ...chosen];
+	}
+
+	// agentx's services, then the project's own that agentx.json lists, each with its config there. A project's service that cannot be loaded is off, alone.
 	private async chooseServices(): Promise<ServiceRunner[]> {
-		const builtIn = (name: string) => Object.hasOwn(coreServices, name) || Object.hasOwn(this.optional, name);
+		const builtIn = (name: string) => Object.hasOwn(this.builtIn, name);
 		const listed = (name: string) => Object.hasOwn(this.serviceConfig, name);
-		const runners = [...Object.entries(coreServices), ...Object.entries(this.optional).filter(([name]) => listed(name))].map(([name, Class]) => new ServiceRunner(name, new Class()));
+		const runners = Object.entries(this.builtIn).map(([name, Class]) => new ServiceRunner(name, new Class()));
 		const own = projectServices(this.agentX);
 		for (const name of own) {
-			if (builtIn(name)) console.error(`agent-x/services/${name} has the name of one of agentx's services; it is not run.`);
-			else if (!nameRule.test(name)) console.error(`agent-x/services/${name}: a service's name has only letters, digits and dashes; it is not run.`);
-			else if (!listed(name)) console.error(`agent-x/services/${name} is not listed under "services" in ${configFile(this.agentX)}; it is not run.`);
+			if (builtIn(name)) console.error(`agentx/services/${name} has the name of one of agentx's services; it is not run.`);
+			else if (!nameRule.test(name)) console.error(`agentx/services/${name}: a service's name has only letters, digits and dashes; it is not run.`);
+			else if (!listed(name)) console.error(`agentx/services/${name} is not listed under "services" in ${configFile(this.agentX)}; it is not run.`);
 			else {
 				try {
 					runners.push(new ServiceRunner(name, await loadProjectService(this.agentX, name)));
@@ -120,7 +136,7 @@ export class Coordinator {
 			}
 		}
 		for (const name of Object.keys(this.serviceConfig)) {
-			if (!builtIn(name) && !own.includes(name)) console.error(`${configFile(this.agentX)} names service "${name}", which neither agentx nor agent-x/services/ has; it is skipped.`);
+			if (!builtIn(name) && !own.includes(name)) console.error(`${configFile(this.agentX)} names service "${name}", which neither agentx nor agentx/services/ has; it is skipped.`);
 		}
 		return runners;
 	}
@@ -132,8 +148,8 @@ export class Coordinator {
 
 	/**
 	 * First call: every agent finishes its running work and stops, while the services go on. With `force`: they stop running work now. Then the
-	 * services stop, the last started first, so the relay delivers what the agents sent on their way out; then the API server closes. Events that
-	 * arrive meanwhile wait in the agents' inboxes.
+	 * services stop, the last started first, then the API server closes: the agents' calls are answered while they drain. Events that arrive meanwhile
+	 * wait in the agents' inboxes.
 	 */
 	stop(force = false): Promise<void> {
 		if (this.stopping !== undefined) {
@@ -148,42 +164,35 @@ export class Coordinator {
 		return this.stopping;
 	}
 
-	// The coordinator's own routes: its health, open to the host's health check; the agents, which a person controls through the web app; and the list of every route.
+	// The coordinator's own routes: its health, open to the host's health check; how each agent is, for the project's own systems; and the list of every route.
 	private ownRoutes(): Route[] {
 		return [
 			{ method: "GET", path: "health", access: "public", summary: "200 while agentx serve runs.", handle: () => ({ status: 200, body: { ok: true } }) },
 			{ method: "GET", path: "agents", summary: "Each agent's state; 503 unless every agent is running or stopped.", handle: () => this.agentStates() },
-			{ method: "POST", path: "agents/:agent/start", summary: "Starts a stopped or failed agent.", handle: ({ params }) => this.control(params.agent, (agent) => agent.start()) },
-			{ method: "POST", path: "agents/:agent/stop", summary: "Stops an agent once its running work is done.", handle: ({ params }) => this.control(params.agent, (agent) => void agent.stop()) },
-			{ method: "POST", path: "agents/:agent/restart", summary: "Stops an agent once its running work is done, then starts it.", handle: ({ params }) => this.control(params.agent, (agent) => agent.restart()) },
 			{ method: "GET", path: "routes", summary: "Every route of the API.", handle: () => ({ status: 200, body: { routes: this.routes.map(describe) } }) },
+			{
+				method: "GET",
+				path: "agent/routes",
+				access: "agent",
+				summary: "The routes an agent may call.",
+				handle: () => ({ status: 200, body: { routes: this.agentRoutes() } }),
+			},
 		];
 	}
 
-	// For a monitor that alerts a person: an agent stopped on purpose is not a fault.
+	// The routes of the services that an agent may call, each as a call names it: the service, then its route. One of a service that is off says so.
+	private agentRoutes(): { service: string; route: string; summary: string }[] {
+		return this.services.flatMap(({ name, service, on, problem }) =>
+			(service.routes ?? []).filter((route) => route.access === "agent").map(({ path, summary }) => ({ service: name, route: path, summary: on ? summary : `Off: ${problem ?? "it did not start."} Call it to see what to do.` })),
+		);
+	}
+
+	// For a monitor that alerts a person: an agent that agentx serve has stopped, as it stops itself, is not a fault.
 	private agentStates(): ApiResponse {
 		const agents = this.agents.map((agent) => agent.status());
 		return { status: agents.every((agent) => agent.state === "running" || agent.state === "stopped") ? 200 : 503, body: { agents } };
-	}
-
-	// Acts on the agent `name`, and answers with its state, at once: a stop goes on in the background, as the agent drains.
-	private control(name: string, act: (agent: AgentManager) => void): ApiResponse {
-		const agent = this.agents.find((manager) => manager.agent === name);
-		if (agent === undefined) return { status: 404, body: { error: `This project runs no agent "${name}".` } };
-		if (this.stopping !== undefined) return { status: 409, body: { error: "agentx serve is stopping." } };
-		act(agent);
-		return { status: 202, body: agent.status() };
 	}
 }
 
 // A route as `GET /routes` lists it.
 const describe = ({ method, path, access = "private", summary }: Route) => ({ method, path: `/${path}`, access, summary });
-
-// Makes the agent's storage when it is missing, and whether its storage/ is the central folder the coordinator reads. One that is a folder of its own
-// is not run: the coordinator would never see its heartbeat or its outbox.
-function usesCentralStorage(root: string): boolean {
-	ensureStorage(root);
-	const problem = storageProblem(root);
-	if (problem !== undefined) console.error(`${problem} The agent is not run.`);
-	return problem === undefined;
-}

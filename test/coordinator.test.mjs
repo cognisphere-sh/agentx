@@ -4,21 +4,21 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { read } from "../dist/agent-runtime/events/mailbox.js";
-import { sendEvent } from "../dist/agent-runtime/events/send-event.js";
-import { AgentManager } from "../dist/coordinator-runtime/agent-manager.js";
+import { callService } from "../dist/agent-runtime/coordinator-call.js";
+import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
+import { processHost } from "../dist/coordinator-runtime/agents/agent-host.js";
+import { AgentManager } from "../dist/coordinator-runtime/agents/agent-manager.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
-import { Service } from "../dist/coordinator-runtime/service.js";
-import { deliverOutbox } from "../dist/coordinator-runtime/services/relay/relay.js";
+import { Service } from "../dist/coordinator-runtime/services/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { addAgent, agentSend, agentx, alive, asAgent, background, cli, createAgent, editConfig, editSettings, events, inboxEvents, projectRoot, send, until } from "./project.mjs";
+import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -27,23 +27,38 @@ before(async () => {
 after(() => model.close());
 
 /** Limits that make a test of the AgentManager quick. */
-const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, maxRestarts: 5, checkMs: 50 };
+const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, checkMs: 50, stopMs: 100 };
 
 /** An AgentManager for a scratch agent directory whose process runs `script`, stopped when the test ends. */
 function manager(t, script) {
 	const root = mkdtempSync(join(tmpdir(), "agentx-manager-"));
 	mkdirSync(join(root, "storage"));
 	writeFileSync(join(root, "process.mjs"), script);
-	const managed = new AgentManager(root, join(root, "storage"), [join(root, "process.mjs")], quick);
+	const managed = new AgentManager(root, join(root, "storage"), processHost(join(root, "process.mjs")), quick);
 	t.after(() => managed.stop(true));
 	return { root, managed };
 }
 
-test("an agent whose process always exits at once is started again with a backoff, and failed after 5 restarts", async (t) => {
+test("an agent whose process always exits at once is started again, however often: it is never given up", async (t) => {
 	const { managed } = manager(t, "process.exit(3);");
 	managed.start();
-	await until(() => managed.status().state === "failed", 5000);
-	assert.deepEqual([managed.status().restarts, managed.status().lastExit], [5, "exited with code 3"]);
+	// Past the five restarts after which an agent used to stay down.
+	await until(() => managed.status().restarts > 6, 5000);
+	assert.equal(managed.status().lastExit, "exited with code 3");
+	assert.ok(["starting", "restarting"].includes(managed.status().state));
+});
+
+test("an agent whose process cannot be made is taken as ended: it is tried again, and a stop does not wait for it", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "agentx-manager-"));
+	mkdirSync(join(dir, "storage"));
+	// Its directory is not there, so no process is made for it.
+	const managed = new AgentManager(join(dir, "gone"), join(dir, "storage"), processHost(join(dir, "process.mjs")), quick);
+	t.after(() => managed.stop(true));
+	managed.start();
+	await until(() => managed.status().restarts >= 2, 5000);
+	assert.match(managed.status().lastExit, /^could not start: .*ENOENT/);
+	await managed.stop();
+	assert.equal(managed.status().state, "stopped");
 });
 
 test("a process is starting until it writes a heartbeat, and one that stops writing it is killed and started again", async (t) => {
@@ -64,6 +79,26 @@ test("a process is starting until it writes a heartbeat, and one that stops writ
 	assert.equal(alive(first), false);
 });
 
+test("an agent told to finish its work is still watched: one that goes on writing its heartbeat is left to finish, and one that stops is killed", async (t) => {
+	// Neither obeys control.json. The first writes its heartbeat for as long as it runs.
+	const working = manager(t, `import { writeFileSync } from "node:fs"; setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50);`).managed;
+	working.start();
+	await until(() => working.status().state === "running", 5000);
+	const pid = working.status().pid;
+	void working.stop();
+	// Longer than a hung agent is given.
+	await sleep(3 * quick.hungMs);
+	assert.deepEqual([working.status().state, working.status().lastExit, alive(pid)], ["stopping", null, true]);
+
+	// The second writes it for its first 300 ms, then never again.
+	const hung = manager(t, `import { writeFileSync } from "node:fs"; const beat = setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50); setTimeout(() => clearInterval(beat), 300); setInterval(() => {}, 1000);`).managed;
+	hung.start();
+	await until(() => hung.status().state === "running", 5000);
+	await hung.stop();
+	assert.equal(hung.status().state, "stopped");
+	assert.match(hung.status().lastExit, /^was hung: no heartbeat for 0\.4 s, and was killed$/);
+});
+
 test("a process that never writes a heartbeat is hung too", async (t) => {
 	const { managed } = manager(t, "setInterval(() => {}, 1000);");
 	managed.start();
@@ -77,9 +112,9 @@ async function request(address, method, path, { body, token } = {}) {
 	return { status: response.status, body: await response.text() };
 }
 
-/** Starts `agentx serve` in the project's root on a free port, with an API token and the lines `secrets` of agent-x/.env; killed when the test ends. */
+/** Starts `agentx serve` in the project's root on a free port, with an API token and the lines `secrets` of agentx/.env; killed when the test ends. */
 async function serve(t, project, secrets = "") {
-	writeFileSync(join(projectRoot(project), "agent-x", ".env"), `AGENTX_API_TOKEN=the-token\n${secrets}`);
+	writeFileSync(join(projectRoot(project), "agentx", ".env"), `AGENTX_API_TOKEN=the-token\n${secrets}`);
 	const server = background(projectRoot(project), project.env, ["serve", "--port", "0"]);
 	t.after(() => {
 		try {
@@ -96,72 +131,51 @@ async function serve(t, project, secrets = "") {
 	return { ...server, address, get: call("GET"), post: call("POST") };
 }
 
-/** Writes an event into the outbox of the agent in `root` by hand, as a sender that does not go through agentx could: `event` is the text of its event.json. */
-function handWritten(root, id, event, at = 1) {
-	const box = join(root, "storage", "workspace", "outbox");
-	mkdirSync(join(box, id), { recursive: true });
-	writeFileSync(join(box, id, "event.json"), event);
-	mkdirSync(join(box, ".pending"), { recursive: true });
-	writeFileSync(join(box, ".pending", `${String(at).padStart(15, "0")}-${id}`), "");
-}
+test("a time zone in agentx.json that Node does not know is logged, and the machine's is used", async (t) => {
+	const project = createAgent(model.port);
+	editConfig(project, (config) => ({ ...config, timezone: "Mars/Olympus" }));
+	const server = await serve(t, project);
+	assert.match(server.output(), /unknown "timezone" "Mars\/Olympus", so times are the machine's/);
+});
 
-test("delivery takes the sender from its outbox, drops the facts it wrote, copies the files in the event's folder but no link, keeps one key to two agents apart, and sets aside what it cannot read", async () => {
+test("the relay names the sender by its token, takes a file of the agent but none outside it, keeps one key to two agents apart, and says why it refuses", async (t) => {
 	const project = createAgent(model.port);
 	const main = project.agent;
 	const b = addAgent(project, "b");
 	const c = addAgent(project, "c");
-	// What it cannot read comes first, and does not hold up what follows: not an event, a folder that is a link, and an agent name with the harness's tag.
-	handWritten(main, "nullnullnull", "null");
-	const elsewhere = mkdtempSync(join(tmpdir(), "agentx-link-"));
-	writeFileSync(join(elsewhere, "event.json"), JSON.stringify({ id: "linklinklink", sentAt: 1, to: "b", event: { content: "via a link", key: "l" }, facts: {}, files: [] }));
-	mkdirSync(join(main, "storage", "workspace", "outbox"), { recursive: true });
-	symlinkSync(elsewhere, join(main, "storage", "workspace", "outbox", "linklinklink"));
-	handWritten(main, "linklinklink", "", 2);
-	handWritten(main, "tagtagtagtag", JSON.stringify({ id: "tagtagtagtag", sentAt: 1, to: "<agentX-metadata", from: { agent: "main", thread: "main" }, event: { content: "x", key: "t" }, facts: {}, files: [] }), 3);
-	// An id the sender picked, not made from its key, as one that would take the place of another event of b.
-	handWritten(main, "forgedforged", JSON.stringify({ id: "forgedforged", sentAt: 1, to: "b", from: { agent: "main", thread: "main" }, event: { content: "x", key: "f" }, facts: {}, files: [] }), 3);
+	await relayFor(t, main);
 
 	writeFileSync(join(main, "storage", "workspace", "f.txt"), "the file");
-	const toB = sendEvent(main, { content: "hi", key: "k" }, { to: "b", facts: { "agentX-FromAgent": "someone else" }, files: [join(main, "storage", "workspace", "f.txt")] });
-	const toC = sendEvent(main, { content: "hi", key: "k" }, { to: "c" });
+	const toB = await sendEvent(main, { content: "hi", key: "k" }, { to: "b", files: [join(main, "storage", "workspace", "f.txt")] });
+	const toC = await sendEvent(main, { content: "hi", key: "k" }, { to: "c" });
 	assert.notEqual(toB, toC);
-	// The folder is copied as it is, whatever its event.json lists, but a link in it is refused, not followed.
-	writeFileSync(join(main, "storage", "workspace", "outbox", toB, "extra.txt"), "dropped in");
-	const linked = sendEvent(main, { content: "with a link", key: "l2" }, { to: "b" });
-	symlinkSync(join(main, ".pi", "settings.json"), join(main, "storage", "workspace", "outbox", linked, "secret"));
-	// Sent on from the host as every event is, so the host's refusals hold too, as for an agent whose storage/ is a folder of its own.
-	const d = addAgent(project, "d");
-	unlinkSync(join(d, "storage"));
-	mkdirSync(join(d, "storage"));
-	const toD = sendEvent(main, { content: "for d" }, { to: "d" });
-	// An event of main for itself goes through its outbox too, naming only its thread: until the coordinator delivers it, it is not in main's inbox.
-	const toSelf = sendEvent(main, { threadId: "main", content: "to myself" }, { thread: "notes" });
-	assert.deepEqual(JSON.parse(readFileSync(join(main, "storage", "workspace", "outbox", toSelf, "event.json"), "utf8")).from, { thread: "notes" });
-	assert.ok(!existsSync(join(main, "storage", "workspace", "inbox", toSelf)));
-	deliverOutbox(main);
-	// Delivered back into main's own inbox, which canSendTo does not limit, from main's thread notes.
-	assert.deepEqual(inboxEvents(main).find((mail) => mail.id === toSelf).facts, { "agentX-FromAgent": "main", "agentX-FromThread": "notes" });
-
 	const [gotB] = inboxEvents(b);
 	assert.deepEqual([gotB.id, gotB.facts], [toB, { "agentX-FromAgent": "main", "agentX-FromThread": "main" }]);
-	// The line that names the files is written as the event goes into b's inbox, for every file of its folder.
-	assert.equal(gotB.event.content, "hi\n\nFiles: `extra.txt`, `f.txt`");
-	assert.match(inboxEvents(main).find((mail) => mail.event.key === `undeliverable:${toD}`).event.content, /is not a link to \S+, so the host cannot reach the agent's state/);
+	// The line that names the files is written as the event goes into b's inbox.
+	assert.equal(gotB.event.content, "hi\n\nFiles: `f.txt`");
 	assert.equal(readFileSync(join(b, "storage", "workspace", "inbox", toB, "f.txt"), "utf8"), "the file");
-	assert.equal(readFileSync(join(b, "storage", "workspace", "inbox", toB, "extra.txt"), "utf8"), "dropped in");
-	assert.ok(!inboxEvents(b).some((mail) => mail.id === linked));
-	assert.match(inboxEvents(main).find((mail) => mail.event.key === `undeliverable:${linked}`).event.content, /was not delivered: `secret` in its folder is not a plain file\./);
 	assert.equal(inboxEvents(c)[0].id, toC);
-	assert.deepEqual(readdirSync(join(main, "storage", "workspace", "outbox", ".rejected")).map((marker) => marker.split("-")[1]).sort(), ["linklinklink", "nullnullnull"]);
-	const back = inboxEvents(main).find((mail) => mail.event.key === "undeliverable:tagtagtagtag");
-	const forged = inboxEvents(main).find((mail) => mail.event.key === "undeliverable:forgedforged");
-	assert.match(back.event.content, /was not delivered: it names no agent to send it to\./);
-	assert.match(forged.event.content, /^Your event `forgedforged` to agent `b` was not delivered: its id was not made from its key\./);
+	// An event of main for itself goes through the relay too, back into its own inbox, which canSendTo does not limit, from main's thread notes.
+	const toSelf = await sendEvent(main, { threadId: "main", content: "to myself" }, { thread: "notes" });
+	assert.deepEqual(inboxEvents(main).find((mail) => mail.id === toSelf).facts, { "agentX-FromAgent": "main", "agentX-FromThread": "notes" });
 
-	// Delivered again, as after a coordinator stopped before it ended the wait: the event that waits in b's inbox is not added twice.
-	handWritten(main, toB, readFileSync(join(main, "storage", "workspace", "outbox", toB, "event.json"), "utf8"), 4);
-	deliverOutbox(main);
+	// The coordinator can read every file of the host, the agent cannot: a file outside the agent is refused, also through a link inside it.
+	const outside = join(projectRoot(project), "agentx", ".env");
+	writeFileSync(outside, "SECRET=1");
+	await assert.rejects(sendEvent(main, { content: "x" }, { to: "b", files: [outside] }), /The event was not sent: \S+\.env is outside the agent's directory and storage/);
+	symlinkSync(outside, join(main, "storage", "workspace", "link.txt"));
+	await assert.rejects(sendEvent(main, { content: "x" }, { to: "b", files: [join(main, "storage", "workspace", "link.txt")] }), /is outside the agent's directory and storage/);
+	await assert.rejects(sendEvent(main, { content: "x" }, { to: "b", files: [join(main, "nope.txt")] }), /nope\.txt is not a file\./);
+	// Refused for an agent there is not.
+	await assert.rejects(sendEvent(main, { content: "x" }, { to: "nobody" }), /The event was not sent: this project has no agent "nobody"\./);
 	assert.equal(inboxEvents(b).length, 1);
+	// Sent again with its key: the event that waits in b's inbox is not added twice.
+	assert.equal(await sendEvent(main, { content: "hi", key: "k" }, { to: "b" }), toB);
+	assert.equal(inboxEvents(b).length, 1);
+	// Without an agent's token, nothing is sent, and b, which the relay does not serve here, finds no coordinator.
+	const { url } = JSON.parse(readFileSync(join(main, "storage", "agent.json"), "utf8"));
+	assert.equal((await fetch(`${url}/services/relay/send`, { method: "POST", headers: { authorization: "Bearer not-a-token" }, body: "{}" })).status, 401);
+	await assert.rejects(sendEvent(b, { content: "x" }, { to: "main" }), /agentx serve is not running for this project/);
 });
 
 test("agentx serve runs every agent agentx.json lists, says how each is, fires schedules, and delivers between agents with the sending agent and thread", async (t) => {
@@ -172,13 +186,13 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	writeFileSync(join(project.agent, "..", "stray", ".pi", "settings.json"), "{}");
 	// Fires within a second of starting, once.
 	writeFileSync(join(project.agent, ".pi", "knowledge", "schedules", "schedules.json"), JSON.stringify({ tick: { cron: "* * * * * *", content: "tick", threadId: "ticks", fireOnce: true } }));
-	// Sent from inside main while agentx serve is down: it waits in main's outbox.
-	const early = await agentSend(project, "--agent", "b", "--thread-id", "notes", "early");
+	// Sent from inside main while agentx serve is down: it fails at once.
+	assert.match((await serviceCall(project, "relay", "send", '{"to": "b", "event": {"content": "early"}}')).stderr, /^agentx serve is not running for this project/);
 	const server = await serve(t, project);
-	assert.match(server.output(), /Serving agents b, main of project on http:\/\/127\.0\.0\.1:\d+ /);
+	assert.match(server.output(), /Agents b, main on http:\/\/127\.0\.0\.1:\d+ /);
 	assert.match(server.output(), /agents\/stray is not listed in \S+agentx\.json; it is not run\./);
-	// Without its secret, Composio's service is off, and its webhook is not served.
-	assert.match(server.output(), /Service "composio" is off: COMPOSIO_WEBHOOK_SECRET is not set/);
+	// Without its key, the agents' Composio calls are refused, and Composio's webhook answers 404.
+	assert.match(server.output(), /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set, in the environment or agentx\/\.env\./);
 	assert.equal((await fetch(`${server.address}/services/composio/webhook`, { method: "POST" })).status, 404);
 	const tick = await until(() => events(project.agent).find((found) => found.metadata["agentX-Schedule"] === "tick"));
 	assert.deepEqual([tick.threadId, tick.content, tick.metadata.source], ["ticks", "tick", "schedule"]);
@@ -192,8 +206,6 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 		["main", "running", 0],
 	]);
 
-	await until(() => events(b).find((found) => found.id === early));
-
 	// A message to each agent is done.
 	const own = [await send(project, "--thread-id", "main", "hello main"), await send({ ...project, agent: b }, "--thread-id", "main", "hello b")];
 	await until(() => events(project.agent).find((found) => found.id === own[0])?.status === "done");
@@ -202,78 +214,108 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	// From a person's terminal in main's directory: straight into b's inbox, as from the coordinator, from no agent.
 	const direct = await send(project, "--agent", "b", "--thread-id", "notes", "from a person");
 	assert.equal((await until(() => events(b).find((found) => found.id === direct))).metadata["agentX-FromAgent"], undefined);
-	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "outbox", direct)));
 
 	// From inside main, with a file: b gets it from main's thread main.
 	writeFileSync(join(project.agent, "storage", "workspace", "note.txt"), "a note");
-	const id = await agentSend(project, "--agent", "b", "--thread-id", "notes", "--file", "storage/workspace/note.txt", "for b");
+	const id = await agentSend(project, { to: "b", event: { threadId: "notes", content: "for b" }, files: ["storage/workspace/note.txt"] });
 	const got = await until(() => events(b).find((found) => found.id === id));
 	assert.deepEqual([got.threadId, got.metadata["agentX-FromAgent"], got.metadata["agentX-FromThread"]], ["notes", "main", "main"]);
 	assert.equal(readFileSync(join(b, "storage", "workspace", "inbox", id, "note.txt"), "utf8"), "a note");
 	assert.equal(got.content, "for b\n\nFiles: `note.txt`");
-	// main's outbox keeps the content as main wrote it: the line that names the files is written as the event goes into b's inbox.
-	assert.equal(JSON.parse(readFileSync(join(project.agent, "storage", "workspace", "outbox", id, "event.json"), "utf8")).event.content, "for b");
 
-	// From the model's bash in main's thread "support": Pi says which thread runs the command.
-	await send(project, "--thread-id", "support", `[bash node ${cli} event send --agent b --thread-id notes from-pi]`);
+	// From the model's service tool in main's thread "support": the call names the thread.
+	await send(project, "--thread-id", "support", `[tool service ${JSON.stringify({ service: "relay", route: "send", body: { to: "b", event: { threadId: "notes", content: "from-pi" } } })}]`);
 	const fromPi = await until(() => events(b).find((found) => found.content === "from-pi"));
 	assert.equal(fromPi.metadata["agentX-FromThread"], "support");
 });
 
-test("an agent sends only to the agents its canSendTo names, which its prompt lists; a refusal comes back on the sending thread", async (t) => {
+test("an agent's processes have the variables agentx.json gives the agent and nothing else of the coordinator's environment: no secret, and no variable it does not list", async (t) => {
+	const project = createAgent(model.port);
+	writeFileSync(join(project.agent, ".pi", "knowledge", "workflows", "workflows.json"), JSON.stringify({ env: { description: "Notes its environment.", script: "env.ts" } }));
+	writeFileSync(
+		join(project.agent, ".pi", "knowledge", "workflows", "env.ts"),
+		`import { writeFileSync } from "node:fs";
+export default async function () { writeFileSync("storage/workspace/env.json", JSON.stringify(process.env)); }`,
+	);
+	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: [] } } } };
+	const telegram = { apiUrl: "http://127.0.0.1:1", agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu" } } });
+	editConfig(project, (config) => ({ ...config, agents: agents(config), publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram } }));
+	// As a deployment sets them, in the environment agentx serve starts in: every variable agentx.json names stays the coordinator's.
+	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
+	// A Composio no call reaches: the service sets the project's webhook at start.
+	await serve(t, { ...project, env: { ...project.env, ...secrets, NOT_LISTED: "the coordinator's", MAIN_BUCKET: "invoices", COMPOSIO_BASE_URL: "http://127.0.0.1:1" } });
+	await send(project, "--thread-id", "workflow.env", "{}");
+	const file = join(project.agent, "storage", "workspace", "env.json");
+	const env = JSON.parse(await until(() => existsSync(file) && readFileSync(file, "utf8")));
+	assert.deepEqual(Object.keys(secrets).filter((name) => name in env), []);
+	assert.ok(!Object.values(env).some((value) => Object.values(secrets).includes(value)));
+	assert.deepEqual([env.NOT_LISTED, env.MAIN_BUCKET, env.BUCKET, env.REGION, env.AGENTX_AGENT, env.HOME], [undefined, undefined, "invoices", "eu", "main", project.env.HOME]);
+});
+
+test("an agent sends only to the agents its canSendTo names, which its prompt lists; a refusal is the send's own error", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const c = addAgent(project, "c");
-	editConfig(project, (config) => ({ agents: { ...config.agents, main: { canSendTo: ["b", "nobody"] }, b: { description: "Files invoices." } } }));
+	editConfig(project, (config) => ({ agents: { ...config.agents, main: { ...config.agents.main, canSendTo: ["b", "nobody"] }, b: { ...config.agents.b, description: "Files invoices." } } }));
 	await serve(t, project);
 
-	const nobody = await agentSend(project, "--agent", "nobody", "lost");
-	const back = await until(() => events(project.agent).find((found) => found.key === `undeliverable:${nobody}`));
-	assert.equal(back.threadId, "main");
-	assert.match(back.content, new RegExp(`^Your event \`${nobody}\` to agent \`nobody\` was not delivered: this project has no agent "nobody"\\.\n\nIt said:\n\n> lost\n\nWhat you sent, with its files, is in \`storage/workspace/outbox/${nobody}/\`\\.$`));
-	const toC = await agentSend(project, "--agent", "c", "--thread-id", "notes", "for c");
-	assert.match((await until(() => events(project.agent).find((found) => found.key === `undeliverable:${toC}`))).content, /: this agent may send events only to b, by its canSendTo in agentx\.json\./);
+	const sendTo = (to, content) => serviceCall(project, "relay", "send", JSON.stringify({ to, event: { threadId: "notes", content } }));
+	const nobody = await sendTo("nobody", "lost");
+	assert.equal(nobody.stderr.trim(), 'The event was not sent: this project has no agent "nobody".');
+	const toC = await sendTo("c", "for c");
+	assert.equal(toC.stderr.trim(), "The event was not sent: this agent may send events only to b, by its canSendTo in agentx.json.");
 	assert.equal(events(c).length, 0);
 	// A person's send is held to no agent's canSendTo: from a terminal in main's directory, it goes straight into c's inbox, from no agent.
 	const fromPerson = await send(project, "--agent", "c", "--thread-id", "notes", "from a person");
 	assert.equal((await until(() => events(c).find((found) => found.id === fromPerson))).metadata["agentX-FromAgent"], undefined);
 
 	// Each prompt lists the agents its agent can send to, with what each does: main only b, which it names; b, without canSendTo, every other agent.
-	await until(() => events(project.agent).find((found) => found.id === back.id)?.status === "done");
+	const hello = await send(project, "--thread-id", "main", "hello main");
+	await until(() => events(project.agent).find((found) => found.id === hello)?.status === "done");
 	assert.ok(model.systemPrompts.some((prompt) => prompt.includes("<agentx-core-agents>\n# Agents you can send events to") && prompt.includes("\n\n- `b`: Files invoices.\n</agentx-core-agents>")));
 	await send({ ...project, agent: b }, "--thread-id", "main", "hello b");
 	await until(() => model.systemPrompts.some((prompt) => prompt.includes("\n\n- `c`\n- `main`\n</agentx-core-agents>")));
 });
 
-test("a workflow sends from its babysitter thread, which gets its refusals and is the thread the receiver answers, and the receiver is told which workflow sent it", async (t) => {
+test("a workflow sends from its babysitter thread, which the receiver answers, and the receiver is told which workflow sent it; a send the relay refuses throws in the workflow", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	addAgent(project, "c");
-	editConfig(project, (config) => ({ agents: { ...config.agents, main: { canSendTo: ["b"] } } }));
+	editConfig(project, (config) => ({ agents: { ...config.agents, main: { ...config.agents.main, canSendTo: ["b"] } } }));
 	writeFileSync(join(project.agent, ".pi", "knowledge", "workflows", "workflows.json"), JSON.stringify({ tell: { description: "Tells b and c.", script: "tell.ts", babysitterThread: "alerts" } }));
 	writeFileSync(
 		join(project.agent, ".pi", "knowledge", "workflows", "tell.ts"),
-		`export default async function (event, ctx) { await ctx.send("from a workflow", { agent: "b", threadId: "notes" }); await ctx.send("from a workflow", { agent: "c" }); }`,
+		`export default async function (event, ctx) {
+	// A workflow's one way out is a service's route, called as the agent: here the relay's. The host names the workflow and its thread, whatever the call says.
+	await ctx.service("relay", "send", { to: "b", event: { threadId: "notes", content: "from a workflow", metadata: { order: 7 } } });
+	await ctx.service("relay", "send", { to: "c", event: { content: "from a workflow" } });
+}`,
 	);
 	await serve(t, project);
 
 	const run = await send(project, "--thread-id", "workflow.tell", "{}");
 	const got = await until(() => events(b).find((found) => found.content === "from a workflow"));
-	assert.deepEqual([got.threadId, got.metadata["agentX-FromAgent"], got.metadata["agentX-FromThread"], got.metadata["agentX-FromWorkflow"]], ["notes", "main", "alerts", "tell"]);
+	assert.equal(got.threadId, "notes");
+	assert.deepEqual(got.metadata, { order: 7, "agentX-FromAgent": "main", "agentX-FromThread": "alerts", "agentX-FromWorkflow": "tell" });
+	// The send to c throws, so the run fails, and its babysitter thread hears why.
 	const report = await until(() => events(project.agent).find((found) => found.content.includes("may send events only to b")));
 	assert.equal(report.threadId, "alerts");
-	await until(() => events(project.agent).find((found) => found.id === run)?.status === "done");
+	await until(() => events(project.agent).find((found) => found.id === run)?.status === "failed");
 });
 
-test("a schedule fires when its cron pattern is due, once with fireOnce, never when inactive, and missed fires once with catchUp; a broken entry, and a fire the agent refuses, are reported on main", () => {
+test("a schedule fires when its cron pattern is due, once with fireOnce, never when inactive, and missed fires once with catchUp; a broken entry is reported on main, and a fire for a workflow the agent lacks is delivered as any other", (t) => {
 	const project = createAgent(model.port);
 	const main = project.agent;
-	editSettings(main, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "UTC" } }));
+	// The patterns are in the time zone the coordinator runs in.
+	const zone = process.env.TZ;
+	process.env.TZ = "UTC";
+	t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)));
 	const list = join(main, ".pi", "knowledge", "schedules", "schedules.json");
 	writeFileSync(
 		list,
 		JSON.stringify({
-			// First, so that a fire it could not send would hold up the others.
+			// For a workflow the agent lacks: it fires as any other, and the agent fails its events.
 			ghost: { cron: "* * * * *", content: "for a workflow the agent lacks", threadId: "workflow.gone" },
 			minutely: { cron: "* * * * *", content: "every minute", threadId: "ticks", metadata: { from: "cron" } },
 			once: { cron: "* * * * *", content: "once", fireOnce: true },
@@ -305,12 +347,9 @@ test("a schedule fires when its cron pattern is due, once with fireOnce, never w
 	const report = inboxEvents(main).find((mail) => mail.event.threadId === "workflow.report");
 	assert.deepEqual([report.event.content, report.event.metadata], ["", { month: "january", pages: 2, source: "schedule" }]);
 	assert.ok(inboxEvents(main).some((mail) => mail.event.content.endsWith('schedule "mute" is skipped: it needs content, the text of its event, unless it runs a workflow.')));
-	// Sent as every sender's events are, the fire for a workflow the agent does not have is refused: it is reported once, and the others fire.
-	assert.deepEqual(fired("for a workflow the agent lacks"), []);
-	assert.deepEqual(
-		inboxEvents(main).filter((mail) => mail.event.key.startsWith("schedule-error:ghost:")).map((mail) => mail.event.content),
-		[`${list}: schedule "ghost" did not fire: Agent "main" has no workflow "gone".`],
-	);
+	// A fire for a workflow the agent does not have is delivered as every other: what a thread means is the agent's to say, and its workflow runner fails the event.
+	assert.deepEqual(fired("for a workflow the agent lacks").map((mail) => mail.event.threadId), ["workflow.gone", "workflow.gone"]);
+	assert.deepEqual(inboxEvents(main).filter((mail) => mail.event.key.startsWith("schedule-error:ghost:")), []);
 
 	// agentx serve was down for three hours: a new coordinator reads what this one kept. Without catchUp the missed fires are skipped; with it, one late fire.
 	new Scheduler(main, join(main, "storage")).tick(t0 + 180 * minute);
@@ -334,11 +373,20 @@ test("the scheduler fires nothing while the coordinator stops", () => {
 	assert.ok(existsSync(join(main, "storage", "schedule-state.json")));
 });
 
-test("a killed agent process is started again; the API stops and starts an agent; Ctrl-C lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
+test("a killed agent process is started again; a SIGTERM lets running work finish and agentx serve exits 0; a failing agent makes /agents 503", async (t) => {
 	const project = createAgent(model.port);
-	// An agent whose agentx run stops at once: its settings are wrong.
-	addAgent(project, "broken", { runner: { maxThreads: -1 } });
+	// An agent whose process stops at once: its queue file cannot be opened.
+	const broken = addAgent(project, "broken");
+	mkdirSync(join(broken, "storage", "event_queue.db"));
+	// A limit that is no number above 0 is reported, and the default used.
+	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, main: { ...config.agents.main, runner: { maxThreads: -1, stallSeconds: 30 } } } }));
+	// An agent.json that was there for every user to read, as from a copy, is the coordinator's user's alone again.
+	writeFileSync(join(project.agent, "storage", "agent.json"), "{}");
+	chmodSync(join(project.agent, "storage", "agent.json"), 0o644);
 	const server = await serve(t, project);
+	assert.match(server.output(), /agents\.main\.runner\.maxThreads must be a number above 0; 4 is used\./);
+	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "agent.json"), "utf8")).runner, { maxThreads: 4, stallSeconds: 30 });
+	assert.equal(statSync(join(project.agent, "storage", "agent.json")).mode & 0o777, 0o600);
 	const pid = await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main" && agent.state === "running")?.pid);
 	const agents = await server.get("/agents");
 	assert.equal(agents.status, 503);
@@ -350,46 +398,38 @@ test("a killed agent process is started again; the API stops and starts an agent
 	assert.equal(restarted.restarts, 1);
 	assert.match(restarted.lastExit, /stopped by SIGKILL/);
 
-	// The API stops and starts an agent, with the API token only. A stopped agent is no fault, so /agents is 503 still only for the broken one.
-	assert.equal((await fetch(`${server.address}/agents/main/stop`, { method: "POST" })).status, 401);
-	assert.equal((await server.post("/agents/nobody/stop")).status, 404);
-	assert.equal((await server.post("/agents/main/stop")).status, 202);
-	await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main").state === "stopped");
-	assert.equal(alive(restarted.pid), false);
-	assert.equal((await server.post("/agents/main/start")).status, 202);
-	const again = await until(async () => (await server.get("/agents")).body.agents.find((agent) => agent.agent === "main" && agent.state === "running"));
-	assert.equal(again.restarts, 0);
 
 	const id = await send(project, "--thread-id", "main", "[sleep 2] finish me");
 	await until(() => events(project.agent).find((found) => found.id === id)?.entryId);
-	// To the whole process group, as a terminal sends it.
-	process.kill(-server.child.pid, "SIGINT");
+	// As a service manager stops it.
+	server.child.kill("SIGTERM");
 	assert.equal(await server.exited, 0);
 	assert.equal(events(project.agent).find((found) => found.id === id).status, "done");
-	assert.equal(alive(again.pid), false);
+	assert.equal(alive(restarted.pid), false);
 });
 
-test("killing agentx serve ends the agents' processes", async (t) => {
+test("killing agentx serve ends the agents' processes, once they have not heard from it for half a minute", async (t) => {
 	const project = createAgent(model.port);
 	const server = await serve(t, project);
 	const pid = await until(async () => (await server.get("/agents")).body.agents[0]?.pid);
 	server.child.kill("SIGKILL");
-	await until(() => !alive(pid), 10_000);
+	await until(() => !alive(pid), 45_000);
 });
 
-test("services start with their config, the public URL and only their own secrets, poll without overlap, serve their routes under /services/<name>/, private with the API token or public, and stop last; one that fails to start is off", async (t) => {
+test("services start with their config, with the value of each \"$NAME\" in it and without one that has none, and the public URL, poll without overlap, serve their routes under /services/<name>/, private with the API token or public, and stop last; one that fails to start is off", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-services-"));
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, publicUrl: "https://agents.example.com", services: { probe: { greeting: "hi" }, broken: {}, missing: {} } }));
-	writeFileSync(join(agentX, ".env"), "PROBE_KEY=from-file\nOTHER_KEY=not-its-own\nAGENTX_API_TOKEN=the-token\n");
+	const probe = { greeting: "hi", key: "$PROBE_KEY", env: "$PROBE_ENV", missing: "$PROBE_MISSING" };
+	const config = { agents: {}, publicUrl: "https://agents.example.com", apiToken: "$AGENTX_API_TOKEN", services: { probe, broken: {}, missing: {} } };
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify(config));
+	writeFileSync(join(agentX, ".env"), "PROBE_KEY=from-file\nPROBE_MISSING=\nAGENTX_API_TOKEN=the-token\n");
 	process.env.PROBE_ENV = "from-env";
 	const log = [];
 	let running = 0;
 	let runs = 0;
 	class Probe extends Service {
-		secrets = ["PROBE_KEY", "PROBE_ENV", "PROBE_MISSING"];
 		onStart(context) {
-			log.push(["start", context.config, context.secrets, context.publicUrl, context.stopping()]);
+			log.push(["start", context.config, context.publicUrl, context.stopping()]);
 			// A run slower than its interval, which must never overlap itself, and one that always throws.
 			context.every(5, async () => {
 				running += 1;
@@ -419,12 +459,12 @@ test("services start with their config, the public URL and only their own secret
 			throw new Error("no token");
 		}
 	}
-	// `unlisted` is not in agentx.json, so it is not started.
-	const coordinator = new Coordinator(agentX, { probe: Probe, broken: Broken, unlisted: Probe });
-	const address = await coordinator.start("127.0.0.1", 0);
+	// The services agentx would have, here these two.
+	const coordinator = new Coordinator(agentX, { probe: Probe, broken: Broken });
+	const address = await coordinator.start(0);
 	t.after(() => coordinator.stop(true));
-	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "probe"]);
-	assert.deepEqual(log[0], ["start", { greeting: "hi" }, { PROBE_KEY: "from-file", PROBE_ENV: "from-env" }, "https://agents.example.com", false]);
+	assert.deepEqual(coordinator.servicesOn(), ["probe"]);
+	assert.deepEqual(log[0], ["start", { greeting: "hi", key: "from-file", env: "from-env" }, "https://agents.example.com", false]);
 
 	const call = (method, path, options) => request(address, method, path, options);
 	const post = (path, body) => call("POST", path, { body });
@@ -436,11 +476,10 @@ test("services start with their config, the public URL and only their own secret
 	assert.deepEqual(await call("GET", "/services/probe/mine", { token: "the-token" }), { status: 200, body: '{"ok":true}' });
 	const { routes } = JSON.parse((await call("GET", "/routes", { token: "the-token" })).body);
 	assert.deepEqual(routes.find((route) => route.path === "/services/probe/hook/:id"), { method: "POST", path: "/services/probe/hook/:id", access: "public", summary: "A webhook." });
-	assert.deepEqual(routes.find((route) => route.path === "/agents/:agent/stop").access, "private");
+	assert.deepEqual(routes.find((route) => route.path === "/agents").access, "private");
 	assert.equal(routes.find((route) => route.path === "/health").access, "public");
 	assert.equal((await post("/services/probe/hook/a", Buffer.alloc(1024 * 1024 + 1))).status, 413);
 	assert.equal((await post("/services/broken/hook", "")).status, 404);
-	assert.equal((await post("/services/unlisted/hook", "")).status, 404);
 	assert.equal((await post("/health", "")).status, 405);
 	// A request the service fails on answers 500, and the coordinator goes on.
 	assert.equal((await post("/services/probe/throws", "")).status, 500);
@@ -457,7 +496,7 @@ test("services start with their config, the public URL and only their own secret
 	assert.ok(!log.includes("overlapped") && !log.includes("broken ran"));
 	const said = errors.calls.map((call) => call.arguments[0]);
 	assert.ok(said.includes('Service "broken" is off: no token'));
-	assert.ok(said.some((line) => /names service "missing", which neither agentx nor agent-x\/services\/ has; it is skipped\.$/.test(line)));
+	assert.ok(said.some((line) => /names service "missing", which neither agentx nor agentx\/services\/ has; it is skipped\.$/.test(line)));
 	assert.ok(said.includes("probe: a failing run"));
 });
 
@@ -481,23 +520,23 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 			}
 		}
 	}
-	const coordinator = new Coordinator(join(projectRoot(project), "agent-x"), { courier: Courier });
+	const coordinator = new Coordinator(join(projectRoot(project), "agentx"), { courier: Courier });
 	t.after(() => coordinator.stop(true));
-	await coordinator.start("127.0.0.1", 0);
+	await coordinator.start(0);
 	await coordinator.stop(true);
 	const [id, same, ...refused] = outcomes;
 	assert.deepEqual([same, refused], [true, ['This project has no agent "nobody".', 'A file of an event cannot be called "../escape".']]);
 	const inbox = join(project.agent, "storage", "workspace", "inbox");
-	const mail = read(inbox, id);
+	const mail = readInboxEvent(inbox, id);
 	assert.deepEqual([mail.event.content, mail.event.metadata, mail.facts], ["from a webhook\n\nFiles: `body`", { source: "courier" }, { "agentX-Service": "courier" }]);
 	assert.equal(readFileSync(join(inbox, id, "body"), "utf8"), "the body");
 	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "escape")));
 });
 
-test("the project's own services, in agent-x/services/<name>/index.ts, run when agentx.json lists them, with their config, only their secrets and their routes; one that cannot load is off alone", async (t) => {
+test("the project's own services, in agentx/services/<name>/index.ts, run when agentx.json lists them, with their config and its values, and their routes; one that cannot load, or lists secrets, is off alone", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const project = createAgent(model.port);
-	const agentX = join(projectRoot(project), "agent-x");
+	const agentX = join(projectRoot(project), "agentx");
 	const service = (name, source) => {
 		mkdirSync(join(agentX, "services", name), { recursive: true });
 		writeFileSync(join(agentX, "services", name, "index.ts"), source);
@@ -509,13 +548,15 @@ test("the project's own services, in agent-x/services/<name>/index.ts, run when 
 import { started } from "./started.ts";
 
 export default class Echo implements ServiceDefinition {
-	secrets = ["ECHO_KEY"];
-	routes = [{ method: "POST" as const, path: "in", access: "public" as const, summary: "Delivers the body to main.", handle: (request: ApiRequest) => this.receive(request) }];
+	routes = [
+		{ method: "POST" as const, path: "in", access: "public" as const, summary: "Delivers the body to main.", handle: (request: ApiRequest) => this.receive(request) },
+		{ method: "POST" as const, path: "who", access: "agent" as const, summary: "Says which agent calls.", handle: ({ agent, body }: ApiRequest) => ({ status: 200, body: { agent: agent?.name, said: JSON.parse(body.toString("utf8")) } }) },
+	];
 	private context!: ServiceContext;
 
 	onStart(context: ServiceContext): void {
 		this.context = context;
-		started.push({ config: context.config, secrets: context.secrets });
+		started.push(context.config);
 	}
 
 	private receive({ body }: ApiRequest): ApiResponse {
@@ -530,51 +571,34 @@ export default class Echo implements ServiceDefinition {
 	service("throws", 'throw new Error("it broke on import");\n');
 	service("noclass", "export default 42;\n");
 	service("badshape", 'export default class BadShape { routes = "not a list"; }\n');
+	service("secretive", 'export default class Secretive { secrets = ["ECHO_KEY"]; }\n');
 	service("relay", "export default class Relay {}\n");
-	editConfig(project, (config) => ({ ...config, services: { echo: { greeting: "hi" }, throws: {}, noclass: {}, badshape: {} } }));
+	editConfig(project, (config) => ({ ...config, services: { echo: { greeting: "hi", key: "$ECHO_KEY" }, throws: {}, noclass: {}, badshape: {}, secretive: {} } }));
 	writeFileSync(join(agentX, ".env"), "ECHO_KEY=the-key\nOTHER_KEY=not-its-own\nAGENTX_API_TOKEN=the-token\n");
 
 	const coordinator = new Coordinator(agentX);
 	t.after(() => coordinator.stop(true));
-	const address = await coordinator.start("127.0.0.1", 0);
-	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "echo"]);
-	assert.deepEqual(globalThis.echoStarted, [{ config: { greeting: "hi" }, secrets: { ECHO_KEY: "the-key" } }]);
+	const address = await coordinator.start(0);
+	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "telegram", "api", "echo"]);
+	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key" }]);
 	const response = await request(address, "POST", "/services/echo/in", { body: "hello from a webhook" });
 	assert.equal(response.status, 200);
-	const mail = read(join(project.agent, "storage", "workspace", "inbox"), JSON.parse(response.body).event);
+	const mail = readInboxEvent(join(project.agent, "storage", "workspace", "inbox"), JSON.parse(response.body).event);
 	assert.deepEqual([mail.event.content, mail.event.metadata, mail.facts], ["hello from a webhook", { source: "echo" }, { "agentX-Service": "echo" }]);
 	const { routes } = JSON.parse((await request(address, "GET", "/routes", { token: "the-token" })).body);
 	assert.ok(routes.some((route) => route.path === "/services/echo/in" && route.access === "public"));
+	// A route for the agents: the agent calls with the token the coordinator gave it, which names it; the API token is not an agent's.
+	assert.deepEqual(await callService(project.agent, "echo", "who", { x: 1 }), { agent: "main", said: { x: 1 } });
+	assert.equal((await request(address, "POST", "/services/echo/who", { body: "{}", token: "the-token" })).status, 401);
 	await coordinator.stop(true);
 
 	const said = errors.calls.map((call) => call.arguments[0]);
 	assert.ok(said.includes('Service "throws" is off: it broke on import'));
 	assert.ok(said.includes('Service "noclass" is off: services/noclass/index.ts has no default export class.'));
 	assert.ok(said.some((line) => line.startsWith('Service "badshape" is off: services/badshape/index.ts: each route needs')));
-	assert.ok(said.includes("agent-x/services/relay has the name of one of agentx's services; it is not run."));
-	assert.ok(said.some((line) => line.startsWith("agent-x/services/unlisted is not listed under \"services\"")));
-});
-
-test("the host follows no link in an agent's storage to a mailbox: an inbox that is a link gets no event, and an outbox that is a link is not read", () => {
-	const project = createAgent(model.port);
-	const main = project.agent;
-	const b = addAgent(project, "b");
-	const mainInbox = join(main, "storage", "workspace", "inbox");
-	// b points its inbox at main's: an event for b must not land there.
-	const bInbox = join(b, "storage", "workspace", "inbox");
-	rmSync(bInbox, { recursive: true, force: true });
-	symlinkSync(mainInbox, bInbox);
-	const toB = sendEvent(main, { content: "for b" }, { to: "b" });
-	deliverOutbox(main);
-	assert.ok(!inboxEvents(main).some((mail) => mail.id === toB));
-	const refusal = inboxEvents(main).find((mail) => mail.event.key === `undeliverable:${toB}`);
-	assert.match(refusal.event.content, /is a link, which the host does not follow in an agent's storage/);
-	// b points its outbox at main's inbox: the relay does not read it, so it neither takes main's events nor quotes them back to b.
-	const bOutbox = join(b, "storage", "workspace", "outbox");
-	rmSync(bOutbox, { recursive: true, force: true });
-	symlinkSync(mainInbox, bOutbox);
-	assert.throws(() => deliverOutbox(b), /is a link, which the host does not follow/);
-	assert.ok(inboxEvents(main).some((mail) => mail.id === refusal.id));
+	assert.ok(said.includes('Service "secretive" is off: services/secretive/index.ts: it lists "secrets": name each one in its config in agentx.json as "$NAME" instead, and read it from context.config.'));
+	assert.ok(said.includes("agentx/services/relay has the name of one of agentx's services; it is not run."));
+	assert.ok(said.some((line) => line.startsWith("agentx/services/unlisted is not listed under \"services\"")));
 });
 
 /** The headers Composio signs `body` with: `secret` as it is, the key of a base64 HMAC-SHA256 of `<id>.<seconds>.<body>`. */
@@ -583,13 +607,25 @@ function composioHeaders(secret, id, body, seconds = Math.floor(Date.now() / 100
 	return { "webhook-id": id, "webhook-timestamp": String(seconds), "webhook-signature": `v1,${signature}` };
 }
 
-test("Composio's webhook delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and its time in the agent's time zone; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
+test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and Composio's time as its send time; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	editSettings(b, (settings) => ({ ...settings, agentx: { ...settings.agentx, timezone: "Asia/Kolkata" } }));
-	const userId = JSON.parse(readFileSync(join(b, ".pi", "settings.json"), "utf8")).agentx.composio.userId;
+	const userId = readConfig(project).services.composio.agents.b.userId;
+	// The other agent has no Composio entry, so no user id: an event that names none is still no one's.
+	editConfig(project, (config) => {
+		config.timezone = "Asia/Kolkata";
+		delete config.services.composio.agents.main;
+		return config;
+	});
+	// The Composio project's webhook points at another machine's agentx serve.
+	const composio = await startFakeComposio();
+	t.after(() => composio.close());
 	const secret = "0f".repeat(32);
-	const server = await serve(t, project, `COMPOSIO_WEBHOOK_SECRET=${secret}\n`);
+	const elsewhere = "https://elsewhere.example.com/services/composio/webhook";
+	composio.subscriptions.push({ id: "whs_1", webhook_url: elsewhere, version: "V3", enabled_events: ["composio.trigger.message"], secret });
+	const server = await serve(t, { ...project, env: { ...project.env, COMPOSIO_BASE_URL: composio.url } }, `COMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\nAGENTX_PUBLIC_URL=https://agents.example.com\n`);
+	assert.deepEqual(composio.subscriptions, [{ id: "whs_1", webhook_url: "https://agents.example.com/services/composio/webhook", version: "V3", enabled_events: ["composio.trigger.message"], secret }]);
+	assert.match(server.output(), /composio: the Composio project's webhook pointed at https:\/\/elsewhere\.example\.com\/services\/composio\/webhook; it points here now/);
 	const webhook = async (body, headers) => (await fetch(`${server.address}/services/composio/webhook`, { method: "POST", body, headers })).status;
 	const composioEvent = (id, user, type = "composio.trigger.message") =>
 		JSON.stringify({
@@ -608,8 +644,10 @@ test("Composio's webhook delivers a signed trigger event to the agent whose Comp
 	const got = await until(() => events(b).find((found) => found.metadata.source === "composio"));
 	assert.equal(got.threadId, "main");
 	assert.equal(got.content, "Composio trigger GMAIL_NEW_GMAIL_MESSAGE fired. Its event's data is in data.json.\n\nFiles: `data.json`");
-	const { trigger, "trigger-id": triggerId, account, "event-time": eventTime, "agentX-Service": service } = got.metadata;
-	assert.deepEqual([trigger, triggerId, account, eventTime, service], ["GMAIL_NEW_GMAIL_MESSAGE", "ti_1", "ca_1", "Sunday 2026-11-15 15:30:00 GMT+5:30", "composio"]);
+	const { trigger, "trigger-id": triggerId, account, "agentX-Service": service } = got.metadata;
+	assert.deepEqual([trigger, triggerId, account, service], ["GMAIL_NEW_GMAIL_MESSAGE", "ti_1", "ca_1", "composio"]);
+	// When Composio sent it is the event's send time, which the agent reads in its time zone.
+	assert.equal(got.createdAt, Date.parse("2026-11-15T10:00:00.000Z"));
 	assert.deepEqual(JSON.parse(readFileSync(join(b, "storage", "workspace", "inbox", got.id, "data.json"), "utf8")), { subject: "hello" });
 
 	// Not signed with the secret, a signature of another length, none, a changed body, or older than 300 s: 401.
@@ -619,16 +657,27 @@ test("Composio's webhook delivers a signed trigger event to the agent whose Comp
 	assert.equal(await webhook(body.replace("hello", "hullo"), signed), 401);
 	assert.equal(await webhook(body, composioHeaders(secret, "msg_1", body, Math.floor(Date.now() / 1000) - 301)), 401);
 	// For no agent of the project, or of another type: 200, so Composio does not send it again, and no event.
-	for (const [id, ignored] of [["msg_2", composioEvent("msg_2", "someone@else")], ["msg_3", composioEvent("msg_3", null)], ["msg_4", composioEvent("msg_4", userId, "composio.trigger.disabled")]]) {
+	for (const [id, ignored] of [["msg_2", composioEvent("msg_2", "someone@else")], ["msg_3", composioEvent("msg_3", null)], ["msg_4", composioEvent("msg_4", userId, "composio.trigger.disabled")], ["msg_5", composioEvent("msg_5", undefined)]]) {
 		assert.equal(await webhook(ignored, composioHeaders(secret, id, ignored)), 200);
 	}
 	assert.match(server.output(), /composio: event msg_2 is ignored: no agent has Composio user id "someone@else"\./);
+	assert.match(server.output(), /composio: event msg_5 is ignored: no agent has Composio user id undefined\./);
 	assert.deepEqual(readdirSync(join(b, "storage", "workspace", "inbox")).filter((name) => !name.startsWith(".")), [got.id]);
 	assert.equal(events(project.agent).filter((found) => found.metadata.source === "composio").length, 0);
 	assert.equal(events(b).filter((found) => found.metadata.source === "composio").length, 1);
 });
 
-test("an agent's webhook runs the workflow it names with the request's body and headers; agentx webhook makes, lists, rotates and deletes webhooks; a wrong token, a deleted webhook or an old URL gets 404, and a webhook whose workflow is gone 503, which main hears of once", async (t) => {
+/** Asks, as the agent, for a secret with the route `route` of `service` and `body`, and submits `value` on the page of its link as a person would. */
+async function submitSecret(server, project, agent, service, route, body, value) {
+	const asked = await serviceCall({ ...project, agent }, service, route, JSON.stringify(body));
+	assert.equal(asked.status, 0, asked.stderr);
+	const path = new URL(JSON.parse(asked.stdout).url).pathname;
+	const response = await fetch(`${server.address}${path}`, { method: "POST", body: new URLSearchParams({ value }) });
+	assert.equal(response.status, 200);
+	return path;
+}
+
+test("an agent keeps its webhooks through the webhooks service: one runs the workflow it names with the request's body and headers; a wrong token, a deleted webhook or an old URL gets 404, and a webhook whose workflow is gone takes the request, whose event fails, which main hears of", async (t) => {
 	const project = createAgent(model.port);
 	const knowledge = join(project.agent, ".pi", "knowledge");
 	const workspace = join(project.agent, "storage", "workspace");
@@ -643,26 +692,26 @@ export default async function (event) {
 	writeFileSync(\`storage/workspace/\${body.call_id}.json\`, JSON.stringify({ body, provider: headers["x-provider"], metadata: event.metadata }));
 }`,
 	);
-	const webhook = (...args) => agentx(asAgent(project), ["webhook", ...args]);
-	const create = ["create", "calls", "--workflow", "call-ended", "--description", "Retell agent a1's webhook_url"];
-	const path = (output) => /^https:\/\/agents\.example\.com(\/services\/webhooks\/main\/[\w-]+\/[\w-]{43})$/m.exec(output)?.[1];
-
-	// Without publicUrl, or without the service, a webhook's URL would not work; nor without its workflow.
-	assert.match((await webhook(...create)).stderr, /agentx\.json has no "publicUrl"/);
 	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/" }));
-	assert.match((await webhook(...create)).stderr, /does not turn on the webhooks service/);
-	editConfig(project, (config) => ({ ...config, services: { webhooks: {} } }));
-	assert.match((await webhook("create", "calls", "--workflow", "nope", "--description", "Retell")).stderr, /no workflow "nope"/);
-	const made = await webhook(...create);
+	const server = await serve(t, project);
+	const webhooks = (route, body = {}) => serviceCall(project, "webhooks", route, JSON.stringify(body));
+	const calls = { name: "calls", workflow: "call-ended", description: "Retell agent a1's webhook_url" };
+	const path = (output) => /^https:\/\/agents\.example\.com(\/services\/webhooks\/main\/[\w-]+\/[\w-]{43})$/.exec(JSON.parse(output).url)?.[1];
+
+	// Not without a workflow name that can be one, a name or a description.
+	assert.match((await webhooks("create", { ...calls, workflow: "no pe" })).stderr, /^The webhook was not made: "workflow" is the name of a workflow of yours/m);
+	assert.match((await webhooks("create", { ...calls, workflow: "x-" })).stderr, /^The webhook was not made: "workflow" is the name of a workflow of yours/m);
+	// For a workflow that is not written yet it is made: whether the agent has it shows when a request comes.
+	assert.ok(path((await webhooks("create", { ...calls, name: "early", workflow: "not-written-yet" })).stdout));
+	assert.equal(JSON.parse((await webhooks("delete", { name: "early" })).stdout).deleted, "early");
+	assert.match((await webhooks("create", { ...calls, name: "a b" })).stderr, /"name" has only letters, digits and dashes/);
+	assert.match((await webhooks("create", { ...calls, description: " " })).stderr, /"description" says who calls it/);
+	const made = await webhooks("create", calls);
 	assert.equal(made.status, 0, made.stderr);
 	const first = path(made.stdout);
 	assert.ok(first, made.stdout);
-	// AGENTX_PUBLIC_URL, as agentx dev sets it for its tunnel, wins over publicUrl in agentx.json, for the agent's processes too; empty, there is none.
-	const listed = (url) => agentx({ ...asAgent(project), env: { ...asAgent(project).env, AGENTX_PUBLIC_URL: url } }, ["webhook", "list"]);
-	assert.match((await listed("https://dev-tunnel.ngrok.app")).stdout, /^calls: https:\/\/dev-tunnel\.ngrok\.app\/services\/webhooks\/main\/calls\/[\w-]{43}$/m);
-	assert.match((await listed("")).stdout, /^calls: \(none: agentx\.json has no "publicUrl"\)$/m);
+	assert.equal(JSON.parse(made.stdout).note, "Set this URL where the service that calls it is set up.");
 
-	const server = await serve(t, project);
 	const call = (to, body = JSON.stringify({ event: "call_ended", call_id: "c1" })) =>
 		fetch(`${server.address}${to}`, { method: "POST", body, headers: { "content-type": "application/json", "x-provider": "retell" } }).then((response) => response.status);
 	assert.equal(await call(first), 200);
@@ -674,69 +723,230 @@ export default async function (event) {
 	const run = await until(() => events(project.agent).find((found) => found.metadata.webhook === "calls" && found.status === "done"));
 	assert.equal(run.threadId, "workflow.call-ended");
 
-	// A wrong token, a webhook or an agent the project does not have: 404, all alike.
+	// A wrong token, a webhook or an agent the project does not have: 404, all alike. A GET too, as the hook echoes nothing.
 	assert.equal(await call(first.replace(/[\w-]{43}$/, "x".repeat(43))), 404);
 	assert.equal(await call(`/services/webhooks/main/other/${"x".repeat(43)}`), 404);
 	assert.equal(await call(first.replace("/main/", "/nobody/")), 404);
-	// A token shortened by hand never matches.
+	assert.equal((await fetch(`${server.address}${first}`)).status, 404);
+	// Its token is this machine's, in the project's storage, never in the checked-in file.
 	const hooks = JSON.parse(readFileSync(join(knowledge, "webhooks", "webhooks.json"), "utf8"));
-	writeFileSync(join(knowledge, "webhooks", "webhooks.json"), JSON.stringify({ ...hooks, short: { workflow: "call-ended", description: "By hand.", token: "abc" } }));
-	assert.equal(await call("/services/webhooks/main/short/abc"), 404);
-	// Made again, such a webhook gets a token long enough, so a new URL.
-	assert.match((await webhook("create", "short", "--workflow", "call-ended", "--description", "By hand.")).stdout, /^Made webhook short/);
+	assert.deepEqual(hooks, { calls: { workflow: "call-ended", description: "Retell agent a1's webhook_url" } });
+	const tokensFile = join(projectRoot(project), "agentx", "storage", ".webhook-tokens.json");
+	assert.equal(JSON.parse(readFileSync(tokensFile, "utf8")).main.calls.token, first.split("/").at(-1));
+	assert.match(JSON.parse((await webhooks("create", { name: "short", workflow: "call-ended", description: "By hand." })).stdout).note, /^Set this URL/);
 
 	// The list shows each webhook's URL, workflow, description and its log's last line, in the agent's time zone.
-	assert.match((await webhook("list")).stdout, /^calls: https:\/\/agents\.example\.com\/services\/webhooks\/main\/calls\/[\w-]{43}\n {2}workflow: call-ended\n {2}description: Retell agent a1's webhook_url\n {2}last request: \w+day \d{4}-\d{2}-\d{2} [\d:]+ GMT\S* 200 event [\w-]{12}$/m);
+	const [listed] = JSON.parse((await webhooks("list")).stdout).webhooks;
+	assert.deepEqual([listed.name, listed.workflow, listed.description], ["calls", "call-ended", "Retell agent a1's webhook_url"]);
+	assert.equal(new URL(listed.url).pathname, first);
+	assert.match(listed.lastRequest, /^\d{4}-\d{2}-\d{2} [\d:]+ GMT\S* 200 event [\w-]{12}$/);
 
 	// Made again, it keeps its URL; rotated, it gets a new one and the old answers 404; deleted, it answers 404.
-	assert.equal(path((await webhook(...create)).stdout), first);
-	const second = path((await webhook("rotate", "calls")).stdout);
+	const again = await webhooks("create", calls);
+	assert.deepEqual([path(again.stdout), JSON.parse(again.stdout).note], [first, "Its URL is the same."]);
+	const second = path((await webhooks("rotate", { name: "calls" })).stdout);
 	assert.ok(second && second !== first);
 	assert.equal(await call(first), 404);
 	assert.equal(await call(second, JSON.stringify({ call_id: "c2" })), 200);
 	await until(() => existsSync(join(workspace, "c2.json")));
-	assert.match((await webhook("delete", "calls")).stdout, /If it is still set where it was \(Retell agent a1's webhook_url\), take it off there\./);
+	assert.deepEqual(JSON.parse((await webhooks("delete", { name: "calls" })).stdout), { deleted: "calls", description: "Retell agent a1's webhook_url" });
 	assert.equal(await call(second), 404);
+	assert.match((await webhooks("delete", { name: "calls" })).stderr, /^You have no webhook "calls"\.$/m);
 
-	// A webhook whose workflow is gone answers 503, so its caller sends again, and main hears of it once.
-	const gone = path((await webhook("create", "sms", "--workflow", "call-ended", "--description", "ClickSend inbound SMS rule 7")).stdout);
+	// A webhook whose workflow is gone takes the request as any other: the agent's workflow runner fails its event, and main, the babysitter thread of a workflow that is gone, hears why.
+	const gone = path((await webhooks("create", { name: "sms", workflow: "call-ended", description: "ClickSend inbound SMS rule 7" })).stdout);
 	writeFileSync(join(knowledge, "workflows", "workflows.json"), "{}");
-	assert.equal(await call(gone), 503);
-	assert.equal(await call(gone), 503);
-	const report = await until(() => events(project.agent).find((found) => found.metadata.webhook === "sms"));
+	assert.equal(await call(gone), 200);
+	const lost = await until(() => events(project.agent).find((found) => found.metadata.webhook === "sms" && found.status === "failed"));
+	assert.deepEqual([lost.threadId, lost.error], ["workflow.call-ended", "workflow not found: workflows.json has no such workflow, or its entry is wrong"]);
+	const report = await until(() => events(project.agent).find((found) => found.metadata.source === "workflow.call-ended" && found.content.includes(lost.id)));
 	assert.equal(report.threadId, "main");
-	assert.match(report.content, /^Webhook `sms` was called, but the request could not be delivered, so it got 503 and its caller may send it again: Agent "main" has no workflow "call-ended"\./);
+	assert.match(report.content, /^Workflow `call-ended` failed on event `[\w-]{12}`: workflow not found/);
 	await until(() => inboxEvents(project.agent).length === 0);
-	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "sms").length, 1);
-	assert.match(readFileSync(join(workspace, "webhook-logs", "sms.log"), "utf8"), /( 503 not delivered: Agent "main" has no workflow "call-ended"\.\n.*){2}$/);
+
+	// At start, main hears of each webhook whose URL is new on this machine, as with another address; a plain start tells of none.
+	const toldOf = (hook) => [...inboxEvents(project.agent).map((mail) => mail.event), ...events(project.agent)].filter((found) => found.content?.startsWith(`Webhook \`${hook}\` has a new URL`));
+	process.kill(-server.child.pid, "SIGKILL");
+	await sleep(200);
+	const restarted = await serve(t, project);
+	assert.equal(toldOf("short").length, 0);
+	process.kill(-restarted.child.pid, "SIGKILL");
+	await sleep(200);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://other.example.com" }));
+	await serve(t, project);
+	const [moved] = await until(() => toldOf("short").length > 0 && toldOf("short"));
+	assert.match(moved.content, /^Webhook `short` has a new URL on this machine: https:\/\/other\.example\.com\/services\/webhooks\/main\/short\/[\w-]{43}\. Set it where its service calls it, as its description says: "By hand\.", with that service's Composio tool or an API of yours/);
+	assert.equal(moved.threadId, "main");
 });
 
-/** A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. */
+test("a webhook that names a thread sends its requests there, and one that names neither a workflow nor a thread leaves them to the agent's router", async (t) => {
+	const project = createAgent(model.port);
+	const knowledge = join(project.agent, ".pi", "knowledge");
+	writeFileSync(join(knowledge, "router", "event_router.ts"), `export default async (event) => ({ thread: event.metadata.webhook === "open" ? "routed" : "main" });`);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/" }));
+	const server = await serve(t, project);
+	const webhooks = (route, body = {}) => serviceCall(project, "webhooks", route, JSON.stringify(body));
+	const made = async (body) => new URL(JSON.parse((await webhooks("create", body)).stdout).url).pathname;
+
+	// One target at most, and a thread's id as an event takes it.
+	assert.match((await webhooks("create", { name: "both", workflow: "note", threadId: "notes", description: "Both." })).stderr, /^The webhook was not made: it names "workflow" or "threadId", not both\./m);
+	assert.match((await webhooks("create", { name: "bad", threadId: "a b", description: "Bad." })).stderr, /^The webhook was not made: "threadId" is a thread of yours/m);
+	const named = await made({ name: "named", threadId: "notes", description: "An API client." });
+	const open = await made({ name: "open", description: "Another client.", verify: { type: "bearer" } });
+	assert.deepEqual(JSON.parse(readFileSync(join(knowledge, "webhooks", "webhooks.json"), "utf8")), {
+		named: { threadId: "notes", description: "An API client." },
+		open: { description: "Another client.", verify: { type: "bearer" } },
+	});
+	assert.deepEqual(JSON.parse((await webhooks("list")).stdout).webhooks.map((hook) => [hook.name, hook.threadId, hook.workflow]), [["named", "notes", undefined], ["open", undefined, undefined]]);
+
+	const post = (to, headers = {}) => fetch(`${server.address}${to}`, { method: "POST", body: JSON.stringify({ message: "hello" }), headers }).then((response) => response.status);
+	const event = (hook) => until(() => events(project.agent).find((found) => found.metadata.webhook === hook));
+	assert.equal(await post(named), 200);
+	const onThread = await event("named");
+	assert.equal(onThread.threadId, "notes");
+	// The thread's model reads the request from the event's folder, as a workflow does.
+	assert.match(onThread.content, /^Webhook named was called\. The request's body is in the file body, and its headers are in headers\.json\./);
+	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "inbox", onThread.id, "body"), "utf8"), '{"message":"hello"}');
+
+	// Without a workflow it is as much a webhook: its secret is asked for, and it checks its requests with it.
+	assert.equal(await post(open), 503);
+	const link = new URL(JSON.parse((await webhooks("secret", { name: "open", description: "The client's token." })).stdout).url).pathname;
+	assert.equal((await fetch(`${server.address}${link}`, { method: "POST", body: new URLSearchParams({ value: "s3cret" }) })).status, 200);
+	assert.equal(await post(open, { authorization: "Bearer wrong" }), 401);
+	assert.equal(await post(open, { authorization: "Bearer s3cret" }), 200);
+	const routed = await until(() => events(project.agent).find((found) => found.metadata.webhook === "open" && found.content.startsWith("Webhook open was called")));
+	assert.equal(routed.threadId, "routed");
+});
+
+test("a webhook checks each request with a secret a person submitted for it, and for no other webhook; it answers what its respond says, and echoes a handshake's value; a secret's link is good once, and opening it does not use it", async (t) => {
+	const project = createAgent(model.port);
+	const knowledge = join(project.agent, ".pi", "knowledge");
+	writeFileSync(join(knowledge, "workflows", "workflows.json"), JSON.stringify({ note: { description: "Does nothing.", script: "note.ts" } }));
+	writeFileSync(join(knowledge, "workflows", "note.ts"), "export default async function () {}\n");
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com" }));
+	const server = await serve(t, project);
+	const call = async (service, route, body = {}) => {
+		const done = await serviceCall(project, service, route, JSON.stringify(body));
+		return done.status === 0 ? JSON.parse(done.stdout) : done.stderr;
+	};
+	const verify = { type: "hmac-sha256", header: "X-Sig", prefix: "sha256=", signed: "v0:{header.x-time}:{body}" };
+	const made = await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify, respond: { status: 202, body: { ok: true } } });
+	assert.match(made.note, /Until a person submits its signing secret, its requests get 503: ask for it with this service's route secret\./);
+	const hook = new URL(made.url).pathname;
+	const post = (path, body, headers = {}) => fetch(`${server.address}${path}`, { method: "POST", body, headers });
+	const body = '{"order": 1}';
+	const sig = (key) => `sha256=${createHmac("sha256", key).update(`v0:77:${body}`).digest("hex").toUpperCase()}`;
+
+	// Without its secret, 503 each time, so its caller sends again; main hears why once, and its log has each request.
+	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
+	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
+	const report = await until(() => events(project.agent).find((found) => found.metadata.webhook === "signed"));
+	assert.equal(report.threadId, "main");
+	assert.match(report.content, /^Webhook `signed` was called, but the request could not be delivered, so it got 503 and its caller may send it again: no person has submitted its signing secret/);
+	await until(() => inboxEvents(project.agent).length === 0);
+	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "signed").length, 1);
+	assert.match(readFileSync(join(project.agent, "storage", "workspace", "webhook-logs", "signed.log"), "utf8"), /( 503 not delivered: no person has submitted its signing secret[^\n]*\n.*){2}$/);
+
+	// The agent asks; the link's page names the agent, the secret and its use, with what the agent wrote as text. Opening it leaves it good.
+	assert.match(await call("webhooks", "secret", { name: "a b", description: "x" }), /^The secret was not asked for: you have no webhook "a b"\.$/m);
+	const asked = await call("webhooks", "secret", { name: "signed", description: "The <b>signing</b> secret, in the shop's settings.", thread: "ops" });
+	const link = new URL(asked.url).pathname;
+	assert.match(link, /^\/services\/webhooks\/submit\/[\w-]{43}$/);
+	for (const _ of [1, 2]) {
+		const page = await fetch(`${server.address}${link}`);
+		const html = await page.text();
+		assert.deepEqual([page.status, page.headers.get("content-type")], [200, "text/html; charset=utf-8"]);
+		assert.match(html, /The agent <b>main<\/b> asks for the secret <b>signed<\/b>/);
+		assert.match(html, /The &#60;b&#62;signing&#60;\/b&#62; secret/);
+		assert.match(html, /only to check the requests that reach the agent's webhook <b>signed<\/b>/);
+	}
+	const secretOf = async (name) => (await call("webhooks", "list")).webhooks.find((hook) => hook.name === name).secret;
+	assert.equal(await secretOf("signed"), "waits for a person");
+	assert.equal((await post(link, new URLSearchParams({ value: " " }))).status, 400);
+	assert.equal((await post(link, new URLSearchParams({ value: " k3y\n" }))).status, 200);
+	// Used once: the link is gone, for a page and for another value.
+	assert.equal((await fetch(`${server.address}${link}`)).status, 404);
+	assert.equal((await post(link, new URLSearchParams({ value: "other" }))).status, 404);
+	const told = await until(() => events(project.agent).find((found) => found.metadata.secret === "signed"));
+	assert.deepEqual([told.threadId, told.metadata["agentX-Service"]], ["ops", "webhooks"]);
+	assert.match(told.content, /^A person submitted the secret `signed` .* Webhook `signed` checks its requests with it from now on\.$/);
+	// The agent sees that it is submitted, never its value; the store is the coordinator's, outside the agent's storage.
+	const listed = await serviceCall(project, "webhooks", "list");
+	assert.equal(await secretOf("signed"), "submitted");
+	assert.ok(!listed.stdout.includes("k3y"));
+	const store = join(projectRoot(project), "agentx", "storage", ".webhooks-secrets.json");
+	assert.equal(statSync(store).mode & 0o777, 0o600);
+	assert.equal(JSON.parse(readFileSync(store, "utf8")).secrets.main.signed.value, "k3y");
+
+	// Signed with the secret, over the text the hook says: the answer its respond gives. Another key, or another body: 401.
+	const ok = await post(hook, body, { "x-sig": sig("k3y"), "x-time": "77" });
+	assert.deepEqual([ok.status, await ok.json()], [202, { ok: true }]);
+	assert.equal((await post(hook, body, { "x-sig": sig("wrong"), "x-time": "77" })).status, 401);
+	assert.equal((await post(hook, body, { "x-sig": sig("k3y"), "x-time": "78" })).status, 401);
+	assert.equal((await post(hook, body)).status, 401);
+	assert.match(readFileSync(join(project.agent, "storage", "workspace", "webhook-logs", "signed.log"), "utf8"), / 202 event [\w-]{12}\n.* 401 not authenticated by its "verify"\n/);
+
+	// The secret is that webhook's alone: another one with a check has none until a person submits its own.
+	const other = await call("webhooks", "create", { name: "other", workflow: "note", description: "Another.", verify: { type: "header", header: "X-Key" } });
+	assert.equal((await post(new URL(other.url).pathname, body, { "x-key": "k3y" })).status, 503);
+
+	// A handshake: a field of the body or of the query comes back as text, with no event; any other request is an event.
+	assert.match(await call("webhooks", "create", { name: "shake", workflow: "note", description: "Slack.", respond: { echo: "challenge" } }), /for "respond", "echo" is "body\.<field>" or "query\.<name>"\./);
+	const slack = new URL((await call("webhooks", "create", { name: "shake", workflow: "note", description: "Slack.", respond: { echo: "body.challenge" } })).url).pathname;
+	const shaken = await post(slack, '{"type": "url_verification", "challenge": "abc"}');
+	assert.deepEqual([shaken.status, shaken.headers.get("content-type"), await shaken.text()], [200, "text/plain; charset=utf-8", "abc"]);
+	assert.deepEqual(Object.keys(await (await post(slack, '{"type": "event"}')).json()), ["event"]);
+	const meta = new URL((await call("webhooks", "create", { name: "meta", workflow: "note", description: "Meta.", respond: { echo: "query.hub.challenge" } })).url).pathname;
+	const echoed = await fetch(`${server.address}${meta}?hub.mode=subscribe&hub.challenge=42`);
+	assert.deepEqual([echoed.status, await echoed.text()], [200, "42"]);
+	assert.equal((await fetch(`${server.address}${meta}`)).status, 404);
+	await until(() => inboxEvents(project.agent).length === 0);
+	assert.equal(events(project.agent).filter((found) => found.metadata.webhook === "shake").length, 1);
+
+	// Deleted, a webhook's secret goes with it: made again, it waits for a new one.
+	assert.deepEqual(await call("webhooks", "delete", { name: "signed" }), { deleted: "signed", description: "A shop's order hook." });
+	const remade = new URL((await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify })).url).pathname;
+	assert.equal((await post(remade, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
+});
+
+/**
+ * A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. It drops
+ * the connection of as many setWebhook calls as `drops` says.
+ */
 async function fakeTelegram(t, tokens) {
 	const calls = [];
+	const fake = { calls, drops: 0 };
 	const server = createServer(async (request, response) => {
 		const chunks = [];
 		for await (const chunk of request) chunks.push(chunk);
 		const [, kind, token, ...rest] = /^\/(file\/)?bot([^/]+)\/(.*)$/.exec(request.url) ?? [];
+		if (rest[0] === "setWebhook" && fake.drops > 0) {
+			fake.drops -= 1;
+			return request.socket.destroy();
+		}
 		const answer = (status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 		if (!tokens.includes(token)) return answer(401, { ok: false, description: "Unauthorized" });
 		if (kind) return response.end(`the bytes of ${rest.join("/")}`);
-		const params = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+		// An upload comes as a form, kept as its text.
+		const text = Buffer.concat(chunks).toString();
+		const params = (request.headers["content-type"] ?? "").startsWith("multipart/") ? { form: text } : JSON.parse(text || "{}");
 		calls.push({ token, method: rest[0], params });
+		if (rest[0] === "sendMessage") return answer(200, { ok: true, result: { message_id: 9 } });
+		if (rest[0] === "sendDice") return answer(400, { ok: false, description: "Bad Request: no dice" });
 		if (rest[0] === "getFile") return params.file_id === "big" ? answer(400, { ok: false, description: "Bad Request: file is too big" }) : answer(200, { ok: true, result: { file_path: `photos/${params.file_id}.jpg` } });
 		answer(200, { ok: true, result: true });
 	});
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	t.after(() => server.close());
-	return { url: `http://127.0.0.1:${server.address().port}`, calls };
+	return Object.assign(fake, { url: `http://127.0.0.1:${server.address().port}` });
 }
 
 test("Telegram: each listed agent's bot gets its webhook at start, and a message from a chat the agent lists goes into its inbox once, with its files; a request without the bot's secret token gets 401, a message from another chat 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
-	assert.match(server.output(), /with services relay, scheduler, telegram/);
+	assert.match(server.output(), /with services relay, scheduler, composio, telegram/);
 	const [webhook] = telegram.calls;
 	assert.deepEqual([webhook.method, webhook.params.url, webhook.params.allowed_updates], ["setWebhook", "https://agents.example.com/services/telegram/main", ["message", "callback_query"]]);
 	const secret = webhook.params.secret_token;
@@ -793,7 +1003,7 @@ test("Telegram: each listed agent's bot gets its webhook at start, and a message
 test("Telegram: an album, which comes as one message per photo, goes into the inbox as one event once no part has come for a while; a part sent again is not a second photo, a late part still arrives, and an album on its way in at a stop is delivered", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const secret = telegram.calls[0].params.secret_token;
 	const post = async (update) => (await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
@@ -819,10 +1029,10 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 
 	// An album on its way in when the service stops goes in before it stops, after the agent has: it waits in the inbox, with its file.
 	assert.equal(await post(part(14, 24, "g2", "last")), 200);
-	process.kill(-server.child.pid, "SIGINT");
+	server.child.kill("SIGTERM");
 	assert.equal(await server.exited, 0);
 	const inbox = join(project.agent, "storage", "workspace", "inbox");
-	const waiting = readdirSync(join(inbox, ".pending")).map((name) => read(inbox, name.replace(/^\d+-/, "")));
+	const waiting = readdirSync(join(inbox, ".pending")).map((name) => readInboxEvent(inbox, name.replace(/^\d+-/, "")));
 	assert.deepEqual(waiting.map((mail) => [mail.event.metadata.album, mail.event.content]), [["g2", "\n\nFiles: `last.jpg`"]]);
 	assert.deepEqual(readdirSync(join(inbox, waiting[0].id)).filter((name) => name !== "event.json"), ["last.jpg"]);
 });
@@ -830,7 +1040,7 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 test("Telegram: a tap on an inline button goes into the agent's inbox as the button's text, and the service answers the tap and takes the message's buttons off, adding the choice to its text", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [111] } } } } }));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const secret = telegram.calls[0].params.secret_token;
 	const post = async (update) => (await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
@@ -860,74 +1070,223 @@ test("Telegram: a tap on an inline button goes into the agent's inbox as the but
 	assert.equal(calls("editMessageText").length, 1);
 });
 
-test("Telegram is off without publicUrl, or without an agent's bot token, or when Telegram refuses the token, or when two agents have the same bot", async (t) => {
+test("Telegram is off without publicUrl for a bot, or when Telegram refuses the token, or when two agents have the same bot; an agent without its token has no bot, alone, and a dropped setWebhook is tried again", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const telegram = await fakeTelegram(t, ["1:good"]);
 	const project = createAgent(model.port);
 	addAgent(project, "b");
-	const agentX = join(projectRoot(project), "agent-x");
-	const main = { main: { chats: [1] } };
+	const agentX = join(projectRoot(project), "agentx");
+	const main = { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
 	const cases = [
-		[{}, "", 'it needs "publicUrl" in agentx.json'],
-		[{ publicUrl: "https://agents.example.com" }, "", "TELEGRAM_BOT_TOKEN_MAIN, the bot token of agent \"main\", is not set"],
+		[{}, "TELEGRAM_BOT_TOKEN_MAIN=1:good\n", "it needs publicUrl in agentx.json"],
 		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:bad\n", "Telegram's setWebhook: Unauthorized"],
-		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:good\nTELEGRAM_BOT_TOKEN_B=1:good\n", 'agents "main" and "b" have the same bot token', { ...main, b: { chats: [2] } }],
+		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:good\nTELEGRAM_BOT_TOKEN_B=1:good\n", 'agents "main" and "b" have the same bot token', { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } }],
 	];
 	for (const [config, secrets, why, bots = main] of cases) {
 		editConfig(project, (old) => ({ agents: old.agents, ...config, services: { telegram: { apiUrl: telegram.url, agents: bots } } }));
 		writeFileSync(join(agentX, ".env"), secrets);
 		const coordinator = new Coordinator(agentX);
-		await coordinator.start("127.0.0.1", 0);
+		await coordinator.start(0);
 		await coordinator.stop(true);
 		assert.ok(!coordinator.servicesOn().includes("telegram"));
 		assert.ok(errors.calls.some((call) => String(call.arguments[0]).startsWith(`Service "telegram" is off: ${why}`)), why);
 	}
+
+	// Without main's token, b's bot is set all the same, though Telegram drops the first try.
+	editConfig(project, (old) => ({ agents: old.agents, services: { telegram: { apiUrl: telegram.url, agents: { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } } } } }));
+	writeFileSync(join(agentX, ".env"), "AGENTX_PUBLIC_URL=https://agents.example.com\nTELEGRAM_BOT_TOKEN_B=1:good\n");
+	editConfig(project, (old) => ({ ...old, publicUrl: "$AGENTX_PUBLIC_URL" }));
+	telegram.drops = 1;
+	const coordinator = new Coordinator(agentX);
+	await coordinator.start(0);
+	const on = coordinator.servicesOn();
+	await coordinator.stop(true);
+	assert.ok(on.includes("telegram"));
+	assert.ok(errors.calls.some((call) => /^telegram: Telegram's setWebhook: Telegram could not be reached \([A-Z_]+\)\. Trying again in 0\.5 s\.$/.test(call.arguments[0])));
+	assert.ok(errors.calls.some((call) => call.arguments[0] === "services.telegram.agents.main.botToken in agentx.json has no value: TELEGRAM_BOT_TOKEN_MAIN is not set, in the environment or agentx/.env."));
+	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/services/telegram/b");
 });
 
-test("Telegram connects each agent's bot in Composio for the agent's user id, with the coordinator's key: once, again after a new token, leaving a bot a person connected; without the key, or with the agents' key, it stays on", async (t) => {
-	const errors = t.mock.method(console, "error", () => {}).mock;
-	const composio = await startFakeComposio();
-	t.after(() => composio.close());
-	const telegram = await fakeTelegram(t, ["1:main", "2:b", "3:b-new"]);
+test("Telegram: an agent calls the Bot API through the service as its own bot, in the chats it lists, with files of its own; not the methods that move the bot's updates, and not without its token", async (t) => {
+	const telegram = await fakeTelegram(t, ["1:main-token"]);
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	const userId = (dir) => JSON.parse(readFileSync(join(dir, ".pi", "settings.json"), "utf8")).agentx.composio.userId;
-	const [mainId, bId] = [userId(project.agent), userId(b)];
-	const agentX = join(projectRoot(project), "agent-x");
-	editConfig(project, (old) => ({ ...old, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { chats: [1] }, b: { chats: [2] } } } } }));
-	const start = async (key, bToken = "2:b") => {
-		writeFileSync(join(agentX, ".env"), `COMPOSIO_BASE_URL=${composio.url}\n${key ? `COMPOSIO_COORDINATOR_API_KEY=${key}\n` : ""}TELEGRAM_BOT_TOKEN_MAIN=1:main\nTELEGRAM_BOT_TOKEN_B=${bToken}\n`);
-		const coordinator = new Coordinator(agentX);
-		await coordinator.start("127.0.0.1", 0);
-		await coordinator.stop(true);
-		assert.ok(coordinator.servicesOn().includes("telegram"));
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
+	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
+	const call = (agent, ...args) => serviceCall({ ...project, agent }, "telegram", ...args);
+	const main = project.agent;
+
+	// The model's command: the method's parameters as JSON, and Telegram's result back.
+	const sent = await call(main, "bot/sendMessage", JSON.stringify({ chat_id: 111, text: "hi" }));
+	assert.deepEqual(JSON.parse(sent.stdout), { result: { message_id: 9 } });
+	assert.deepEqual(telegram.calls.at(-1), { token: "1:main-token", method: "sendMessage", params: { chat_id: 111, text: "hi" } });
+	// A file of the agent's is uploaded under the name its parameter gives.
+	writeFileSync(join(main, "storage", "workspace", "p.png"), "the picture");
+	const photo = await call(main, "bot/sendPhoto", JSON.stringify({ chat_id: "111", photo: "attach://p", files: { p: "storage/workspace/p.png" } }));
+	assert.equal(photo.status, 0, photo.stderr);
+	assert.match(telegram.calls.at(-1).params.form, /name="chat_id"\r\n\r\n111\r\n[\s\S]*name="p"; filename="p\.png"[\s\S]*the picture/);
+	const made = telegram.calls.length;
+
+	// Refused before Telegram is called: a chat the agent does not list, a method that would move the bot's updates, a file outside the agent.
+	assert.match((await call(main, "bot/sendMessage", JSON.stringify({ chat_id: 222, text: "hi" }))).stderr, /chat 222 is not one of this agent's chats/);
+	assert.equal((await call(main, "bot/setWebhook", JSON.stringify({ url: "https://elsewhere.example.com" }))).stderr.trim(), "The Telegram service does not call setWebhook for an agent.");
+	assert.match((await call(main, "bot/sendPhoto", JSON.stringify({ chat_id: 111, photo: "attach://p", files: { p: "../../.env" } }))).stderr, /\.env is outside the agent's directory and storage/);
+	// An agent without a bot has none to call as, and a caller without an agent's token is no agent.
+	assert.match((await call(b, "bot/sendMessage", JSON.stringify({ chat_id: 111, text: "hi" }))).stderr, /^Agent "b" has no Telegram bot/);
+	assert.equal((await server.post("/services/telegram/bot/sendMessage")).status, 401);
+	assert.equal(telegram.calls.length, made);
+	// Telegram's own refusal comes back as it said it.
+	assert.equal((await call(main, "bot/sendDice", JSON.stringify({ chat_id: 111 }))).stderr.trim(), "Telegram's sendDice: Bad Request: no dice");
+
+	// The routes an agent may call, each with what it does.
+	const list = await serviceList(project);
+	assert.match(list.stdout, /^relay send\n  Sends an event/m);
+	assert.match(list.stdout, /^telegram bot\/:method\n  Calls a method of Telegram's Bot API/m);
+});
+
+test("api: an agent calls an outside API by a path and a method agentx.json lists for it, with a body and files, and the service adds the API's authentication; another path, method or agent is refused; an agent's own API has the scope a person saw when they submitted its secret", async (t) => {
+	const seen = [];
+	const upstream = createServer(async (request, response) => {
+		const chunks = [];
+		for await (const chunk of request) chunks.push(chunk);
+		seen.push({ method: request.method, url: request.url, headers: request.headers, body: Buffer.concat(chunks).toString() });
+		const refuse = request.url.endsWith("/refuse");
+		response.writeHead(refuse ? 403 : 200, { "content-type": "application/json" }).end(JSON.stringify(refuse ? { reason: "no" } : { ok: true }));
+	});
+	await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+	t.after(() => upstream.close());
+	const base = `http://127.0.0.1:${upstream.address().port}`;
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	const api = {
+		shop: { baseUrl: `${base}/gateway/`, auth: { type: "hmac-sha256", header: "X-Signature", prefix: "sha256=", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["products", "/refuse"], methods: ["GET", "POST"] } } },
+		plain: { baseUrl: base, auth: { type: "bearer", secret: "$API_SECRET_PLAIN" }, agents: { b: { paths: ["x"] } } },
 	};
-	const bots = () => composio.accounts.map((account) => `${account.user_id} ${account.token} ${account.status}`).sort();
-	// A bot a person connected for b by hand, in Composio's dashboard, under an auth config that sessions do not use.
-	composio.authConfigs.push({ id: "ac_sessions_skip_it", toolkit: { slug: "telegram" }, status: "ENABLED", auth_scheme: "API_KEY", is_enabled_for_tool_router: false });
-	composio.accounts.push({ id: "ca_by_hand", user_id: bId, alias: null, status: "ACTIVE", toolkit: { slug: "telegram" }, auth_config: { id: "ac_sessions_skip_it" }, token: "by hand" });
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api } }));
+	const server = await serve(t, project, "API_SECRET_SHOP=s3cret\nAPI_SECRET_PLAIN=tok\n");
+	const call = (agent, name, body) => serviceCall({ ...project, agent }, "api", name, JSON.stringify(body));
+	const signed = (body) => `sha256=${createHmac("sha256", "s3cret").update(body).digest("hex")}`;
 
-	await start(composio.coordinatorKey);
-	const webhooks = telegram.calls.filter((call) => call.method === "setWebhook").map((call) => [call.token, call.params.url]);
-	assert.deepEqual(webhooks, [["1:main", "https://agents.example.com/services/telegram/main"], ["2:b", "https://agents.example.com/services/telegram/b"]]);
-	assert.deepEqual(bots(), [`${bId} 2:b ACTIVE`, `${bId} by hand ACTIVE`, `${mainId} 1:main ACTIVE`].sort());
-	// The service's accounts are under an auth config of its own that sessions use without being told.
-	const [, made] = composio.authConfigs;
-	assert.deepEqual([made.toolkit.slug, made.auth_scheme, made.is_enabled_for_tool_router, composio.authConfigs.length], ["telegram", "API_KEY", true, 2]);
-	assert.ok(composio.accounts.filter((account) => account.token !== "by hand").every((account) => account.auth_config.id === made.id));
-	// The same tokens again: nothing changes.
-	const ids = composio.accounts.map((account) => account.id);
-	await start(composio.coordinatorKey);
-	assert.deepEqual(composio.accounts.map((account) => account.id), ids);
-	// A new token for b: the account of its old one goes, and the one connected by hand stays.
-	await start(composio.coordinatorKey, "3:b-new");
-	assert.deepEqual(bots(), [`${bId} 3:b-new ACTIVE`, `${bId} by hand ACTIVE`, `${mainId} 1:main ACTIVE`].sort());
-	assert.equal(composio.authConfigs.length, 2);
+	// With a body, a POST, signed over the exact bytes sent; without one, a GET.
+	assert.deepEqual(JSON.parse((await call(project.agent, "shop", { path: "products", body: { a: 1 } })).stdout), { status: 200, body: { ok: true } });
+	assert.deepEqual([seen[0].method, seen[0].url, seen[0].body, seen[0].headers["x-signature"]], ["POST", "/gateway/products", '{"a":1}', signed('{"a":1}')]);
+	await call(project.agent, "shop", { path: "/products/" });
+	assert.deepEqual([seen[1].method, seen[1].headers["x-signature"]], ["GET", signed("")]);
+	// The API's refusal is the answer, as it gave it.
+	assert.deepEqual(JSON.parse((await call(project.agent, "shop", { path: "refuse", body: {} })).stdout), { status: 403, body: { reason: "no" } });
+	assert.equal((await call(b, "plain", { path: "x" })).status, 0);
+	assert.equal(seen[3].headers.authorization, "Bearer tok");
 
-	// Without the coordinator's key, or with the agents' key, which cannot connect accounts: the service is on, and says why no bot is connected.
-	await start(undefined);
-	assert.ok(errors.calls.some((call) => String(call.arguments[0]).startsWith("telegram: COMPOSIO_COORDINATOR_API_KEY is not set")));
-	await start(composio.env.COMPOSIO_API_KEY);
-	const refused = "telegram: agent main's bot is not connected in Composio, so the agent cannot answer in Telegram: Composio's GET /api/v3.1/connected_accounts: Invalid API key";
-	assert.ok(errors.calls.some((call) => String(call.arguments[0]) === refused));
+	// A path or a method the API does not list for the agent, and an API that lists another agent.
+	assert.match((await call(project.agent, "shop", { path: "orders" })).stderr, /^API "shop" was not called: this agent may call only "products", "refuse" below http:\/\/127\.0\.0\.1:\d+\/gateway\.$/m);
+	assert.match((await call(project.agent, "shop", { path: "products", method: "DELETE" })).stderr, /^API "shop" was not called: this agent may call it only with GET, POST\.$/m);
+	assert.match((await call(project.agent, "plain", { path: "x" })).stderr, /^You have no API "plain": services\.api in agentx\.json gives you none of that name, and no secret of that name was submitted for an API of yours\.$/m);
+	assert.equal(seen.length, 4);
+
+	// A body and files together: a form with each field and each file, from the agent's own folders, signed over the exact bytes sent.
+	writeFileSync(join(project.agent, "storage", "workspace", "photo.jpg"), "the photo's bytes");
+	assert.equal((await call(project.agent, "shop", { path: "products", body: { sku: "a1", tags: ["x"] }, files: { photo: "storage/workspace/photo.jpg" } })).status, 0);
+	const form = seen.at(-1);
+	assert.deepEqual([form.method, form.url], ["POST", "/gateway/products"]);
+	assert.match(form.headers["content-type"], /^multipart\/form-data; boundary=/);
+	for (const part of ['name="sku"\r\n\r\na1\r\n', 'name="tags"\r\n\r\n["x"]\r\n', 'name="photo"; filename="photo.jpg"', "the photo's bytes"]) assert.ok(form.body.includes(part), part);
+	assert.equal(form.headers["x-signature"], signed(form.body));
+	assert.match((await call(project.agent, "shop", { path: "products", files: { f: "/etc/hosts" } })).stderr, /is outside the agent's directory and storage/);
+	assert.match((await call(project.agent, "shop", { path: "products", body: [1], files: { photo: "storage/workspace/photo.jpg" } })).stderr, /with "files", "body" is an object/);
+
+	// An API an agent adds: a person submits its secret for a base URL, paths, methods and a way to authenticate, all of which the page shows.
+	const asked = (agent, name, scope) => serviceCall({ ...project, agent }, "api", "request", JSON.stringify({ name, description: "A key.", ...scope }));
+	for (const [address, why] of [["http://shop.example.com/v1", "is not an https address"], ["https://shop.example.com@evil.example.com/", "must have no user, query or fragment"], ["nowhere", "is not an https address"]]) {
+		assert.match((await asked(project.agent, "mine", { baseUrl: address, auth: { type: "bearer" } })).stderr, new RegExp(`^The secret was not asked for: "${address.replaceAll(".", "\\.")}" ${why}\\.$`, "m"));
+	}
+	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "header" } })).stderr, /for "auth", type "header" needs "header", the header's name\.$/m);
+	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "bearer" }, methods: ["TRACE"] })).stderr, /"methods" is "\*" or a list of GET, POST, PUT, PATCH, DELETE\.$/m);
+	assert.match((await asked(project.agent, "list", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete\.$/m);
+	const mine = { name: "mine", description: "The key of mine.", baseUrl: `${base}/v1/`, paths: ["items", "items/*"], methods: ["GET", "PUT", "DELETE"], auth: { type: "header", header: "X-Key" } };
+	await submitSecret(server, project, project.agent, "api", "request", mine, "kk");
+	const page = await (await fetch(`${server.address}${new URL(JSON.parse((await asked(b, "later", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stdout).url).pathname}`)).text();
+	assert.ok(page.includes(`<p class="where">${base}/v1</p><p>For every path below it, with every method, as a bearer token, in the Authorization header. Check`), page);
+	seen.length = 0;
+	assert.deepEqual(JSON.parse((await call(project.agent, "mine", { path: "/items?x=1" })).stdout), { status: 200, body: { ok: true } });
+	await call(project.agent, "mine", { path: "items/7", method: "DELETE" });
+	await call(project.agent, "mine", { path: "items/7", method: "PUT", body: { a: 2 } });
+	assert.deepEqual(seen.map((one) => [one.method, one.url, one.headers["x-key"], one.body]), [["GET", "/v1/items?x=1", "kk", ""], ["DELETE", "/v1/items/7", "kk", ""], ["PUT", "/v1/items/7", "kk", '{"a":2}']]);
+	// Only its paths and methods; not out of the base URL or out of a path, however the path is spelled; not another agent's.
+	assert.match((await call(project.agent, "mine", { path: "orders" })).stderr, /^API "mine" was not called: this agent may call only "items", "items\/\*" below http:\/\/127\.0\.0\.1:\d+\/v1\.$/m);
+	assert.match((await call(project.agent, "mine", { path: "items/../orders" })).stderr, /this agent may call only "items"/m);
+	assert.match((await call(project.agent, "mine", { path: "items", body: {} })).stderr, /^API "mine" was not called: this agent may call it only with GET, PUT, DELETE\.$/m);
+	for (const path of ["../gateway/products", "%2e%2e/gateway/products", "items/../../gateway", "..\\gateway"]) {
+		assert.match((await call(project.agent, "mine", { path })).stderr, /^API "mine" was not called: ".*" is not a path below http:\/\/127\.0\.0\.1:\d+\/v1\.$/m);
+	}
+	assert.match((await call(project.agent, "mine", { path: "items", method: "TRACE" })).stderr, /"method" is one of GET, POST, PUT, PATCH, DELETE\.$/m);
+	assert.match((await call(b, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
+	// Its list shows agentx.json's APIs and its own, with their scopes, never a secret.
+	const apis = JSON.parse((await serviceCall(project, "api", "list")).stdout);
+	assert.deepEqual(apis.listed, [{ name: "shop", baseUrl: `${base}/gateway`, paths: ["products", "refuse"], methods: ["GET", "POST"] }]);
+	assert.deepEqual(apis.own.map(({ name, status, use }) => [name, status, use.paths, use.methods]), [["mine", "submitted", ["items", "items/*"], ["GET", "PUT", "DELETE"]]]);
+	assert.ok(!JSON.stringify(apis).includes("kk"));
+	// An agent's secret named as an API of agentx.json that is not its own is its own API: it never gets that API's secret from agentx/.env.
+	await submitSecret(server, project, b, "api", "request", { name: "shop", description: "x", baseUrl: `${base}/b`, auth: { type: "bearer" } }, "b-own");
+	await call(b, "shop", { path: "products" });
+	assert.deepEqual([seen.length, seen[3].url, seen[3].headers.authorization, seen[3].headers["x-signature"]], [4, "/b/products", "Bearer b-own", undefined]);
+	// An API agentx.json lists for the agent wins over its secret of that name, with its own scope.
+	await submitSecret(server, project, project.agent, "api", "request", { name: "shop", description: "x", baseUrl: `${base}/mine`, auth: { type: "bearer" } }, "m-own");
+	await call(project.agent, "shop", { path: "products" });
+	assert.deepEqual([seen[4].url, seen[4].headers.authorization, seen[4].headers["x-signature"]], ["/gateway/products", undefined, signed("")]);
+	// Deleted, an API of its own is gone.
+	assert.deepEqual(JSON.parse((await serviceCall(project, "api", "delete", JSON.stringify({ name: "mine" }))).stdout), { deleted: "mine" });
+	assert.match((await call(project.agent, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
+});
+
+test("a value that a service's config names comes from agentx/.env alone: without it an API is not called, an agent has no bot, and a service is off, each saying why", async (t) => {
+	const seen = [];
+	const upstream = createServer((request, response) => {
+		seen.push(request.headers.authorization);
+		response.writeHead(200, { "content-type": "application/json" }).end("{}");
+	});
+	await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+	t.after(() => upstream.close());
+	const telegram = await fakeTelegram(t, ["1:good"]);
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	const api = { shop: { baseUrl: `http://127.0.0.1:${upstream.address().port}`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["products"] } } } };
+	const bots = { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	// A service of the project's own that is off without main's token.
+	const needy = join(projectRoot(project), "agentx", "services", "needy");
+	mkdirSync(needy, { recursive: true });
+	writeFileSync(
+		join(needy, "index.ts"),
+		`export default class Needy {
+	routes = [{ method: "POST", path: "ping", access: "agent", summary: "Pings.", handle: () => ({ status: 200, body: { pong: true } }) }];
+	onStart(context) {
+		if (!context.config.agents?.main?.token) throw new Error("no token.");
+	}
+}
+`,
+	);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api, telegram: bots, needy: { agents: { main: { token: "$NEEDY_TOKEN_MAIN" } } } } }));
+	const server = await serve(t, project);
+	const call = (service, route, body = {}) => serviceCall(project, service, route, JSON.stringify(body));
+
+	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, services\.api\.shop\.auth\.secret in agentx\.json, has no value: the project's developer sets it in agentx\/\.env\.$/m);
+	for (const agent of [project.agent, b]) assert.match((await serviceCall({ ...project, agent }, "telegram", "bot/sendMessage", "{}")).stderr, /^Agent "(main|b)" has no Telegram bot: services\.telegram in agentx\.json does not list it, or its botToken has no value, which the project's developer sets in agentx\/\.env\.$/m);
+	assert.match((await call("needy", "ping")).stderr, /^Service "needy" is off: no token\.$/m);
+	assert.match((await serviceList(project)).stdout, /^needy ping\n {2}Off: no token\. Call it to see what to do\.$/m);
+	assert.equal(telegram.calls.length, 0);
+
+	// Set in agentx/.env, each one is there at the next start.
+	process.kill(-server.child.pid, "SIGKILL");
+	await sleep(200);
+	await serve(t, project, "API_SECRET_SHOP=from-env\nTELEGRAM_BOT_TOKEN_MAIN=1:good\nNEEDY_TOKEN_MAIN=a-token\n");
+	await call("api", "shop", { path: "products" });
+	assert.equal(seen.at(-1), "Bearer from-env");
+	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook"]);
+	assert.deepEqual(JSON.parse((await call("needy", "ping")).stdout), { pong: true });
+
+	// A store broken by hand stops nothing, and asking for a secret fails rather than write over it.
+	const agentX = join(projectRoot(project), "agentx");
+	writeFileSync(join(agentX, "storage", ".api-secrets.json"), "{broken");
+	t.mock.method(console, "error", () => {});
+	assert.notEqual((await call("api", "request", { name: "k", description: "x", baseUrl: "https://k.example.com", auth: { type: "bearer" } })).status, 0);
+	assert.equal(readFileSync(join(agentX, "storage", ".api-secrets.json"), "utf8"), "{broken");
 });

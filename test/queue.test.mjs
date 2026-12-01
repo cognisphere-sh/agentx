@@ -52,8 +52,8 @@ test("several processes that open a new queue file at once all find its tables",
 	const codes = await Promise.all(Array.from({ length: 6 }, () => otherProcess(root, "open").exited));
 	assert.deepEqual(codes, Array(6).fill(0));
 	const queue = new Queue(root);
-	queue.enqueue({ threadId: "main", content: "first", key: "k" });
-	queue.enqueue({ threadId: "main", content: "again", key: "k" });
+	queue.enqueue({ threadId: "main", content: "first" }, {}, { id: "aaaaaaaaaaaa", sentAt: 1 });
+	queue.enqueue({ threadId: "main", content: "again" }, {}, { id: "aaaaaaaaaaaa", sentAt: 2 });
 	assert.deepEqual(events(root).map((event) => event.content), ["first"]);
 	queue.close();
 });
@@ -86,7 +86,7 @@ test("a silent event starts no run and a do-not-steer event enters none", () => 
 	queue.close();
 });
 
-test("settling: done for what Pi saved, three attempts before failed, and an abort cancels everything in flight", () => {
+test("settling: done for what Pi saved, and three attempts before failed", () => {
 	const root = agentRoot();
 	const queue = new Queue(root);
 	queue.acquire("main");
@@ -95,12 +95,12 @@ test("settling: done for what Pi saved, three attempts before failed, and an abo
 
 	queue.claim("main");
 	queue.delivered("main", [saved], "entry-1");
-	queue.settle("main", "done");
+	queue.settle("main");
 	assert.deepEqual([message(saved).status, message(saved).entryId], ["done", "entry-1"]);
 	assert.equal(message(unsaved).status, "in_flight", "a message Pi has not saved is not done");
 
 	queue.delivered("main", [failing], "entry-2");
-	queue.settle("main", { error: "model down" });
+	queue.settle("main", "model down");
 	assert.deepEqual([message(failing).status, message(failing).error], ["queued", "model down"]);
 	assert.equal(message(unsaved).status, "in_flight", "a failed run settles only what it was given");
 	queue.fail("main", "not taken");
@@ -112,12 +112,6 @@ test("settling: done for what Pi saved, three attempts before failed, and an abo
 	}
 	assert.equal(message(failing).status, "failed");
 	assert.equal(queue.hasWork("main"), false);
-
-	const [given, held] = ["given", "held by Pi"].map((content) => queue.enqueue({ threadId: "main", content }));
-	queue.claim("main");
-	queue.delivered("main", [given], "entry-3");
-	queue.settle("main", "cancelled");
-	assert.deepEqual([message(given).status, message(held).status], ["cancelled", "cancelled"]);
 	queue.close();
 });
 
@@ -132,24 +126,28 @@ test("an event is rendered with the harness's metadata, then the sender's, then 
 	assert.match(
 		text,
 		new RegExp(
-			`^<agentX-metadata id="${claimed[0].id}">\\nagentX-ThreadId: main\\nagentX-SentTime: ${time}\\nagentX-CurrentTime: ${time}\\nagentX-IsRetry: false\\nfrom: ops\\ntags: \\["a","b"\\]\\nnote: two lines\\n</agentX-metadata>\\nHello\\nthere\\n\\n<agentX-metadata id="${claimed[1].id}">\\n`,
+			`^<agentX-metadata id="${claimed[0].id}">\\nagentX-ThreadId: main\\nagentX-SentTime: ${time}\\nagentX-CurrentTime: ${time}\\nfrom: ops\\ntags: \\["a","b"\\]\\nnote: two lines\\n</agentX-metadata>\\nHello\\nthere\\n\\n<agentX-metadata id="${claimed[1].id}">\\n`,
 		),
 	);
-	assert.match(text, /agentX-IsRetry: false\nagentX-IsSilent: true\n<\/agentX-metadata>\nFYI$/);
+	assert.match(text, /agentX-CurrentTime: [^\n]+\nagentX-IsSilent: true\n<\/agentX-metadata>\nFYI$/);
 	assert.deepEqual(eventIds(text), claimed.map((message) => message.id));
 	assert.deepEqual(eventIds("a line of content:\nagentX-MessageId: 7\n"), [], "only the opening tag of a block names a message");
 	queue.fail("main", "again");
-	assert.match(render(queue.claim("main")), /agentX-IsRetry: true\nagentX-RetryAttempt: 1\n/);
+	assert.match(render(queue.claim("main")), /agentX-CurrentTime: [^\n]+\nagentX-RetryAttempt: 1\n/);
 	queue.close();
 });
 
-test("the time on an event is shown in the time zone that is asked for", () => {
+test("the time on an event is shown in the time zone of the process", (t) => {
+	const zone = process.env.TZ;
+	t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)));
 	const queue = new Queue(agentRoot());
 	queue.acquire("main");
 	queue.enqueue({ threadId: "main", content: "hello" });
 	const taken = queue.claim("main");
-	assert.match(render(taken, "Asia/Tokyo"), /\nagentX-CurrentTime: \w+day \d{4}-\d\d-\d\d \d\d:\d\d:\d\d GMT\+9\n/);
-	assert.match(render(taken, "Asia/Kolkata"), /\nagentX-CurrentTime: [^\n]+ GMT\+5:30\n/);
+	process.env.TZ = "Asia/Tokyo";
+	assert.match(render(taken), /\nagentX-CurrentTime: \w+day \d{4}-\d\d-\d\d \d\d:\d\d:\d\d GMT\+9\n/);
+	process.env.TZ = "Asia/Kolkata";
+	assert.match(render(taken), /\nagentX-CurrentTime: [^\n]+ GMT\+5:30\n/);
 	queue.close();
 });
 
@@ -255,11 +253,13 @@ test("taking events renews the lease, so a holder that was paused keeps its thre
 	queue.close();
 });
 
-test("an event with a key is added once", () => {
+test("an event whose id is on the queue already is added once", () => {
 	const root = agentRoot();
 	const queue = new Queue(root);
-	const first = queue.enqueue({ threadId: "support", content: "from a webhook", key: "delivery-1", metadata: { source: "composio" } });
-	assert.equal(queue.enqueue({ threadId: "support", content: "the same delivery again", key: "delivery-1" }), first);
+	// The id the coordinator made from the receiver and the event's key, which the inbox gives the router.
+	const fromInbox = { id: "delivery0001", sentAt: 1 };
+	const first = queue.enqueue({ threadId: "support", content: "from a webhook", metadata: { source: "composio" } }, {}, fromInbox);
+	assert.equal(queue.enqueue({ threadId: "support", content: "the same delivery again" }, {}, fromInbox), first);
 	assert.equal(events(root).length, 1);
 	assert.equal(queue.nextThread(), "support");
 	queue.close();

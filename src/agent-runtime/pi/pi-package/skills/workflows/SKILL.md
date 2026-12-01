@@ -1,21 +1,27 @@
 ---
 name: workflows
-description: How to write a workflow, a script that handles events of one kind without you, the same way every time, and can run Composio tools. Use it before you write or change one, and when a workflow failed.
+description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 4
+  version: 11
 ---
 
 # Workflows
 
-A workflow handles an event with a script instead of you: the same steps every time, without a model. An event goes to a workflow when its thread is `workflow.<name>`: from your router, a schedule, a webhook, or `agentx event send --thread-id workflow.<name> '<input>'`.
+A workflow handles an event with a script instead of you: the same steps every time, without a model. An event goes to workflow `<name>` when its thread is `workflow.<name>`, from your router, a schedule, a webhook, or an event you send there.
 
-Workflows are listed by name in `.pi/knowledge/workflows/workflows.json`. You and your developer own every entry alike: change one in place, whoever wrote it.
+## Write one
+
+List it by name in `.pi/knowledge/workflows/workflows.json`. You and your developer own every entry alike: change one in place, whoever wrote it.
 
 ```json
 { "file-invoice": { "description": "Adds an invoice email's total to storage/workspace/invoices.csv.", "script": "file-invoice.ts" } }
 ```
 
-`script` is a `.ts` file, by its path from `.pi/knowledge/workflows/`, where the scripts are kept. Optional: `timeoutSeconds` (600 unless given), and `babysitterThread`, your thread that looks after the workflow (`main` unless given). The script exports one function, which runs in your agent directory; the event's content and metadata are its input, `event.content` and `event.metadata`, and the files that came with it are in its folder, `storage/workspace/inbox/<event.id>/`:
+- `script`: a `.ts` file, by its path from `.pi/knowledge/workflows/`, where the scripts are kept.
+- `timeoutSeconds`: optional, 600 unless given.
+- `babysitterThread`: optional, `main` unless given. Your thread that looks after the workflow: it hears when a run fails, and gets the answers to the workflow's sends.
+
+The script exports one function, which runs in your agent directory. Its input is the event: `event.content`, `event.metadata`, and the files that came with it, in `storage/workspace/inbox/<event.id>/`.
 
 ```ts
 import { appendFileSync } from "node:fs";
@@ -25,14 +31,41 @@ const run: Workflow = async (event, ctx) => {
 	const total = event.content.match(/Total: (\S+)/)?.[1];
 	if (total === undefined) throw new Error("The invoice has no total.");
 	appendFileSync("storage/workspace/invoices.csv", `${event.id},${total}\n`);
-	await ctx.send(`Filed invoice ${event.id}: ${total}.`, { threadId: "main" }); // optional; options: threadId, agent, key, metadata, isSilent, files
+	await ctx.service("relay", "send", { event: { threadId: "main", content: `Filed invoice ${event.id}: ${total}.` } });
 };
 
 export default run;
 ```
 
-Returning means it worked; throwing means it failed. A workflow that throws is reported to its babysitter thread by itself; one that returns reports nothing unless it sends. What it prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`. Its events go out from its babysitter thread, so answers and refusals come there. When part of the work needs judgement, the workflow does the fixed steps and sends what needs judging, its result or the error it hit, to one of your threads with `ctx.send`; you judge it there. With `isSilent: true`, an event starts no run of its thread and goes along with the next event that does: for what the thread should know, but need not act on alone.
+- Returning means it worked; throwing means it failed. A failure is reported by itself; a success only when the script sends.
+- What it prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`.
+- A workflow runs one event at a time. Each run is a new process, so an edit applies to the next event.
+- When part of the work needs judgement, do the fixed steps, then send what needs judging, the result or the error, to one of your threads, and judge it there.
+- Node runs TypeScript by stripping the types, without checking them: no `enum`, `namespace` or constructor parameter properties, and a relative import names its `.ts` file. A `.js` file is an ES module: use `import`, or name a CommonJS script `.cjs`.
 
-`ctx.composio(tool, arguments)` runs one Composio tool as you, with your connected accounts and the services you may use, and resolves to the tool's data: `await ctx.composio("TELEGRAM_SEND_MESSAGE", { chat_id, text })`. Find the tool's name and arguments first with `COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_GET_TOOL_SCHEMAS`. It throws when the tool fails, and when it needs a person, such as an account to connect: connect accounts from a thread before a workflow needs them.
+## Call services
 
-Scripts are TypeScript, which Node runs by stripping the types without checking them: no `enum`, `namespace` or constructor parameter properties, and a relative import names its `.ts` file. Any `.js` file you write is an ES module: use `import`, or name a CommonJS script `.cjs`. Each event runs the script in a new process, so an edit applies to the next event.
+`ctx.service(service, route, body)` is the script's one way to anything outside it. It calls a route as your `service` tool does (`agentx-services` lists each route and its body). It resolves to the route's answer and throws when the service refuses.
+
+- **Send an event:** `ctx.service("relay", "send", { event: { threadId, content, key } })`. It goes out from the babysitter thread, so answers come there. A send that cannot be delivered throws. `doNotSteer: true` makes it wait for the thread's next run instead of cutting into one in progress: use it for an error or a report. `isSilent: true` starts no run: it goes along with the thread's next event, for what the thread should know but need not act on alone.
+- **Run a Composio tool**, as you, with your connected accounts: `const { data } = await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email, subject, body } })`. Find the tool's slug and arguments first, from a thread, as the `composio` skill says. It throws when the tool fails or needs a person, so connect accounts before a workflow needs them.
+- **Any other service**, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`, or an outside API: `ctx.service("api", "<name>", { path, body })`.
+
+A script you run yourself, outside a workflow, calls services the same way, with your rights. Run it from your directory:
+
+```ts
+import { callService } from "@cognisphere-sh/agentx";
+
+const answer = await callService(process.cwd(), "<service>", "<route>", { /* body */ }, { thread: "<thread>" });
+```
+
+It resolves to the route's answer and throws its refusal. The fifth argument names the thread the call comes from, which hears back; without it, `main` does.
+
+## When a run fails
+
+A failed run is never run again by itself, since it may have done part of its work. An event on the babysitter thread says why and where its log is. A run also fails when it takes longer than `timeoutSeconds`, when the agent's process stopped during it ("cut off"), or when you have no workflow of its name, as when an event is sent to `workflow.<name>` before the workflow is written or after it was removed ("workflow not found", told on `main`).
+
+1. Read the log and the script.
+2. Fix the script.
+3. Check what the failed run already did, so the next run does not do it twice.
+4. Send the event to `workflow.<name>` again. Its folder, `storage/workspace/inbox/<failed event id>/`, keeps its content and metadata under `event` in `event.json`, and its files: pass them in `files`, and drop the `Files:` line from the end of the content, since the new event gets its own. Give it a new key or none: a key sent before adds nothing.

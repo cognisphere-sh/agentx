@@ -1,9 +1,25 @@
-// The agent's workflows: listed in .pi/knowledge/workflows/workflows.json, which its developer and the agent both edit, and read again each time they
-// are needed, so an edit applies at once.
+// The agent's workflows: the contract of a workflow's script, and the list, .pi/knowledge/workflows/workflows.json, which its developer and the agent
+// both edit. The list is read again each time it is needed, so an edit applies at once.
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { isThreadId, nameRule, workflowName } from "../events/queue.js";
+import { isThreadId, nameRule } from "../../contract/event-and-inbox.js";
+import type { Event } from "../events/event-router.js";
+
+/** What a workflow's script gets besides its event. */
+export interface WorkflowContext {
+	/**
+	 * Calls a route of one of the coordinator's services that agents may call, as this agent: the service adds its own credentials. It is a workflow's
+	 * one way to everything outside it: `service("relay", "send", { event: { content, threadId } })` sends an event, to this agent or with `to` another,
+	 * and an answer comes to the workflow's babysitter thread; `service("composio", "execute", { tool, arguments })` runs a Composio tool with the
+	 * agent's connected accounts; `service("telegram", "bot/sendMessage", { chat_id, text })` calls Telegram. The model's prompt lists every route.
+	 * Resolves to the route's answer; throws its error, and when agentx serve is not running.
+	 */
+	service(service: string, route: string, body?: unknown): Promise<unknown>;
+}
+
+/** The default export of a workflow's script, a .ts file. Returning means success, throwing means failure. The event's content and metadata are its parameters. */
+export type Workflow = (event: Event, ctx: WorkflowContext) => void | Promise<void>;
 
 /** One workflow, checked. */
 export interface WorkflowDefinition {
@@ -16,9 +32,6 @@ export interface WorkflowDefinition {
 	babysitterThread: string;
 }
 
-// The list of the workflows of the agent in `agentRoot`.
-const workflowsFile = (agentRoot: string) => join(agentRoot, ".pi", "knowledge", "workflows", "workflows.json");
-
 // A problem is said once per process, not for every event.
 const said = new Set<string>();
 const warn = (text: string) => {
@@ -30,7 +43,7 @@ const warn = (text: string) => {
 /** The workflows of the agent in `agentRoot`, by name. Broken entries are left out, and said once on the error output. */
 export function loadWorkflows(agentRoot: string): Map<string, WorkflowDefinition> {
 	const all = new Map<string, WorkflowDefinition>();
-	const file = workflowsFile(agentRoot);
+	const file = join(agentRoot, ".pi", "knowledge", "workflows", "workflows.json");
 	if (!existsSync(file)) return all;
 	let entries: unknown;
 	try {
@@ -45,17 +58,6 @@ export function loadWorkflows(agentRoot: string): Map<string, WorkflowDefinition
 		else all.set(name, checked);
 	}
 	return all;
-}
-
-/** The workflow `threadId` names when the agent in `agentRoot` has no such workflow; undefined for any other thread. */
-export function missingWorkflow(agentRoot: string, threadId: string | undefined): string | undefined {
-	const workflow = workflowName(threadId);
-	return workflow !== undefined && !loadWorkflows(agentRoot).has(workflow) ? workflow : undefined;
-}
-
-/** The babysitter thread of the workflow `name`, or `main` when there is no such workflow, as when it was removed. */
-export function babysitterThread(agentRoot: string, name: string): string {
-	return loadWorkflows(agentRoot).get(name)?.babysitterThread ?? "main";
 }
 
 // The entry as a workflow, or what is wrong with it.

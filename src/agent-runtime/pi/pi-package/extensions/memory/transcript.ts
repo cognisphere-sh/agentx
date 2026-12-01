@@ -1,6 +1,6 @@
 // An episode as Markdown, the form the memory index keeps, searches and gives back.
 
-import { type AgentMessage, type Episode, endOf, plural, textOf } from "../episodes/episodes.js";
+import { type Episode, endOf, plural, textOf } from "../episodes/episodes.js";
 
 // A fence that the text cannot close.
 function fenced(text: string, language = ""): string {
@@ -8,21 +8,11 @@ function fenced(text: string, language = ""): string {
 	return `${fence}${language}\n${text}\n${fence}`;
 }
 
-/** An episode as Markdown, a text per turn, which joined with blank lines are the episode's: its messages, the model's text, its tool calls and their
- * results. A turn is one answer of the model with the results of its tool calls, after the messages that led to it. Images are named, not shown. Its end
- * message is left out. */
-export function transcript(episode: Episode): string[] {
-	const turns: string[][] = [];
-	let parts: string[] = [];
-	let last: AgentMessage["role"] | undefined;
+/** An episode as Markdown: its messages, the model's text, its tool calls and their results. Images are named, not shown. Its end message is left out. */
+export function transcript(episode: Episode): string {
+	const parts: string[] = [];
 	for (const { entry, message } of episode.items) {
 		if (endOf(entry)) continue;
-		// Taken from the messages, not the Markdown, which may hold anything a person or the model wrote.
-		if ((last === "assistant" || last === "toolResult") && message.role !== "toolResult") {
-			turns.push(parts);
-			parts = [];
-		}
-		last = message.role;
 		const images = "content" in message && Array.isArray(message.content) ? message.content.filter((part) => part.type === "image").length : 0;
 		const data = images > 0 ? `\n\n[${plural(images, "image")} not shown: open the file with \`read\`]` : "";
 		if (message.role === "user") parts.push(`${textOf(message)}${data}`);
@@ -34,5 +24,5 @@ export function transcript(episode: Episode): string[] {
 			}
 		} else if (message.role === "toolResult") parts.push(`### Result${message.isError ? " (error)" : ""}\n\n${fenced(textOf(message))}${data}`);
 	}
-	return [...turns, parts].map((turn) => turn.join("\n\n")).filter((turn) => turn !== "");
+	return parts.join("\n\n");
 }

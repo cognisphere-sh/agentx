@@ -1,42 +1,46 @@
-// An agent's webhooks: URLs of the coordinator that outside services call, each running one of the agent's workflows. They are listed with their
-// tokens in the agent's checked-in .pi/knowledge/webhooks/webhooks.json, which `agentx webhook` keeps and the webhooks service reads on every request.
+// An agent's webhooks: URLs of the coordinator that outside services call, each an event for a workflow or a thread of the agent. What each one does is in the
+// agent's checked-in .pi/knowledge/webhooks/webhooks.json, which the webhooks service keeps for the agent and reads on every request. Its URL's token
+// is this machine's, in the project's central storage, .webhook-tokens.json, with the address it was last given out at, so no token is checked in.
 
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { type AuthScheme, authScheme, fields } from "../shared/auth.js";
+import { readPrivate, writePrivate } from "../shared/secret-store.js";
 
-/** One webhook of an agent. */
-export interface Hook {
+/** How a webhook checks that a request is its service's: by a scheme, with its signing secret, which a person submitted for it. */
+export type Verify = AuthScheme & {
+	/** What an HMAC signs, when not the body alone: text with `{body}` and `{header.<name>}`, such as `v0:{header.x-slack-request-timestamp}:{body}`. */
+	signed?: string;
+};
+
+/** What a webhook answers: a fixed status and JSON body, or the value of a field of the JSON body (`body.<field>`) or of the query (`query.<name>`), as text, for a handshake. */
+export type Respond = { status?: number; body?: unknown } | { echo: string };
+
+/** What an agent sets of a webhook. */
+export interface HookSettings {
 	/** The workflow each request runs. */
-	workflow: string;
-	/** Who calls it and where its URL is set, so the agent can take it off there. */
+	workflow?: string;
+	/** The thread each request's event goes to, when it names no workflow. With neither, the agent's router picks. */
+	threadId?: string;
+	/** Who calls it and where its URL is set, so the agent can set it again or take it off there. */
 	description: string;
-	/** The secret part of its URL. */
-	token: string;
+	verify?: Verify;
+	respond?: Respond;
 }
 
 /** The agent's webhooks by name, as its file holds them: an edit by hand may leave a field out. */
-export type Hooks = Record<string, Partial<Hook>>;
+export type Hooks = Record<string, Partial<HookSettings>>;
 
-// The shortest token a hook may have, so one shortened by hand cannot be guessed. A new one has 43 characters.
-const minTokenLength = 32;
+// Each agent's webhooks' tokens on this machine, by agent, then by webhook, each with the project's address it was last given out at.
+type Tokens = Record<string, Record<string, { token: string; publicUrl: string }>>;
 
 const hooksFile = (agentRoot: string) => join(agentRoot, ".pi", "knowledge", "webhooks", "webhooks.json");
 
-function saveHooks(agentRoot: string, hooks: Hooks): void {
-	const file = hooksFile(agentRoot);
-	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, `${JSON.stringify(hooks, null, "\t")}\n`);
-}
-
-// 32 random bytes, which a URL carries as they are.
-const newToken = () => randomBytes(32).toString("base64url");
+const tokensFile = (storage: string) => join(storage, ".webhook-tokens.json");
 
 /** The log of the hook `name`, a line per request, in the agent's storage folder `storage`. */
 export const hookLog = (storage: string, name: string) => join(storage, "workspace", "webhook-logs", `${name}.log`);
-
-/** The URL of the hook `name` of the agent `agent`, at the project's public address. */
-export const hookUrl = (publicUrl: string, agent: string, name: string, token: string) => `${publicUrl.replace(/\/$/, "")}/services/webhooks/${agent}/${name}/${token}`;
 
 /** The webhooks of the agent in `agentRoot`; none without the file. Throws when the file is not a JSON object. */
 export function loadHooks(agentRoot: string): Hooks {
@@ -47,33 +51,71 @@ export function loadHooks(agentRoot: string): Hooks {
 	return hooks as Hooks;
 }
 
-/** The hook `name` when it can take requests: it is in `hooks`, names a workflow and has a token long enough. */
-export function usableHook(hooks: Hooks, name: string): Hook | undefined {
-	const hook = Object.hasOwn(hooks, name) ? hooks[name] : undefined;
-	return typeof hook?.workflow === "string" && typeof hook.token === "string" && hook.token.length >= minTokenLength ? (hook as Hook) : undefined;
+function saveHooks(agentRoot: string, hooks: Hooks): void {
+	const file = hooksFile(agentRoot);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, `${JSON.stringify(hooks, null, "\t")}\n`);
 }
 
-/** Makes the hook `name`, or gives the one of that name `workflow` and `description` and keeps its token, so its URL stays. Returns its token and whether it was kept. */
-export function setHook(agentRoot: string, name: string, workflow: string, description: string): { token: string; kept: boolean } {
+/** The settings of the hook `name` when it can take requests: it is in `hooks`, with its settings. */
+export function usableHook(hooks: Hooks, name: string): HookSettings | undefined {
+	const hook: unknown = Object.hasOwn(hooks, name) ? hooks[name] : undefined;
+	return typeof hook === "object" && hook !== null && !Array.isArray(hook) ? (hook as HookSettings) : undefined;
+}
+
+/** The token of the hook `name` of `agent` on this machine, when it has one. */
+export const hookToken = (storage: string, agent: string, name: string): string | undefined => readPrivate<Tokens>(tokensFile(storage))[agent]?.[name]?.token;
+
+/**
+ * The token of the hook `name` of `agent`, made when it has none on this machine, as given out at the project's address `publicUrl`; and whether its
+ * URL is another than the one given out before, so the agent sets it where the hook's service calls it.
+ */
+export function issueHook(storage: string, agent: string, name: string, publicUrl: string): { token: string; changed: boolean } {
+	const tokens = readPrivate<Tokens>(tokensFile(storage), true);
+	const issued = tokens[agent]?.[name];
+	if (issued?.publicUrl === publicUrl) return { token: issued.token, changed: false };
+	const token = issued?.token ?? randomBytes(32).toString("base64url");
+	tokens[agent] = { ...tokens[agent], [name]: { token, publicUrl } };
+	writePrivate(tokensFile(storage), tokens);
+	return { token, changed: true };
+}
+
+/** Takes the token of the hook `name` of `agent` away, so its URL stops at once; `issueHook` gives it a new one. */
+export function dropToken(storage: string, agent: string, name: string): void {
+	const tokens = readPrivate<Tokens>(tokensFile(storage), true);
+	delete tokens[agent]?.[name];
+	writePrivate(tokensFile(storage), tokens);
+}
+
+/** The `verify` that `value` gives. Throws what is wrong with it. */
+export function verifyOf(value: unknown): Verify {
+	const { signed } = fields(value);
+	const scheme = authScheme(value);
+	if (signed !== undefined && (typeof signed !== "string" || scheme.type !== "hmac-sha256")) throw new Error('"signed" is text, for type "hmac-sha256" only.');
+	return signed === undefined ? scheme : { ...scheme, signed };
+}
+
+/** The `respond` that `value` gives. Throws what is wrong with it. */
+export function respondOf(value: unknown): Respond {
+	const { status, body, echo } = fields(value);
+	if (echo !== undefined) {
+		if (typeof echo !== "string" || !/^(body|query)\../.test(echo)) throw new Error('"echo" is "body.<field>" or "query.<name>".');
+		return { echo };
+	}
+	if (status !== undefined && (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299)) throw new Error('"status" is a number from 200 to 299.');
+	if (status === undefined && body === undefined) throw new Error('it needs "status", "body" or "echo".');
+	return { status: status as number | undefined, body };
+}
+
+/** Makes the hook `name` with `settings`, or gives them to the one of that name, in the agent's file. Its token is `issueHook`'s. */
+export function setHook(agentRoot: string, name: string, settings: HookSettings): void {
 	const hooks = loadHooks(agentRoot);
-	const old = Object.hasOwn(hooks, name) ? hooks[name].token : undefined;
-	const token = typeof old === "string" && old.length >= minTokenLength ? old : newToken();
-	hooks[name] = { workflow, description, token };
+	hooks[name] = settings;
 	saveHooks(agentRoot, hooks);
-	return { token, kept: token === old };
 }
 
-/** Gives the hook `name` a new token, so its old URL stops at once, and returns it. Throws when there is no such hook. */
-export function rotateHook(agentRoot: string, name: string): Partial<Hook> & { token: string } {
-	const hooks = loadHooks(agentRoot);
-	const hook = { ...existing(hooks, name), token: newToken() };
-	hooks[name] = hook;
-	saveHooks(agentRoot, hooks);
-	return hook;
-}
-
-/** Deletes the hook `name` and returns it. Throws when there is no such hook. */
-export function deleteHook(agentRoot: string, name: string): Partial<Hook> {
+/** Deletes the hook `name` from the agent's file, and returns it. Throws when there is no such hook. */
+export function deleteHook(agentRoot: string, name: string): Partial<HookSettings> {
 	const hooks = loadHooks(agentRoot);
 	const hook = existing(hooks, name);
 	delete hooks[name];
@@ -96,7 +138,8 @@ export function lastLogLine(storage: string, name: string): string | undefined {
 	}
 }
 
-function existing(hooks: Hooks, name: string): Partial<Hook> {
-	if (!Object.hasOwn(hooks, name)) throw new Error(`This agent has no webhook "${name}". agentx webhook list shows its webhooks.`);
+/** The hook `name` of `hooks`. Throws when there is no such hook. */
+export function existing(hooks: Hooks, name: string): Partial<HookSettings> {
+	if (!Object.hasOwn(hooks, name)) throw new Error(`You have no webhook "${name}".`);
 	return hooks[name];
 }

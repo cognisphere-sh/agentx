@@ -17,8 +17,8 @@ It adds two tools, `episode_search` and `episode_read`. The harness prompt, `cor
 - **Its text** is Markdown: its messages as they were written, the model's text, each tool call with its arguments, each result in a code block. Images are named, not shown: the agent opens their files with `read`. Its end message is left out. A fold nudge and its turn come after an end message, in no episode.
 - The text is kept in chunks of about 4,000 characters, each of whole turns, as many as fit. A turn is one answer of the model with the results of its tool calls, after the messages that led to it, as Pi's turns are; the boundaries come from the messages, not the Markdown. A turn longer than a chunk has chunks of its own, each cut at a blank line when one is in its second half. The chunks joined are the text again. FTS5 indexes them with Porter stemming, so a word finds its other forms.
 - **An update** ([D91](#d91)) takes the session's own entries, as Pi holds them in memory in the order they were written ([Pi](../../pi-reference/README.md#sessions)), not the file. For each session file the index keeps, in its `sessions` table, the id of the last end message it indexed. The update takes the entries after it, all of them when the index holds none of the file, and puts every episode that ended in the index, in one transaction. What follows the last end message is no whole episode yet, and is taken again next time.
-- **Updates run** when each run settles, for the session's own file only, so an episode is in the index as soon as it ends. A thread's session indexes its own file, which no other process writes, and never another thread's. A run that a crash or a kill cut off has no end message: the thread's next episode takes it in, and it goes in with that one. Searches and reads make no update. A run that ended no episode, such as a fold nudge's turn, costs a search back to the last end message. An update that fails, such as on an index another process keeps locked, is a notice, which `agentx run` logs and `agentx chat` shows, and the thread's next run tries again from the same point.
-- **A thread removed** with `agentx remove-thread` ([CLI](../../../../cli/README.md#d94)) leaves the index with its episodes, its chunks and what the index knew of its files.
+- **Updates run** when each run settles, for the session's own file only, so an episode is in the index as soon as it ends. A thread's session indexes its own file, which no other process writes, and never another thread's. A run that a crash or a kill cut off has no end message: the thread's next episode takes it in, and it goes in with that one. Searches and reads make no update. A run that ended no episode, such as a fold nudge's turn, costs a search back to the last end message. An update that fails, such as on an index another process keeps locked, is a notice, which the agent's process logs, and the thread's next run tries again from the same point.
+- **A thread removed** with `agentx remove-thread` ([CLI](../../../../../../documentation/architecture/cli.md#commands)) leaves the index with its episodes, its chunks and what the index knew of its files.
 - Several processes share the file in WAL mode, opened as the event queue's is (`src/agent-runtime/sqlite.ts`).
 
 <a id="tools"></a>
@@ -45,11 +45,10 @@ Thread `ops`, from Friday 2026-11-20 10:31:02 GMT+5:30 to Friday 2026-11-20 10:3
 
 **`episode_read({ episode, before?, after?, page? })`** gives back an episode of any thread by its id, also when it was folded or summarized, with `before` and `after` episodes of its thread around it, in the order they started. Each comes under a heading with its id, its thread and its times, as in a search. A long answer comes in pages of about 8K tokens: each but the last names the next, the last says it is, and a page past it is refused. A count below 0 counts as none.
 
-Times are in the agent's time zone, `agentx.timezone`, as on its events.
+Times are in the project's time zone, as on its events ([D98](../../../agent/README.md#d98)).
 
 ## Known limits
 
-- A session file is read in the order it was written, not along its branch. After `/tree` in `agentx chat`, the messages of a branch left behind stay in the episode they were written in.
 - A forked session repeats its source's episodes, under the same ids. The index keeps those of the file it read last.
 - An update takes a file's new entries in one step, which holds up the session meanwhile: all of them the first time, as after the index was deleted.
 - The episodes of a session file deleted by hand, not with `agentx remove-thread`, stay in the index.

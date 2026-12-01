@@ -64,4 +64,4 @@ Telegram has no Composio triggers, so it gets a [coordinator service](4-coordina
 
 ## Not in this plan
 
-- Other chat services, such as Slack: Composio has triggers for some of them ([Composio](../backlog/composio-service.md)).
+- Other chat services, such as Slack: Composio has triggers for some of them ([Composio](17-composio-service.md)).

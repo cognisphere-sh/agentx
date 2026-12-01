@@ -2,9 +2,16 @@
 // processes, the agents and the web app. Pure, so a test checks them on any machine.
 
 import { basename, dirname, join } from "node:path";
-import { installedCli } from "../pinned-cli.js";
-import { agentsPort, webPort } from "./ports.js";
-import { nextCli, webBuildFile } from "./web-build.js";
+import { installedCli } from "../project.js";
+
+/** Where `agentx serve` listens on 127.0.0.1 unless told otherwise; the tunnel and the server's proxy forward `/services/*` here. */
+export const agentsPort = 3100;
+
+// Where the web app listens on 127.0.0.1 (Next's default); the server's proxy forwards everything else here.
+const webPort = 3000;
+
+/** The `next` command of the web app of the project in `root`. */
+export const nextCli = (root: string) => join(root, "web", "node_modules", ".bin", "next");
 
 /** The words that mark a file agentx server wrote. */
 export const writtenByAgentx = "Written by agentx server";
@@ -34,7 +41,7 @@ export const servesDomain = (config: string, domain: string) => config.includes(
 
 /** Caddy's config for the project in `root` at `domain`: HTTPS with Let's Encrypt, `/services/*` to agentx serve, everything else to the web app. */
 export function caddyfile(root: string, domain: string): string {
-	return `${writtenBy(root, "publicUrl in agent-x/agentx.json")}
+	return `${writtenBy(root, "publicUrl in agentx/agentx.json")}
 {
 	# Certificates from Let's Encrypt only; Caddy renews them itself.
 	acme_ca https://acme-v02.api.letsencrypt.org/directory
@@ -59,21 +66,22 @@ export function agentsUnit(root: string, node: string): string {
 		root,
 		"the agents (agentx serve)",
 		root,
-		`"${node}" "${installedCli(join(root, "agent-x"))}" serve`,
+		`"${node}" "${installedCli(join(root, "agentx"))}" serve`,
 		node,
-		`# A stop is a SIGTERM to agentx serve alone, which lets running work finish; what still runs after 10 minutes is killed.
+		`
+# A stop is a SIGTERM to agentx serve alone, which lets running work finish; what still runs after 10 minutes is killed.
 KillMode=mixed
 TimeoutStopSec=600`,
 	);
 }
 
-/** The unit of the web app of the project in `root`: next start, on the build that web/.agentx-web.env names. */
+/** The unit of the web app of the project in `root`: next start, on its build in web/.next. */
 export function webUnit(root: string, node: string): string {
-	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${webPort} --hostname 127.0.0.1`, node, `EnvironmentFile=${webBuildFile(root)}`);
+	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${webPort} --hostname 127.0.0.1`, node);
 }
 
 // A unit that runs `command` in `directory`, with the folder of `node` first on its PATH, so the commands it runs use the Node that runs agentx.
-function unit(root: string, what: string, directory: string, command: string, node: string, more: string): string {
+function unit(root: string, what: string, directory: string, command: string, node: string, more = ""): string {
 	return `${writtenBy(root, "agentx")}
 [Unit]
 Description=${basename(root)}: ${what}
@@ -81,8 +89,7 @@ Description=${basename(root)}: ${what}
 [Service]
 WorkingDirectory=${directory}
 Environment="PATH=${dirname(node)}:/usr/local/bin:/usr/bin:/bin"
-ExecStart=${command}
-${more}
+ExecStart=${command}${more}
 Restart=on-failure
 RestartSec=10
 

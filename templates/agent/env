@@ -1,5 +1,0 @@
-# Keys of this agent. Only its own processes read this file: Pi, its router, its workflows and its browser. Gitignored; a variable already in the
-# environment wins. Uncomment a line and set its value.
-
-# Composio's scoped key for the agent's sessions (Composio's dashboard: Settings, API Keys).
-# COMPOSIO_API_KEY=your-composio-api-key

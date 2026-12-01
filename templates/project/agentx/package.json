@@ -1,0 +1,6 @@
+{
+	"name": "agentx-project",
+	"private": true,
+	"type": "module",
+	"dependencies": {}
+}

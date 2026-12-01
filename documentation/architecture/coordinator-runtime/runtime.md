@@ -1,0 +1,90 @@
+# Coordinator runtime
+
+The coordinator is the project's one always-running process, which `agentx serve` starts ([CLI](../cli.md#running-a-project)). It runs the agents and the services, each with its config from `agentx.json`, and owns the one API server. What it does at start and at stop, in order, is in [the contract](../contract.md#the-coordinator).
+
+The code is `src/coordinator-runtime/`.
+
+## The parts
+
+| Part | Does | Doc |
+|---|---|---|
+| `coordinator.ts` | Reads the config, starts and stops the other parts, and has the coordinator's own routes. The only file that knows them all | this file |
+| `project/` | Reads `agentx.json` and the values it names | [below](#agentxjson) |
+| `agents/` | Keeps the agents running and writes into their storage | [agents](agents.md) |
+| `api-server.ts` | The one HTTP server | [below](#the-api-server) |
+| `services/` | Everything else the coordinator does: the contract of a service, agentx's six, and the project's own | [services](services/services.md) |
+
+Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `services/`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
+
+<a id="agentxjson"></a>
+
+## `agentx.json`
+
+`agentx/agentx.json` holds every setting of the project, the same on every machine. No agent reads it. A new project's:
+
+```json
+{
+	"publicUrl": "$AGENTX_PUBLIC_URL",
+	"apiToken": "$AGENTX_API_TOKEN",
+	"timezone": null,
+	"agents": {},
+	"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY", "agents": {} }, "telegram": { "agents": {} }, "api": {} }
+}
+```
+
+| Key | Holds |
+|---|---|
+| `agents` | The agents, by name, each with its `description`, `canSendTo`, `env` and `runner` ([what each becomes](../contract.md#agentjson)). `agentx init-agent` adds an entry |
+| `services` | Each service's config, by the service's name; `{}` for one that is left out. The service checks it ([services](services/services.md)) |
+| `publicUrl` | Where the API server is reached from outside, such as `https://agents.example.com`, for a service that gives out a URL; a slash at its end is dropped. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, as `agentx dev` sets it; an empty one means none |
+| `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
+| `apiToken` | The token of the [private routes](#the-api-server) |
+
+**Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own ([storage](../contract.md#storage)).
+
+**Values.** A string that is exactly `"$NAME"` names a variable: what differs from one machine to the next, and every secret, so the checked-in file holds neither.
+
+- Its value comes from the coordinator's environment when that sets the variable, else from `agentx/.env`. An empty value counts as none. No agent is given `agentx/.env` or a value it holds, other than its own `env`.
+- It is read as a value in an object, not inside a list.
+- A service, and an agent's `env`, get the config with each value in its place, and without a key whose value is missing.
+- At start the coordinator logs each variable that has no value: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`
+
+**When it is read.** When `agentx serve` starts, so a change applies when it starts again. Two things are read at each use: whether an agent is in the project, and whom an agent may send to.
+
+## The API server
+
+One HTTP server for the coordinator's own routes and every service's, on `127.0.0.1` at the port of `agentx serve --port`, 3100 by default. Plain HTTP: TLS and the way in from outside are a reverse proxy's ([`agentx server`](../cli.md#agentx-server)).
+
+Every route is a `Route`: a `method` (`GET` or `POST`), a `path`, where a segment that starts with `:` is a parameter, who may call it, a `summary`, and `handle`. A service's routes are served under `/services/<name>/`.
+
+**Who may call a route:**
+
+| `access` | Who | With |
+|---|---|---|
+| `private`, the default | The project's own systems, such as the web app's server | `Authorization: Bearer <apiToken>`. Another token, or none, gets 401. With no `apiToken` set, every private route answers 503 |
+| `public` | Anyone | Nothing. A route that must know its caller, such as a webhook, checks a signature or a token itself |
+| `agent` | An agent the coordinator runs | Its own token, which the coordinator makes each time `agentx serve` starts. The handler gets the agent, and the thread and workflow the call names, the thread being `main` when the call names none or one that is no thread id ([a call to the coordinator](../contract.md#a-call-to-the-coordinator)). Without an agent's token, 401: the API token does not pass |
+
+People are never authenticated here. The web app signs them in and calls with the API token.
+
+**A request and its answer:**
+
+- The handler gets the path's parameters, the query, the headers and the body. A body over 1 MB gets 413.
+- It answers a status and a body, sent as JSON, or, with a `type`, as the text it is, such as a page.
+- A path no route has gets 404, and one with another method 405.
+- A handler that throws answers 500. The log names the route by its pattern, never by its URL, which may hold a webhook's token.
+
+**The coordinator's own routes:**
+
+| Route | Access | Answers |
+|---|---|---|
+| `GET /health` | public | 200 while `agentx serve` runs, for the host's health check |
+| `GET /agents` | private | [How each agent is](agents.md#how-each-agent-is) |
+| `GET /routes` | private | Every route, with its method, path, access and summary |
+| `GET /agent/routes` | agent | The routes an agent may call, each with its service and summary, which the agent's prompt lists. One of a service that is off says so |
+
+## Limits
+
+- One project on one machine: each agent's state is files on a local disk.
+- Nothing proves who calls a private route but the API token, so it must stay with the project's own systems.
+- What changes with sandboxes is in [the agents' limits](agents.md#known-limits).

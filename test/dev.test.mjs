@@ -1,34 +1,14 @@
-// Tests of `agentx dev`, which runs a project on a laptop, and of what it asks for: the services' secrets, the agents' keys and model logins. A fake
+// Tests of `agentx dev`, which runs a project on a laptop, and of what it settles first: model logins and the API token. A fake
 // ngrok on the PATH and a stand-in `next` in the project's web/ take the places of the real ones. `agentx dev` listens on agentx serve's port, 3100.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
-import { modelProvider } from "../dist/agent-runtime/pi/model-login.js";
-import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
-import { Service } from "../dist/coordinator-runtime/service.js";
+import { modelProvider } from "../dist/cli/model-login.js";
 import { addAgent, alive, background, createAgent, editSettings, projectRoot, stub, until } from "./project.mjs";
-
-test("the secrets a project lacks are those the services that start need and do not mark optional, one per agent the service lists", async (t) => {
-	t.mock.method(console, "error", () => {});
-	const agentX = mkdtempSync(join(tmpdir(), "agentx-secrets-"));
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: { probe: { agents: { "my-agent": {}, b: {} } }, other: {} } }));
-	class Probe extends Service {
-		secrets = ["PROBE_KEY", "PROBE_URL?", "PROBE_TOKEN_*"];
-	}
-	class Other extends Service {
-		secrets = ["OTHER_KEY"];
-	}
-	// `unlisted` is not in agentx.json, so it does not start, and needs nothing.
-	const needed = await new Coordinator(agentX, { probe: Probe, other: Other, unlisted: Other }).secretsNeeded();
-	assert.deepEqual(
-		needed.map(({ service, variable }) => `${service}: ${variable}`),
-		["probe: PROBE_KEY", "probe: PROBE_TOKEN_MY_AGENT", "probe: PROBE_TOKEN_B", "other: OTHER_KEY"],
-	);
-});
 
 test("an agent's model provider is its defaultProvider, else the project's; a settings file that is not JSON names none", () => {
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-provider-"));
@@ -68,12 +48,12 @@ function fakeNext(root) {
 	stub(join(bin, "next"), staying(join(root, "next.pid"), ["next dev"]));
 }
 
-test("agentx dev opens a tunnel, lists what is missing without a terminal, makes the API token, runs the project's check, the agents and next dev, and Ctrl-C stops them all", async (t) => {
+test("agentx dev opens a tunnel, makes the API token, runs the project's check, the agents and next dev, and Ctrl-C stops them all", async (t) => {
 	if (!(await portFree())) return t.skip("port 3100 is in use, as by another agentx serve");
 	const project = createAgent(9);
 	const root = projectRoot(project);
-	// An agent whose provider has no login.
-	editSettings(addAgent(project, "b"), (settings) => ({ ...settings, defaultProvider: "openai" }));
+	// b names no provider, so any login of the project serves it: here the fake provider's key.
+	editSettings(addAgent(project, "b"), ({ defaultProvider, defaultModel, ...settings }) => settings);
 	mkdirSync(join(root, "deploy"), { recursive: true });
 	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran in $PWD"');
 	fakeNext(root);
@@ -85,18 +65,52 @@ test("agentx dev opens a tunnel, lists what is missing without a terminal, makes
 	const output = dev.output();
 	assert.match(output, /Tunnel: https:\/\/dev-tunnel\.ngrok\.app -> http:\/\/127\.0\.0\.1:3100\./);
 	assert.match(output, /Made AGENTX_API_TOKEN/);
-	assert.match(readFileSync(join(root, "agent-x", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
-	assert.match(output, /COMPOSIO_API_KEY is not set in agent-x\/agents\/main\/\.env: Composio's scoped key/);
-	assert.match(output, /Agent "b" has no openai login, so it cannot think\. Log in with: cd agent-x\/agents\/b && agentx chat auth login openai/);
-	assert.doesNotMatch(output, /Agent "main" has no/);
+	assert.match(readFileSync(join(root, "agentx", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
+	// A missing value is logged by the coordinator, and asked of nobody.
+	assert.match(output, /services\.composio\.apiKey in agentx\.json has no value: COMPOSIO_API_KEY is not set/);
+	assert.doesNotMatch(output, /agents\/(main|b)\/\.env/);
+	assert.doesNotMatch(output, /has no \w+ login/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
-	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100, with services relay, scheduler\./);
+	assert.match(output, /services\.telegram\.agents\.b\.botToken in agentx\.json has no value: TELEGRAM_BOT_TOKEN_B is not set/);
+	assert.match(output, /Agents b, main on http:\/\/127\.0\.0\.1:3100 with services relay, scheduler, composio, telegram, webhooks, api\./);
 	assert.equal((await fetch("http://127.0.0.1:3100/health")).status, 200);
 
 	// As a terminal's Ctrl-C does: the whole group.
 	process.kill(-dev.child.pid, "SIGINT");
 	assert.equal(await dev.exited, 0);
 	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))) && !alive(Number(readFileSync(join(root, "next.pid"), "utf8"))));
+});
+
+test("agentx dev stops before anything starts when an agent has no model login and no terminal to log in from, and the tunnel ends with it", async (t) => {
+	const project = createAgent(9);
+	const root = projectRoot(project);
+	editSettings(project.agent, (settings) => ({ ...settings, defaultProvider: "openai" }));
+	mkdirSync(join(root, "deploy"), { recursive: true });
+	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran"');
+	const bin = fakeNgrok(['t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:3100 url=https://dev-tunnel.ngrok.app']);
+
+	const dev = background(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, ["dev"]);
+	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
+	assert.equal(await dev.exited, 1);
+	assert.match(dev.output(), /Agent "main" has no openai login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
+	assert.doesNotMatch(dev.output(), /check ran|Agents main on/);
+	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))));
+});
+
+test("agentx dev stops before anything starts when an agent names no provider and the project has no login at all", async (t) => {
+	const project = createAgent(9);
+	const root = projectRoot(project);
+	editSettings(project.agent, ({ defaultProvider, defaultModel, ...settings }) => settings);
+	// The fake provider's key is a login too.
+	rmSync(join(root, "agentx", ".pi", "models.json"));
+	const bin = fakeNgrok(['t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:3100 url=https://dev-tunnel.ngrok.app']);
+
+	const dev = background(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, ["dev"]);
+	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
+	assert.equal(await dev.exited, 1);
+	// The login it names is the one a new agent starts with.
+	assert.match(dev.output(), /Agent "main" has no model login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
+	assert.doesNotMatch(dev.output(), /Agents main on/);
 });
 
 test("agentx dev goes on without a tunnel when ngrok stops, and a failing deploy/check.sh stops it before anything starts", async (t) => {

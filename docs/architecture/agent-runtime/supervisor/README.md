@@ -1,6 +1,6 @@
 # Agent supervisor
 
-`agentx run`, in an agent directory, runs the agent until it is stopped. A person runs it on a laptop; the [coordinator](../../coordinator-runtime/README.md) runs it for each agent on a server. `runAgent` (`src/agent-runtime/supervisor/run-agent.ts`) reads the agent's [settings](#settings) and creates the `AgentSupervisor`, the parent of three loops ([D46](#d46)). The CLI's `agentx run` calls it, and so does `agent-process.ts`, the process the coordinator starts.
+The agent's process runs one agent until it is stopped. The [coordinator](../../coordinator-runtime/README.md) starts it for each agent, in the agent's directory, and nothing else does. `src/agent-runtime/supervisor/agent-process.ts` reads the agent's [settings](#settings) and creates the `AgentSupervisor`, the parent of three loops ([D46](#d46)).
 
 | Loop | Takes | Does |
 |---|---|---|
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart LR
   IN["storage/workspace/inbox"] --> ER
-  subgraph RUN["agentx run (one process)"]
+  subgraph RUN["the agent's process"]
     S["AgentSupervisor"] --> ER["EventRouter"] & PR["PiRunner"] & WR["WorkflowRunner"]
   end
   ER -- "a router process per event" --> R["router"]
@@ -30,13 +30,13 @@ The loops share only the queue file, and each has its own limits, so a slow rout
 - **Restarts a loop** that crashes, after 1 s, doubling up to a minute, and back to 1 s after a run of 10 minutes.
 - **Writes the heartbeat**, the time in `storage/heartbeat`, every 10 seconds, but only while every loop is healthy: it looked for work in the last 30 seconds, or the router is waiting on a call. A stuck loop shows as a heartbeat that stops, and the coordinator then restarts the process ([coordinator](../../coordinator-runtime/README.md#an-agents-process)).
 - **Stops** (`stop-signals.ts`, which `agentx serve` uses too). The first `SIGINT` or `SIGTERM` stops new work and lets running work finish. The second stops it now. A `SIGINT` and a `SIGTERM` within a second of each other count as one stop, in either order: `pnpm exec` sends a `SIGTERM` after a terminal's Ctrl-C, and a busy process can take the two in the other order.
-- **Ends with the coordinator.** Started by the coordinator, the process has an IPC channel to it, and exits at once when the channel closes.
+- **Ends with the coordinator.** The process has an IPC channel to it, and exits at once when the channel closes.
 
-Every child process starts in a process group of its own, so a terminal's Ctrl-C reaches only `agentx run`.
+Every child process starts in a process group of its own, so a signal to the agent's process reaches only it.
 
 ## Settings
 
-`agentx.runner` in the agent's `.pi/settings.json` ([D36](../agent/README.md#d36)). All keys are optional; a value that is not a number above 0 stops `agentx run` with an error.
+`agentx.runner` in the agent's `.pi/settings.json` ([D36](../agent/README.md#d36)). All keys are optional; a value that is not a number above 0 stops the agent's process with an error.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -46,16 +46,11 @@ Every child process starts in a process group of its own, so a terminal's Ctrl-C
 
 Up to 4 workflow runs go at once, apart from `maxThreads`.
 
-## Known limits
-
-- Two `agentx run` on one agent stay correct, since a lease keeps a thread to one process and the queue adds an event once, but together they run up to twice `maxThreads`. Nothing stops a second one.
-- Under `pnpm exec`, pnpm ends on Ctrl-C, so the prompt comes back while the work finishes.
-
 ## Decisions
 
 <a id="d46"></a>
-### D46. `agentx run` is one process: a supervisor with three loops
+### D46. An agent runs in one process: a supervisor with three loops
 
-- **Decision.** `agentx run` runs the `EventRouter`, the `PiRunner` and the `WorkflowRunner` as loops of one process, under an `AgentSupervisor` that restarts a crashed loop, writes the heartbeat only while all three work, and stops them. Every child process has a process group of its own.
+- **Decision.** The agent's process runs the `EventRouter`, the `PiRunner` and the `WorkflowRunner` as loops of one process, under an `AgentSupervisor` that restarts a crashed loop, writes the heartbeat only while all three work, and stops them. Every child process has a process group of its own.
 - **Why.** The code that can fail or hang, the routers, workflows and Pi, runs in child processes, so it cannot take the loops down. One process is one thing for the coordinator to start, watch and stop, and later to put in a sandbox. Process groups keep a terminal's Ctrl-C from ending running work, and let a kill reach what a script started.
 - **Rejected.** Three processes per agent, which would repeat the coordinator's restarts and health checks inside every agent.

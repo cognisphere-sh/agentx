@@ -1,0 +1,19 @@
+# The values agentx.json names with "$NAME": what differs from one deployment to the next, such as the project's address, and the secrets of the
+# coordinator (agentx serve) and its services. agentx.json is the same everywhere; each machine, a laptop with agentx dev, a test server or the
+# production server, has its own copy of this file. Only agentx serve reads it; no agent does, and each calls the services through agentx serve.
+# Gitignored; a variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx serve logs each
+# value that is missing when it starts. init-agent adds the lines of each new agent, such as its Telegram bot's
+# token, from @BotFather.
+
+# Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and
+# people open the links an agent gives them to submit a secret. agentx dev sets it to its ngrok tunnel's address for its run.
+# AGENTX_PUBLIC_URL=
+
+# The API token. The project's own systems, such as the web app's server, send it as "Authorization: Bearer <token>" to the coordinator's private
+# routes: the agents' state, starting and stopping them, and services' private routes. Without it, those routes answer 503. agentx dev and agentx
+# server make one; or: openssl rand -hex 32
+# AGENTX_API_TOKEN=
+
+# Composio: the Composio project's API key (Composio's dashboard: Settings, API Keys). agentx serve makes each agent's sessions with it, adds it to
+# the agents' calls, and points the project's webhook at itself; no agent holds it. Without it, the agents' Composio calls are refused.
+# COMPOSIO_API_KEY=

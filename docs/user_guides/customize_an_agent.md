@@ -1,6 +1,6 @@
 # Customize an agent
 
-Everything below is in `agent-x/agents/<name>/.pi/` and is checked in. Its prompt, skills, extensions, router, workflows, schedules and webhooks are in `.pi/knowledge/`, which the agent edits too ([what the agent learns](#what-the-agent-learns)). The rest, its settings and MCP servers, is yours, and the agent treats it as read-only. agentx's own extensions and harness prompt come from the agentx package, not from here. Changes apply from the next session; system prompt changes from the next message the agent starts on.
+Everything below is in `agentx/agents/<name>/.pi/` and is checked in. Its prompt, skills, extensions, router, workflows, schedules and webhooks are in `.pi/knowledge/`, which the agent edits too ([what the agent learns](#what-the-agent-learns)). The rest, its settings and MCP servers, is yours, and the agent treats it as read-only. agentx's own extensions and harness prompt come from the agentx package, not from here. Changes apply from the next session; system prompt changes from the next message the agent starts on.
 
 ## System prompt
 
@@ -25,26 +25,25 @@ Each skill is a section of the agent's prompt of its own, with its name, descrip
 
 ## Extensions
 
-Add a `.ts` file to `.pi/knowledge/extensions/`. Pi loads it with no build step. The agent may write extensions too. One that fails to load stops every session of the agent until it is fixed or removed, so the agent's harness prompt tells it to try one before it puts it there.
+Add a `.ts` file to `.pi/knowledge/extensions/`. Pi loads it with no build step. The agent may write extensions too. One that fails to load stops every session of the agent until it is fixed or removed, so the agent's harness prompt tells it to check one against Pi's guide before it puts it there. Nothing tries an extension before a session loads it, so check yours with an event after you add it.
 
 ```ts
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
-	pi.registerCommand("hello", {
-		description: "Say hello",
-		handler: async (args, ctx) => ctx.ui.notify(`hello ${args}`, "info"),
-	});
+	// A notice goes to the agent's process, which logs it.
+	pi.on("session_start", (_event, ctx) => ctx.ui.notify("hello", "info"));
 }
 ```
 
 Common uses:
 
-- **Commands:** `pi.registerCommand`.
 - **Tools:** `pi.registerTool`.
-- **Answer what a person types with a script, not the model:** handle the `input` event, run the script with `pi.exec`, show its output with `pi.sendMessage`, and return `{ action: "handled" }`. For events, write a [workflow](#workflows) instead.
+- **Hooks on what Pi does:** `pi.on`.
 
-Under `agentx run` nobody watches the session. A dialog such as `ctx.ui.confirm` gets no answer and counts as cancelled.
+To answer events with a script, not the model, write a [workflow](#workflows).
+
+Nobody watches a session, so nobody types a command into it, and a dialog such as `ctx.ui.confirm` gets no answer and counts as cancelled.
 
 ## MCP servers
 
@@ -62,32 +61,38 @@ A server named `composio` would replace the agent's Composio tools; give yours a
 
 ## External services (Composio)
 
-Every agent can use [Composio](https://docs.composio.dev)'s tools to work in external services, such as Gmail, Google Calendar and Drive, through accounts of its own. Create a Composio project and a scoped API key with only **Session management** (read, write) and **Session tool execution** (write), and set it where agents run. Without it, the agent has no Composio tools and says so when a task needs them.
+Every agent can use [Composio](https://docs.composio.dev)'s tools to work in external services, such as Gmail, Google Calendar and Drive, through accounts of its own. Create a Composio project and an API key with **Session management** (read, write) and **Session tool execution** (write), and give it to the project. Without it, the agents have no Composio tools and say so when a task needs them.
 
 ```sh
-# agent-x/agents/<name>/.env, the agent's own, which git ignores
+# agentx/.env, the coordinator's, which git ignores
 COMPOSIO_API_KEY=...
 ```
 
-Only that agent gets the variables of its `.env`; each agent that uses Composio needs the key in its own. On a server, you can set them in the environment of the process that runs agentx instead, which every agent gets; a variable there wins over the file.
+It is the variable `services.composio.apiKey` names in `agentx/agentx.json`. The key is the project's, and no agent holds it: `agentx serve` makes each agent's sessions with it and adds it to the agents' calls. On a server, you can set the key in the environment of the process that runs agentx instead; a variable there wins over the file.
 
-A new agent's `.pi/settings.json` has its Composio user id, `<agent>@<project>`. Keep it as it is: the agent's connected accounts are kept under it. To connect an account, ask the agent in `agentx chat`, for example "connect my Gmail"; it gives you a link to sign in.
-
-A new agent's settings enable eight services: Gmail, Google Calendar, Drive, Sheets and Docs, Supabase, HubSpot and Telegram. Without `toolkits`, an agent may use every service Composio has. By default an agent may ask for connections. Change all of this under `session`, in Composio's [session options](https://docs.composio.dev/docs/configuring-sessions); what you give replaces agentx's default key by key:
+Each agent's Composio is its entry under `services.composio.agents` in `agentx/agentx.json`, which `init-agent` writes:
 
 ```json
-"agentx": {
-	"composio": {
-		"userId": "main@my-project",
-		"session": {
-			"toolkits": { "enable": ["gmail", "github"] },
-			"manage_connections": { "enable": false }
+"composio": {
+	"apiKey": "$COMPOSIO_API_KEY",
+	"agents": {
+		"main": {
+			"userId": "main@my-project",
+			"triggers": false,
+			"session": {
+				"toolkits": { "enable": ["gmail", "github"] },
+				"manage_connections": { "enable": false }
+			}
 		}
 	}
 }
 ```
 
-`toolkits.enable` lists the services (Composio's slugs, such as `github` or `slack`), or `["*"]` for all of them; `manage_connections.enable: false` stops the agent from asking for connections. A change applies from each thread's next start. Details: [Composio](../architecture/agent-runtime/pi/pi-package/composio/README.md).
+- `userId` is its Composio user id, `<agent>@<project>`. Keep it as it is: the agent's connected accounts are kept under it. To connect an account, ask the agent on a channel it answers, such as its Telegram bot, for example "connect my Gmail"; it gives you a link to sign in.
+- `triggers: true` lets the agent make Composio triggers, which send it an event when something happens in a service, such as a new email, when a person asks it to watch for one ([Composio's events](run_on_a_server.md#composios-events)). Each event Composio delivers is billed.
+- `session` is the policy of its sessions, in Composio's [session options](https://docs.composio.dev/docs/configuring-sessions); what you give replaces agentx's default key by key. A new agent enables seven services: Gmail, Google Calendar, Drive, Sheets and Docs, Supabase and HubSpot. Telegram is not among them: an agent reaches its bot through the [Telegram service](run_on_a_server.md#telegram). `toolkits.enable` lists the services (Composio's slugs, such as `github` or `slack`), or `["*"]` for all of them; without `toolkits`, an agent may use every service Composio has. By default an agent may ask for connections; `manage_connections.enable: false` stops it.
+
+A change applies once `agentx serve` starts again, from each thread's next start. Details: [Composio service](../architecture/coordinator-runtime/services/composio/README.md#each-agents-entry).
 
 ## Packages
 
@@ -97,9 +102,9 @@ Pi packages bundle extensions, skills, prompt templates and themes, from npm, gi
 "packages": ["npm:@example/pi-tools@1.0.0"]
 ```
 
-A new agent lists two: `pi-web-access`, which searches and reads the web, and `pi-doc-reader`, which lets `read` open PDF and office files ([what each gives](../architecture/agent-runtime/agent/README.md#pisettingsjson)). Change a version, or remove a line to leave a package out. [`agentx upgrade-agent`](upgrade_agentx.md) moves these two to the versions a new agentx pins, and adds neither back once removed. Keys for more search providers go in `agent-x/.pi/web-search.json`.
+A new agent lists two: `pi-web-access`, which searches and reads the web, and `pi-doc-reader`, which lets `read` open PDF and office files ([what each gives](../architecture/agent-runtime/agent/README.md#pisettingsjson)). Change a version, or remove a line to leave a package out. [`agentx upgrade-project`](upgrade_agentx.md) moves these two to the versions a new agentx pins, and adds neither back once removed. Keys for more search providers go in `agentx/.pi/web-search.json`.
 
-Pi installs missing packages on the next start, into `.pi/npm/` and `.pi/git/` (gitignored). `agentx chat install -l <package> --approve` adds the entry for you; `--approve` is needed because Pi changes a project's packages only when it trusts the project. Without `-l`, the package goes to `agent-x/.pi`, which is not checked in and loads in every agent of the project.
+Pi installs missing packages on the next start, into `.pi/npm/` and `.pi/git/` (gitignored).
 
 ## Workflows
 
@@ -117,9 +122,9 @@ A workflow handles events with a script instead of the model, such as filing eve
 
 `script` is a path from `.pi/knowledge/workflows/` to a `.ts` module whose default export takes the event ([send events](send_events.md#workflows) shows one). The router decides which events go to a workflow: route them in `.pi/knowledge/router/event_router.ts` ([send events](send_events.md#routing)), or tell the agent in its system prompt when to use one. A failed run is not retried; the workflow's `babysitterThread` (`main` by default) hears about it.
 
-## How `agentx run` runs the agent
+## How an agent's process runs
 
-`agentx run` takes its limits from `agentx.runner` in the agent's `.pi/settings.json`. All are optional:
+The agent's process takes its limits from `agentx.runner` in the agent's `.pi/settings.json`. All are optional:
 
 ```json
 "agentx": {
@@ -145,19 +150,22 @@ A schedule sends the agent an event at the times a cron pattern names. Schedules
 }
 ```
 
-A schedule can run a [workflow](send_events.md#workflows) instead of the model: its `threadId` is `workflow.<name>`. It then needs no `content`, and the workflow reads its `metadata` as `event.metadata`. `cron` is in the agent's time zone (below). Schedules fire only under `agentx serve`, and an edit applies within a second. All the keys, such as `catchUp` for fires missed while it was down: [coordinator](../architecture/coordinator-runtime/services/scheduler/README.md).
+A schedule can run a [workflow](send_events.md#workflows) instead of the model: its `threadId` is `workflow.<name>`. It then needs no `content`, and the workflow reads its `metadata` as `event.metadata`. `cron` is in the project's time zone (below). Schedules fire only under `agentx serve`, and an edit applies within a second. All the keys, such as `catchUp` for fires missed while it was down: [coordinator](../architecture/coordinator-runtime/services/scheduler/README.md).
 
 ## Removing an agent
 
-`agentx remove-agent <name>`, in the project root, `agent-x/` or `agent-x/agents/`, lists what it deletes: the agent's folder, with its knowledge, its state in `agent-x/storage/<name>/` (its sessions and working files), and its entry in `agent-x/agentx.json`. It deletes them when you answer `y`; anything else, or Ctrl-C, keeps them. `--yes` deletes without asking. The other agents' `canSendTo` lose its name. Stop `agentx serve` first: it refuses while the agent runs.
+No command removes an agent. Stop `agentx serve`, then:
+
+1. Delete its folder, `agentx/agents/<name>/`, with its knowledge, and its state, `agentx/storage/<name>/` (its sessions and working files).
+2. In `agentx/agentx.json`, take out its entry under `agents`, its entries under each service's `agents`, such as `services.composio.agents` and `services.telegram.agents`, and its name in the other agents' `canSendTo`. A service whose config names an agent the project does not run stays off.
 
 ## Removing a thread
 
-`agentx remove-thread <thread-id>`, in the agent's directory, deletes a thread: its sessions in `storage/sessions/<thread-id>/` and its episodes in the agent's [memory](#memory). It says what it deletes and asks first; `--yes` deletes without asking. It refuses while the thread runs, in `agentx chat` or under `agentx run`, and while events wait for it. The agent itself cannot run it. An event for the thread later starts it again, empty.
+`agentx remove-thread <thread-id> --agent <name>` deletes a thread of that agent: its sessions in `storage/sessions/<thread-id>/` and its episodes in the agent's [memory](#memory). It says what it deletes and asks first; `--yes` deletes without asking. It refuses while the thread runs, and while events wait for it. The agent itself cannot run it. An event for the thread later starts it again, empty.
 
 ## Who the agent may send to
 
-The project's agents are listed in `agent-x/agentx.json`; `agentx init-agent` adds each with an empty `description`. `agentx serve` runs only the agents listed there. Under it, an agent may send events to every other agent of the project. To allow only some, list them in its `canSendTo`:
+The project's agents are listed in `agentx/agentx.json`; `agentx init-agent` adds each with an empty `description`. `agentx serve` runs only the agents listed there. Under it, an agent may send events to every other agent of the project. To allow only some, list them in its `canSendTo`:
 
 ```json
 {
@@ -169,16 +177,14 @@ The project's agents are listed in `agent-x/agentx.json`; `agentx init-agent` ad
 }
 ```
 
-The agent's system prompt lists the agents it may send to, each with its `description`, so write one line in every agent's `description` that says what it does. An event to any other agent is not delivered, and the thread that sent it is told why. An empty list allows no agent. Events this agent sends to itself are not affected, nor are those a person delivers.
+The agent's system prompt lists the agents it may send to, each with its `description`, so write one line in every agent's `description` that says what it does. An event to any other agent is not sent: the send fails, and says why. An empty list allows no agent. Events this agent sends to itself are not affected, nor are those a person delivers.
 
 ## Time zone
 
-Every time the agent sees is in its time zone: when its events were sent and what time it is, when its past episodes ran, the times Composio gives, and what `date` says in its bash and `new Date()` in its workflows. Its schedules' crons are in it too. A new agent's `.pi/settings.json` has `"timezone": null`, the machine's time zone. Name a zone to fix it, for example so that an agent on a UTC server keeps your time:
+Every time an agent sees is in the project's time zone: when its events were sent and what time it is, when its past episodes ran, the times Composio gives, and what `date` says in its bash and `new Date()` in its workflows. Its schedules' crons are in it too. A new project's `agentx/agentx.json` has `"timezone": null`, the machine's time zone. Name a zone to fix it, for example so that agents on a UTC server keep your time, and start `agentx serve` again:
 
 ```json
-"agentx": {
-	"timezone": "Asia/Kolkata"
-}
+"timezone": "Asia/Kolkata"
 ```
 
 ## Context
@@ -222,5 +228,5 @@ The agent keeps what it learns in `.pi/knowledge/`, beside what you wrote there:
 Know that:
 
 - The agent writes there when it decides to, also when an event tells it to, and what it writes applies to every later session. That includes its router, workflows and extensions, which are code that runs, and its webhooks, URLs that anyone who has one can call once the webhooks service is on. Review its changes in git.
-- Each webhook's token is in `.pi/knowledge/webhooks/webhooks.json`, checked in, so whoever can read the repository can call the webhook. `agentx webhook rotate <name>` gives one a new URL.
+- Each webhook's token is in `.pi/knowledge/webhooks/webhooks.json`, checked in, so whoever can read the repository can call the webhook. Ask the agent to rotate one, and it gets a new URL.
 - On a server, what the agent writes reaches git only when someone commits it there, and a deploy that replaces the agent directory drops what was not committed.

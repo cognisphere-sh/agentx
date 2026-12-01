@@ -1,16 +1,14 @@
-// End-to-end tests of `agentx run` beyond Pi threads: the event router, workflows and their failure reports, and the supervisor.
-// Real `agentx run` processes in a scratch project, with the fake model for the Pi threads that events reach.
+// End-to-end tests of the agent's process beyond Pi threads: the event router, workflows and their failure reports, and the supervisor.
+// Real agent processes in a scratch project, with the fake model for the Pi threads that events reach.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { sendEvent } from "../dist/agent-runtime/events/send-event.js";
-import { deliverEvent } from "../dist/coordinator-runtime/deliver-event.js";
-import { deliverOutbox } from "../dist/coordinator-runtime/services/relay/relay.js";
+import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { startFakeModel } from "./fake-model.mjs";
-import { agentx, editSettings, events, inboxEvents, onQueueFile, scratch, until } from "./project.mjs";
+import { agentx, editSettings, events, inboxEvents, onQueueFile, person, relayFor, scratch, sendEvent, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -20,12 +18,11 @@ after(() => model.close());
 
 /**
  * A fresh project (see `scratch`); `file` writes a file in its agent directory. What the agent sends itself, as its workflows' events and failure reports,
- * goes through its outbox, so the test delivers it as agentx serve does, a few times a second.
+ * goes through the relay, so the test serves it as agentx serve does.
  */
-function setup(t) {
+async function setup(t) {
 	const base = scratch(t, model.port);
-	const courier = setInterval(() => deliverOutbox(base.project.agent), 100);
-	t.after(() => clearInterval(courier));
+	await relayFor(t, base.project.agent);
 	return {
 		...base,
 		file: (path, text) => {
@@ -40,18 +37,17 @@ const routerFile = ".pi/knowledge/router/event_router.ts";
 
 /** A router that answers `{ thread }` from a line of the event's content, `route: <thread>`; "throw" and "hang" make it fail, and "nothing" returns nothing. */
 const testRouter = `
-export default async function route(event, ctx) {
+export default async function route(event) {
 	const wanted = /route: (\\S+)/.exec(event.content)?.[1] ?? "main";
 	if (wanted === "throw") { console.log("printed before throwing"); throw new Error("the router broke"); }
 	if (wanted === "hang") for (;;);
 	if (wanted === "nothing") return;
-	if (wanted === "workflows") return { thread: ctx.workflows.map((workflow) => workflow.name).join("-") || "none" };
 	return { thread: wanted };
 }
 `;
 
 test("a new agent's router, from the template, sends an event without a thread to main", async (t) => {
-	const { project, event, send, start, reach } = setup(t);
+	const { project, event, send, start, reach } = await setup(t);
 	assert.match(readFileSync(join(project.agent, routerFile), "utf8"), /return \{ thread: "main" \};/);
 	const first = await send("hello");
 	// It waits in the inbox, and only the router loop adds it to the queue.
@@ -64,7 +60,7 @@ test("a new agent's router, from the template, sends an event without a thread t
 });
 
 test("a router that returns nothing leaves the event to main, and so does an agent without a router", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
+	const { project, event, send, start, reach, file } = await setup(t);
 	file(routerFile, testRouter);
 	start();
 	const nothing = await send("route: nothing");
@@ -82,7 +78,7 @@ test("a router that returns nothing leaves the event to main, and so does an age
 });
 
 test("an event on the thread pass stays on the queue as passed and nothing runs it, whether its sender or a router named pass, and a router sees which schedule sent an event", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
+	const { project, event, send, start, reach, file } = await setup(t);
 	// A router can drop a schedule's events, which carry agentX-Schedule.
 	file(routerFile, `export default async function route(event) { if (event.metadata["agentX-Schedule"] === "weekly-digest") return { thread: "pass" }; }`);
 	start();
@@ -98,8 +94,8 @@ test("an event on the thread pass stays on the queue as passed and nothing runs 
 });
 
 test("the router's answer puts the event on its thread, the router can import the project's packages, and an event that names a thread skips the router", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
-	// A package installed in the project's agent-x/, which the router imports.
+	const { project, event, send, start, reach, file } = await setup(t);
+	// A package installed in the project's agentx/, which the router imports.
 	const helper = join(project.agent, "..", "..", "node_modules", "route-helper");
 	mkdirSync(helper);
 	writeFileSync(join(helper, "package.json"), JSON.stringify({ name: "route-helper", type: "module", main: "index.js" }));
@@ -110,37 +106,34 @@ test("the router's answer puts the event on its thread, the router can import th
 	start();
 	const routed = await send("route: support");
 	const imported = await send("route: helped");
-	const listed = await send("route: workflows");
+	// A workflow of the agent, by its thread.
+	const listed = await send("route: workflow.w");
 	// The router would throw, so this one did not go through it.
 	const given = await send("--thread-id", "main", "route: throw");
 	for (const id of [routed, imported, listed, given]) await reach("done", id);
-	assert.deepEqual([routed, imported, listed, given].map((id) => event(id).threadId), ["support", "support-2", "w", "main"]);
+	assert.deepEqual([routed, imported, listed, given].map((id) => event(id).threadId), ["support", "support-2", "workflow.w", "main"]);
 	assert.equal(event(given).metadata["agentX-RouterError"], undefined);
 });
 
-test("a router that throws, hangs or names a missing workflow sends the event to main with agentX-RouterError, and the event keeps why", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
+test("a router that throws or names a missing workflow sends the event to main with agentX-RouterError, and the event keeps why", async (t) => {
+	const { project, event, send, start, reach, file } = await setup(t);
 	file(routerFile, testRouter);
-	editSettings(project.agent, (settings) => ({ ...settings, agentx: { ...settings.agentx, runner: { routerSeconds: 2 } } }));
-	const [threw, hung, missing, bad] = [await send("route: throw"), await send("route: hang"), await send("route: workflow.nope"), await send("route: no/good")];
+	const [threw, missing, bad] = [await send("route: throw"), await send("route: workflow.nope"), await send("route: no/good")];
 	start();
-	for (const id of [threw, hung, missing, bad]) await reach("done", id);
+	for (const id of [threw, missing, bad]) await reach("done", id);
 	assert.deepEqual(
-		[threw, hung, missing, bad].map((id) => [event(id).threadId, event(id).metadata["agentX-RouterError"].split(": ")[1]]),
+		[threw, missing, bad].map((id) => [event(id).threadId, event(id).metadata["agentX-RouterError"].split(": ")[1]]),
 		[
 			["main", "failed"],
-			["main", "timeout"],
 			["main", "unknown workflow"],
 			["main", "bad answer"],
 		],
 	);
-	// Why, in one line the model sees with the event, and what the router printed, in a log.
-	assert.equal(event(threw).metadata["agentX-RouterError"], `${routerFile}: failed: the router broke What it printed: storage/workspace/router-logs/${threw}.log`);
-	assert.match(readFileSync(join(project.agent, "storage", "workspace", "router-logs", `${threw}.log`), "utf8"), /^printed before throwing\n/);
-	assert.match(event(hung).metadata["agentX-RouterError"], /^\.pi\/knowledge\/router\/event_router\.ts: timeout: it took longer than 2 s/);
+	// Why, in one line the model sees with the event.
+	assert.equal(event(threw).metadata["agentX-RouterError"], `${routerFile}: failed: the router broke`);
 
 	// No sender can name it, so a router failure cannot be faked.
-	assert.match((await agentx(project, ["event", "deliver", "--meta", "agentX-RouterError=fake", "hello"])).stderr, /Invalid metadata name "agentX-RouterError"/);
+	await assert.rejects(send("--meta", "agentX-RouterError=fake", "hello"), { message: /Invalid metadata name "agentX-RouterError"/ });
 });
 
 /** Workflows for the tests: `ok` prints, changes directory, sends an event to main, and returns what JSON cannot carry; `broken` throws; `slow` outlives its 1 s; `timed` notes when it ran. */
@@ -156,7 +149,7 @@ function workflows(file, babysitterThread) {
 	);
 	file(
 		".pi/knowledge/workflows/ok.ts",
-		`export default async function (event, ctx) { console.log("params", event.content, event.metadata.month); process.chdir("/"); await ctx.send("quiet note from ok", { threadId: "quiet", isSilent: true }); await ctx.send("note from ok", { threadId: "main" }); const loop = {}; loop.self = loop; return loop; }`,
+		`export default async function (event, ctx) { console.log("params", event.content, event.metadata.month); process.chdir("/"); await ctx.service("relay", "send", { event: { content: "quiet note from ok", threadId: "quiet", isSilent: true } }); await ctx.service("relay", "send", { event: { content: "note from ok", threadId: "main" } }); const loop = {}; loop.self = loop; return loop; }`,
 	);
 	file(".pi/knowledge/workflows/broken.ts", `export default async function () { console.log("about to fail"); throw new Error("broken on purpose"); }`);
 	file(".pi/knowledge/workflows/slow.ts", `import { setTimeout } from "node:timers/promises"; export default async function () { await setTimeout(30_000); }`);
@@ -168,7 +161,7 @@ function workflows(file, babysitterThread) {
 }
 
 test("a workflow gets its event, with its content and metadata as parameters, logs its output, sends a silent event that starts no run, and is done without a report", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
+	const { project, event, send, start, reach, file } = await setup(t);
 	workflows(file);
 	const id = await send("--thread-id", "workflow.ok", "--meta", "month=january", '{"invoice": "4411"}');
 	// With its parameters in metadata alone, as a schedule may give them.
@@ -178,8 +171,8 @@ test("a workflow gets its event, with its content and metadata as parameters, lo
 	const log = (eventId) => readFileSync(join(project.agent, "storage", "workspace", "workflow-logs", "ok", `${eventId}.log`), "utf8");
 	assert.deepEqual([log(id), log(bare)], ['params {"invoice": "4411"} january\n', "params  march\n"]);
 	const note = await until(() => events(project.agent).find((found) => found.content === "note from ok"));
-	// Delivered from the agent's outbox, as sent by the workflow from its babysitter thread, main, which the receiving thread would answer.
-	assert.deepEqual(note.metadata, { source: "workflow.ok", "agentX-FromAgent": "main", "agentX-FromThread": "main", "agentX-FromWorkflow": "ok" });
+	// Delivered by the relay, as sent by the workflow from its babysitter thread, main, which the receiving thread would answer.
+	assert.deepEqual(note.metadata, { "agentX-FromAgent": "main", "agentX-FromThread": "main", "agentX-FromWorkflow": "ok" });
 	await reach("done", note.id);
 	// Sent before the note, so it is on the queue by now, still waiting: a silent event starts no run.
 	const quiet = events(project.agent).find((found) => found.content === "quiet note from ok");
@@ -188,7 +181,7 @@ test("a workflow gets its event, with its content and metadata as parameters, lo
 });
 
 test("a failed run is failed once and reported to main with its log, and a run past its time is killed", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
+	const { project, event, send, start, reach, file } = await setup(t);
 	workflows(file);
 	const broken = await send("--thread-id", "workflow.broken", "{}");
 	const slow = await send("--thread-id", "workflow.slow", "{}");
@@ -197,27 +190,29 @@ test("a failed run is failed once and reported to main with its log, and a run p
 	await reach("failed", slow);
 	assert.deepEqual([event(broken).error, event(broken).attempts], ["broken on purpose", 1]);
 	assert.match(event(slow).error, /^timeout: it took longer than 1 s/);
-	const report = events(project.agent).find((found) => found.key === `failed:${broken}`);
+	const report = events(project.agent).find((found) => found.content.includes(`failed on event \`${broken}\``));
 	assert.equal(report.threadId, "main");
+	// A report waits for the thread's next run.
+	assert.equal(report.doNotSteer, true);
 	assert.equal(report.metadata.source, "workflow.broken");
 	assert.match(report.content, new RegExp(`^Workflow \`broken\` failed on event \`${broken}\`: broken on purpose\n\nIts log: \`storage/workspace/workflow-logs/broken/${broken}\\.log\``));
 	assert.match(readFileSync(join(project.agent, "storage", "workspace", "workflow-logs", "broken", `${broken}.log`), "utf8"), /about to fail\n[^]*broken on purpose/);
-	await until(() => events(project.agent).some((found) => found.key === `failed:${slow}`));
+	await until(() => events(project.agent).some((found) => found.content.includes(`failed on event \`${slow}\``)));
 	await reach("done", report.id);
 });
 
 test("a failure report goes to the thread the workflow names, which is a thread of its own agent", async (t) => {
-	const { project, send, start, reach, file } = setup(t);
+	const { project, send, start, reach, file } = await setup(t);
 	workflows(file, "alerts");
 	const broken = await send("--thread-id", "workflow.broken", "{}");
 	start();
 	await reach("failed", broken);
-	const report = await until(() => events(project.agent).find((found) => found.key === `failed:${broken}`));
+	const report = await until(() => events(project.agent).find((found) => found.content.includes(`failed on event \`${broken}\``)));
 	assert.equal(report.threadId, "alerts");
 });
 
 test("the router adds an event sent again with its key once, asks no router for the copy, and keeps its folder", async (t) => {
-	const { project, send, start, reach, file } = setup(t);
+	const { project, send, start, reach, file } = await setup(t);
 	// Notes each event it is asked about, and leaves it to main.
 	file(routerFile, `import { appendFileSync } from "node:fs";\nexport default async function route(event) { appendFileSync("storage/workspace/asked", event.id + "\\n"); }`);
 	const first = await send("--key", "k", "1");
@@ -225,24 +220,25 @@ test("the router adds an event sent again with its key once, asks no router for 
 	await reach("done", first);
 	assert.equal(await send("--key", "k", "2"), first);
 	await until(() => inboxEvents(project.agent).length === 0);
-	assert.equal(events(project.agent).filter((found) => found.key === "k").length, 1);
+	assert.deepEqual(events(project.agent).map((found) => found.content), ["1"]);
 	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "asked"), "utf8"), `${first}\n`);
 	assert.ok(existsSync(join(project.agent, "storage", "workspace", "inbox", first, "event.json")), "the event's folder is kept");
 });
 
 test("events that one process sends in a row reach the queue in that order, also within one millisecond", async (t) => {
-	const { project, start } = setup(t);
+	const { project, start } = await setup(t);
 	// Straight from this process, several in each millisecond; silent, so that no Pi starts.
-	const sent = Array.from({ length: 20 }, (_, n) => sendEvent(project.agent, { threadId: "main", content: String(n), isSilent: true }));
+	const sent = [];
+	for (let n = 0; n < 20; n++) sent.push(await sendEvent(project.agent, { threadId: "main", content: String(n), isSilent: true }));
 	start();
 	await until(() => events(project.agent).length === sent.length);
 	assert.deepEqual(events(project.agent).map((found) => found.id), sent);
 });
 
-test("an event the queue cannot hold is refused when it is sent, and one written into the inbox by hand is set aside without holding up the next", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
-	// As a workflow's ctx.send could pass it.
-	assert.throws(() => sendEvent(project.agent, { threadId: "main", content: { text: "not text" } }), /Invalid event: its content must be text/);
+test("an event the queue cannot hold is refused when it is sent, and one written into the inbox by hand is dropped without holding up the next", async (t) => {
+	const { project, event, send, start, reach, file } = await setup(t);
+	// As a workflow's call to the relay could pass it.
+	await assert.rejects(sendEvent(project.agent, { threadId: "main", content: { text: "not text" } }), /Invalid event: its content must be text/);
 	// First in the inbox, with no content.
 	file("storage/workspace/inbox/badbadbadbad/event.json", JSON.stringify({ id: "badbadbadbad", sentAt: 1, event: { threadId: "main", key: "bad" }, facts: {} }));
 	file("storage/workspace/inbox/.pending/000000000000001-badbadbadbad", "");
@@ -250,11 +246,13 @@ test("an event the queue cannot hold is refused when it is sent, and one written
 	start();
 	await reach("done", next);
 	assert.equal(event("badbadbadbad"), undefined);
-	assert.ok(existsSync(join(project.agent, "storage", "workspace", "inbox", ".rejected", "000000000000001-badbadbadbad")));
+	// Its marker is gone, and its folder stays.
+	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "inbox", ".pending", "000000000000001-badbadbadbad")));
+	assert.ok(existsSync(join(project.agent, "storage", "workspace", "inbox", "badbadbadbad", "event.json")));
 });
 
 test("a workflow runs one event at a time", async (t) => {
-	const { project, send, start, reach, file } = setup(t);
+	const { project, send, start, reach, file } = await setup(t);
 	workflows(file);
 	const [first, second] = [await send("--thread-id", "workflow.timed", "1"), await send("--thread-id", "workflow.timed", "2")];
 	start();
@@ -264,8 +262,8 @@ test("a workflow runs one event at a time", async (t) => {
 	assert.ok(start1 < end1);
 });
 
-test("after agentx run is killed during a run, the next one fails the event once and reports that the run was cut off", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
+test("after the agent's process is killed during a run, the next one fails the event once and reports that the run was cut off", async (t) => {
+	const { project, event, send, start, reach, file } = await setup(t);
 	workflows(file);
 	const id = await send("--thread-id", "workflow.slow", "{}");
 	// The run is long enough to be cut off.
@@ -278,54 +276,45 @@ test("after agentx run is killed during a run, the next one fails the event once
 	start();
 	await reach("failed", id);
 	const reports = await until(() => {
-		const found = events(project.agent).filter((other) => other.key === `failed:${id}`);
+		const found = events(project.agent).filter((other) => other.content.includes(`failed on event \`${id}\``));
 		return found.length > 0 && found;
 	});
 	assert.equal(reports.length, 1);
-	assert.match(reports[0].content, /cut off: agentx run stopped during the run, so the workflow may still have been running/);
+	assert.match(reports[0].content, /cut off: the agent's process stopped during the run, so the workflow may still have been running/);
 	assert.equal(event(id).attempts, 1);
 });
 
-test("a terminal's Ctrl-C lets a running thread finish, also with a SIGTERM right after it, and agentx run then exits 0", async (t) => {
-	const { project, event, send, start, reach } = setup(t);
+test("told to drain, the agent's process lets a running thread finish and exits 0; one whose coordinator is gone stops", async (t) => {
+	const { project, event, send, start, reach } = await setup(t);
 	const id = await send("--thread-id", "main", "[sleep 2] finish me");
 	const server = start();
 	await until(() => event(id)?.entryId);
 	assert.ok(Date.now() - Number(readFileSync(join(project.agent, "storage", "heartbeat"), "utf8")) < 15_000, "the heartbeat is fresh");
-	// To the whole process group, as a terminal sends it: Pi has a group of its own, so only agentx run gets it.
-	process.kill(-server.child.pid, "SIGINT");
-	process.kill(-server.child.pid, "SIGTERM");
-	assert.equal(await server.exited, 0);
+	assert.equal(await server.end(), 0);
 	assert.equal(event(id).status, "done");
+
+	// The coordinator writes control.json every few seconds: one written a minute ago means it is gone.
+	const orphan = start();
+	await until(() => /Running agent/.test(orphan.output()));
+	writeFileSync(join(project.agent, "storage", "control.json"), JSON.stringify({ state: "run", at: Date.now() - 60_000 }));
+	assert.equal(await orphan.exited, 0);
 });
 
-test("a SIGINT and a SIGTERM within a second of each other are one stop, also in the other order, and a later one stops the work", () => {
-	// In a process of its own, with the signals emitted in a set order: a busy process can take the real ones in either.
-	const stopSignals = new URL("../dist/agent-runtime/supervisor/stop-signals.js", import.meta.url).href;
-	const script = `
-		const { onStopSignals } = await import(${JSON.stringify(stopSignals)});
-		const forces = [];
-		onStopSignals((force) => forces.push(force));
-		process.emit("SIGTERM");
-		process.emit("SIGINT");
-		await new Promise((resolve) => setTimeout(resolve, 1100));
-		process.emit("SIGINT");
-		console.log(JSON.stringify(forces));
-	`;
-	const { stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-	assert.equal(stdout.trim(), "[false,true]", stderr);
-});
-
-test("a loop that crashes is started again, and its work goes on", async (t) => {
-	const { project, event, send, start, reach, file } = setup(t);
-	// A router that prints and fails has its output logged, which cannot be done while router-logs is a file, so the router's loop crashes.
+test("a loop that crashes ends the agent's process, which says why, and the next process takes the work up", async (t) => {
+	const { project, event, send, start, reach, file } = await setup(t);
+	// The inbox's markers cannot be listed while .pending is a file, so the router's loop crashes.
 	file(routerFile, testRouter);
-	file("storage/workspace/router-logs", "");
 	const id = await send("route: throw");
-	const server = start();
-	await until(() => /router: the loop crashed/.test(server.output()));
-	assert.match(server.output(), /router: starting the loop again in 1 s/);
-	rmSync(join(project.agent, "storage", "workspace", "router-logs"));
+	const markers = join(project.agent, "storage", "workspace", "inbox", ".pending");
+	renameSync(markers, `${markers}-aside`);
+	writeFileSync(markers, "");
+	const crashed = start();
+	assert.equal(await crashed.exited, 1);
+	assert.match(crashed.output(), /router: the loop crashed/);
+	// The coordinator starts the agent's process again.
+	rmSync(markers);
+	renameSync(`${markers}-aside`, markers);
+	start();
 	await reach("done", id);
 	assert.equal(event(id).threadId, "main");
 });

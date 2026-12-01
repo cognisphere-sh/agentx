@@ -1,6 +1,6 @@
 # Scheduler
 
-A core [service](../../README.md#services) of the coordinator: it fires each agent's schedules into its inbox. Code: `src/coordinator-runtime/services/scheduler/scheduler.ts`.
+A [service](../../README.md#services) of the coordinator: it fires each agent's schedules into its inbox. Code: `src/coordinator-runtime/services/scheduler/scheduler.ts`.
 
 A schedule sends an agent an event at the times a cron pattern names. Schedules are listed in `.pi/knowledge/schedules/schedules.json`, in the agent's [knowledge](../../../agent-runtime/agent/README.md#knowledge), which the agent and its developer both edit. A new agent has it, empty.
 
@@ -13,7 +13,7 @@ A schedule sends an agent an event at the times a cron pattern names. Schedules 
 
 | Key | Required | Meaning |
 |---|---|---|
-| `cron` | yes | Five fields, or six with seconds first, in the agent's `timezone` ([croner](https://github.com/hexagon/croner) patterns). |
+| `cron` | yes | Five fields, or six with seconds first, in the project's time zone ([D98](../../../agent-runtime/agent/README.md#d98); [croner](https://github.com/hexagon/croner) patterns). |
 | `content` | yes, unless it runs a workflow | The event's text. A workflow's schedule without it sends empty text. |
 | `threadId` | no | A thread, or `workflow.<name>`. Without it, the router picks. |
 | `metadata`, `isSilent` | no | As for any event; `source: schedule` is added. A workflow gets `metadata` as `event.metadata`, its parameters ([workflows](../../../agent-runtime/workflows/README.md#the-contract)). |
@@ -23,7 +23,7 @@ A schedule sends an agent an event at the times a cron pattern names. Schedules 
 
 A `Scheduler` per agent, each second ([D64](#d64)):
 
-1. It reads a file again only when it changed: the list, and the agent's settings for its time zone. A broken entry is reported once on the agent's `main` thread.
+1. It reads the list again only when it changed. A broken entry is reported once on the agent's `main` thread.
 2. A new or changed schedule counts from now.
 3. A fire due less than 60 s ago is on time; an older one was missed, and fires only with `catchUp`.
 4. A fire is delivered into the agent's inbox, sent at the time it was due, with `agentX-Schedule: <name>` and the key `schedule:<name>:<time>`, so a fire is added once. A fire the agent refuses, such as one for a workflow it does not have, is reported on `main`.

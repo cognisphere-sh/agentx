@@ -1,8 +1,5 @@
-// The skills extension, loaded by Pi into every agent: the agent's skills as sections of the system prompt, one per skill, with its version.
-// Pi lists every skill in one section, `skills`, read once when the session starts and without versions, so any change sends the whole list again.
-// This extension empties Pi's list on every run, so Pi writes no such section, and reads the skills again itself: a new or changed skill
-// shows from the next run, without /reload, and a change to one sends only its section. Pi still finds the skills, so `/skill:name` works.
-// Skills from ~/.agents/skills are left out: Pi loads them for every project, and they are not part of the agent.
+// The skills extension, loaded by Pi into every agent: each skill as a section of the system prompt, with its version, in place of Pi's one list
+// without versions, so a change to one skill sends its section alone. Read again on every run. Skills from ~/.agents/skills are not the agent's, and are left out.
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -49,6 +46,7 @@ function intro(broken: string[]): string {
 		"",
 		"Each `agentx-skill-<name>` section is one of your skills: how to do one kind of task, with its version, when to use it, and its file.",
 		"When a task matches a skill's description, read its file with `read` before you start, and resolve relative paths in it against the skill's folder.",
+		"Read it once: when your context holds that version of it, from your read or from a fold's summary, use that, and read it again only for what the summary left out.",
 		"When a skill's version changes, read it again; its `CHANGELOG.md`, next to it, says what changed.",
 	];
 	if (broken.length > 0) lines.push("", "These skills are left out:", "", ...broken.map((line) => `- ${line}`));
