@@ -1,7 +1,7 @@
 // The Composio service: the agents' way to Composio, and Composio's webhook. An agent holds no Composio key: the service makes each
 // thread's session with the project's key, for the Composio user id and policy of the agent's entry in its config (`agents.<agent>`), and runs
 // in it the tools the model and the workflows call, Composio's meta tools too; and makes, lists and deletes the triggers of each agent whose entry
-// turns them on. Composio sends every trigger event of the Composio project to one URL, its webhook subscription, signed with the subscription's secret;
+// does not turn them off. Composio sends every trigger event of the Composio project to one URL, its webhook subscription, signed with the subscription's secret;
 // the service points the subscription at its webhook route at each start, with the project's public address, takes the secret from Composio, checks
 // each event's signature with it, and delivers the event to the agent whose Composio user id the trigger was made for. All of it needs the project's
 // key, `apiKey` in its config, which names its variable, such as "$COMPOSIO_API_KEY".
@@ -64,7 +64,7 @@ export class ComposioService extends Service {
 			path: "triggers/create",
 			access: "agent",
 			summary:
-				'Makes a Composio trigger of yours, when your developer has turned triggers on for you: { slug, config? }, from triggers/types. It watches your connected account for its toolkit, so connect one first, and sends you an event each time it fires, such as for a new email: to your router, with source "composio", the slug in "trigger", the id in "trigger-id" and the data in data.json. The same slug and config again is the same trigger, turned back on. Answers { id, type, fallbackReason? }; "poll" checks on an interval.',
+				'Makes a Composio trigger of yours: { slug, config? }, from triggers/types. It watches your connected account for its toolkit, so connect one first, and sends you an event each time it fires, such as for a new email: to your router, with source "composio", the slug in "trigger", the id in "trigger-id" and the data in data.json. The same slug and config again is the same trigger, turned back on. Answers { id, type, fallbackReason? }; "poll" checks on an interval.',
 			handle: (request) =>
 				this.triggered(request, async (key, userId, { slug, config }) => ({
 					...(await createTrigger(key, userId, slug, config)),
@@ -142,7 +142,7 @@ export class ComposioService extends Service {
 		return this.answer(this.sessions, (sessions) => work(sessions, agent.name, thread), (why) => (why.startsWith("Composio tool ") ? why : `Composio is not available: ${why}`));
 	}
 
-	// Runs `work` with the calling agent's Composio user id and its JSON body, when its developer turned triggers on for it.
+	// Runs `work` with the calling agent's Composio user id and its JSON body, unless its developer turned triggers off for it.
 	private triggered({ agent, body }: AgentRequest, work: (key: string, userId: string, given: Record<string, unknown>) => Promise<unknown>) {
 		const entry = this.agents.get(agent.name);
 		if (!entry?.triggers) return { status: 403, body: { error: `Composio triggers are off for you: the project's developer turns them on with "triggers": true in services.composio.agents.${agent.name} in agentx.json.` } };

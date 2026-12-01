@@ -25,7 +25,7 @@ export function composioAgents(agents: unknown, running: ServiceAgent[]): Map<st
 		const where = `services.composio.agents.${agent}`;
 		const served = running.find((candidate) => candidate.name === agent);
 		if (served === undefined) throw new Error(`${where} names an agent that agentx serve does not run.`);
-		const { userId, triggers = false, session = {} } = fields(entry);
+		const { userId, triggers = true, session = {} } = fields(entry);
 		if (typeof userId !== "string" || userId === "") throw new Error(`${where} needs "userId", the agent's Composio user id.`);
 		const sharing = [...entries].find(([, other]) => other.userId === userId);
 		if (sharing !== undefined) throw new Error(`agents "${sharing[0]}" and "${agent}" have the same Composio user id; each agent needs its own.`);

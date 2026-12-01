@@ -364,12 +364,12 @@ test("a tool run that Composio answers 404 for has Composio asked about the sess
 	assert.equal((await service.of("main", "main")).sessionId, second.sessionId);
 });
 
-test("an agent whose entry turns triggers on makes, lists and deletes Composio triggers for its own user id with only a type and a config; another agent's triggers and a path out of the routes stay out of its reach, and an agent without triggers is refused", async (t) => {
+test("an agent makes, lists and deletes Composio triggers for its own user id with only a type and a config; another agent's triggers and a path out of the routes stay out of its reach, and an agent whose entry turns triggers off is refused", async (t) => {
 	composio.reset();
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	editConfig(project, (config) => {
-		config.services.composio.agents.main.triggers = true;
+		config.services.composio.agents.b.triggers = false;
 		return config;
 	});
 	await servicesFor(t, [project.agent, b], composio);
@@ -439,7 +439,7 @@ test("each agent's Composio entry needs a user id of its own, triggers as true o
 	const running = ["main", "b"].map((name) => ({ name, root: `/agents/${name}`, storage: `/storage/${name}` }));
 	const entries = composioAgents({ main: { userId: "main@p" }, b: { userId: "b@p", triggers: true, session: { toolkits: {} } } }, running);
 	assert.deepEqual([...entries], [
-		["main", { agent: running[0], userId: "main@p", triggers: false, session: {} }],
+		["main", { agent: running[0], userId: "main@p", triggers: true, session: {} }],
 		["b", { agent: running[1], userId: "b@p", triggers: true, session: { toolkits: {} } }],
 	]);
 	for (const [agents, why] of [

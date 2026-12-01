@@ -29,10 +29,9 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	config.agents[name] ??= { description: "", env: {}, runner: { maxThreads: 4, stallSeconds: 600 } };
 	const services = (config.services ??= {}) as Record<string, { agents?: Record<string, unknown> }>;
 	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
-	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one. No triggers, until its
-	// developer turns them on.
+	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one.
 	const project = basename(dirname(agentX)).replace(/[^a-zA-Z0-9-]/g, "-");
-	((services.composio ??= {}).agents ??= {})[name] ??= { userId: `${name}@${project}`, triggers: false, session: { toolkits: { enable: toolkits } } };
+	((services.composio ??= {}).agents ??= {})[name] ??= { userId: `${name}@${project}`, triggers: true, session: { toolkits: { enable: toolkits } } };
 	// Its Telegram bot, by a token of its own that agentx/.env holds: it has none until the token is set and a chat is listed.
 	((services.telegram ??= {}).agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [] };
 	saveProjectConfig(agentX, config);

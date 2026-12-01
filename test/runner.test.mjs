@@ -582,10 +582,10 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	assert.deepEqual(["workflows", "schedules", "webhooks"].map((kind) => JSON.parse(readFileSync(join(knowledge, kind, `${kind}.json`), "utf8"))), [{}, {}, {}]);
 	// git ignores none of it, so the knowledge is checked in with the project.
 	assert.equal(spawnSync("git", ["check-ignore", "agentx/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
-	// Its settings load its knowledge's skills and extensions, name no time zone, and list memory's setting at its default. Its Composio entry in agentx.json gives it a user id, no triggers and a new agent's toolkits.
+	// Its settings load its knowledge's skills and extensions, name no time zone, and list memory's setting at its default. Its Composio entry in agentx.json gives it a user id, triggers and a new agent's toolkits.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));
 	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
-	assert.deepEqual(readConfig(project).services.composio.agents.main, { userId: "main@project", triggers: false, session: { toolkits } });
+	assert.deepEqual(readConfig(project).services.composio.agents.main, { userId: "main@project", triggers: true, session: { toolkits } });
 	assert.deepEqual(
 		[settings.extensions, settings.skills, settings.agentx],
 		[

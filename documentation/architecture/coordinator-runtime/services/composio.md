@@ -14,7 +14,7 @@ The code is `src/coordinator-runtime/services/composio/`. The model's instructio
 	"agents": {
 		"main": {
 			"userId": "main@my-project",
-			"triggers": false,
+			"triggers": true,
 			"session": { "toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] } }
 		}
 	}
@@ -25,7 +25,7 @@ The code is `src/coordinator-runtime/services/composio/`. The model's instructio
 |---|---|---|
 | `apiKey` | none | The Composio project's API key, named as a `"$NAME"` |
 | `agents.<agent>.userId` | required | Who the agent is in Composio: its connected accounts and its triggers are kept under it. No two agents may share one |
-| `agents.<agent>.triggers` | `false` | Whether the agent may make, list and delete triggers |
+| `agents.<agent>.triggers` | `true` | Whether the agent may make, list and delete triggers |
 | `agents.<agent>.session` | `{}` | The policy of the agent's sessions: fields of the request that makes a Composio session, in Composio's names, over agentx's defaults |
 
 agentx's defaults for `session`. A key in the entry replaces one, and inside these two objects key by key:
@@ -81,7 +81,7 @@ A refusal's first words tell the model what to do:
 
 ### Triggers
 
-The trigger routes are for an agent whose entry has `"triggers": true`.
+The trigger routes are for every agent with an entry, unless the entry has `"triggers": false`.
 
 - **Only the agent's own.** The key reaches every user id of the Composio project, so the service makes, lists and deletes triggers only for the user id of the calling agent's entry. Of the agent's call the service uses a toolkit, a type's slug, a config and a trigger's id, and nothing else: no user id, no account, no address for the events.
 - **A toolkit, a slug and an id are words**: letters, digits, `_` and `-`, so none leads the call to another of Composio's routes.
