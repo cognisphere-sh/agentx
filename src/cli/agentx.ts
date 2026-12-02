@@ -23,8 +23,9 @@ in a project's root, agentx/ or agentx/agents/:
                                and run the agents and the web app (next dev) until stopped
   agentx login [<provider>] [--api-key] [--no-browser]
                                log the project in to a model provider, or to each one its agents name; every agent uses the login
-  agentx server setup|start|stop|status|logs
-                               on the project's Ubuntu server: set it up with HTTPS, and run the agents and the web app as systemd services
+  agentx server setup|start|stop|status|logs|backup|restore
+                               on the project's Ubuntu server: set it up with HTTPS, run the agents and the web app as systemd services,
+                               and back up agentx/storage to a bucket
   agentx remove-thread <thread-id> --agent <name> [--yes]
                                delete a thread of an agent: its sessions and its episodes in the agent's memory; asks first, unless --yes
 `;

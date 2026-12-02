@@ -1,5 +1,5 @@
-// The files agentx server writes on a server: Caddy's config, which brings HTTPS to the project's domain, and the systemd user units of its two
-// processes, the agents and the web app. Pure, so a test checks them on any machine.
+// The files agentx server writes on a server: Caddy's config, which brings HTTPS to the project's domain, the systemd user units of its two
+// processes, the agents and the web app, and the timer and unit of its backups. Pure, so a test checks them on any machine.
 
 import { basename, dirname, join } from "node:path";
 import { installedCli } from "../project.js";
@@ -30,10 +30,10 @@ export function serverDomain(url: string | undefined): string | undefined {
 	}
 }
 
-/** The names of the project's two systemd units, after its root folder: `<project>-agents` and `<project>-web`. */
-export function unitNames(root: string): { agents: string; web: string } {
+/** The names of the project's systemd units, after its root folder: `<project>-agents`, `<project>-web`, and `<project>-backup`, a timer and its unit. */
+export function unitNames(root: string): { agents: string; web: string; backup: string } {
 	const project = basename(root).replace(/[^A-Za-z0-9-]+/g, "-");
-	return { agents: `${project}-agents`, web: `${project}-web` };
+	return { agents: `${project}-agents`, web: `${project}-web`, backup: `${project}-backup` };
 }
 
 /** Whether Caddy's config `config` serves `domain`, as one that `caddyfile` wrote does. */
@@ -75,13 +75,45 @@ TimeoutStopSec=600`,
 	);
 }
 
+/** The unit that backs up the storage of the project in `root` once: its pinned agentx server backup, run by the Node at `node`. */
+export function backupUnit(root: string, node: string): string {
+	return unit(
+		root,
+		"a backup of agentx/storage (agentx server backup)",
+		root,
+		`"${node}" "${installedCli(join(root, "agentx"))}" server backup`,
+		node,
+		`
+Type=oneshot
+# A backup that hangs, as on a bucket that stops answering, fails, so the next one can run.
+TimeoutStartSec=6h`,
+		false,
+	);
+}
+
+/** The timer that runs the backup unit of the project in `root` every `hours`. */
+export function backupTimer(root: string, hours: number): string {
+	return `${writtenBy(root, "backup.everyHours in agentx/agentx.json")}
+[Unit]
+Description=${basename(root)}: a backup of agentx/storage every ${hours} hours
+
+[Timer]
+# The first backup 15 minutes after the user's services start, as at boot, or at once when the timer starts later, as with agentx server start.
+OnStartupSec=15min
+OnUnitActiveSec=${Math.max(1, Math.round(hours * 60))}min
+
+[Install]
+WantedBy=timers.target
+`;
+}
+
 /** The unit of the web app of the project in `root`: next start, on its build in web/.next. */
 export function webUnit(root: string, node: string): string {
 	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${webPort} --hostname 127.0.0.1`, node);
 }
 
-// A unit that runs `command` in `directory`, with the folder of `node` first on its PATH, so the commands it runs use the Node that runs agentx.
-function unit(root: string, what: string, directory: string, command: string, node: string, more = ""): string {
+// A unit that runs `command` in `directory`, with the folder of `node` first on its PATH; one that `lasts` restarts after a crash and starts at boot.
+function unit(root: string, what: string, directory: string, command: string, node: string, more = "", lasts = true): string {
 	return `${writtenBy(root, "agentx")}
 [Unit]
 Description=${basename(root)}: ${what}
@@ -90,10 +122,12 @@ Description=${basename(root)}: ${what}
 WorkingDirectory=${directory}
 Environment="PATH=${dirname(node)}:/usr/local/bin:/usr/bin:/bin"
 ExecStart=${command}${more}
-Restart=on-failure
+${lasts ? lasting : ""}`;
+}
+
+const lasting = `Restart=on-failure
 RestartSec=10
 
 [Install]
 WantedBy=default.target
 `;
-}

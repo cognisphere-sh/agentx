@@ -33,6 +33,8 @@ export interface ProjectConfig {
 	timezone?: string | null;
 	/** The token of the coordinator's private routes, "$AGENTX_API_TOKEN" in a new project. */
 	apiToken?: string;
+	/** Backups of agentx/storage/ on a server, which `agentx server` makes and the coordinator does not read: the bucket, its keys, how often and how many. */
+	backup?: unknown;
 }
 
 /** The config file of the project whose `agentx/` directory is `agentX`. */
