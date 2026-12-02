@@ -18,10 +18,11 @@ export function envValues(agentX: string): Record<string, string> {
 	return Object.fromEntries(Object.entries({ ...readEnvFile(join(agentX, ".env")), ...process.env }).filter((entry): entry is [string, string] => Boolean(entry[1])));
 }
 
-/** `config` with each "$NAME" in its objects replaced by its value in `values`, and left out where it has none. */
+/** `config` with each "$NAME" in its objects and lists replaced by its value in `values`, and left out where it has none. */
 export function resolved(config: unknown, values: Record<string, string>): unknown {
 	const name = variableOf(config);
 	if (name !== undefined) return values[name];
+	if (Array.isArray(config)) return config.map((item) => resolved(item, values)).filter((item) => item !== undefined);
 	if (!isObject(config)) return config;
 	return Object.fromEntries(Object.entries(config).map(([key, value]) => [key, resolved(value, values)]).filter(([, value]) => value !== undefined));
 }
@@ -41,10 +42,11 @@ export function publicUrl(agentX: string): string | undefined {
 	return typeof url === "string" && url !== "" ? url.replace(/\/$/, "") : undefined;
 }
 
-// Each variable that `config` names in its objects, with where, as a dotted path.
+// Each variable that `config` names in its objects and lists, with where, as a dotted path with each item's index, such as `chats[1]`.
 function variablesIn(config: unknown, at: string): { name: string; at: string }[] {
 	const name = variableOf(config);
 	if (name !== undefined) return [{ name, at }];
+	if (Array.isArray(config)) return config.flatMap((item, index) => variablesIn(item, `${at}[${index}]`));
 	return isObject(config) ? Object.entries(config).flatMap(([key, value]) => variablesIn(value, at === "" ? key : `${at}.${key}`)) : [];
 }
 

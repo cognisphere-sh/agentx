@@ -33,7 +33,7 @@ An entry per listed API under `services.api` in [`agentx.json`](../runtime.md#ag
 | `auth` | required | How the secret is sent: a `type`, with the `header` and `prefix` it takes ([auth schemes](services.md#auth-schemes)). An HMAC signs the body as it is sent, or the empty text when there is none |
 | `auth.secret` | none | The secret, as [`"$NAME"`](../runtime.md#agentxjson). While it has no value, a call to the API answers 400 and says so |
 | `agents` | required | The agents that may call the API, by name, each with its scope: `paths` and `methods` |
-| `agents.<agent>.paths` | every path | The paths below `baseUrl` the agent may call. Each is exact, such as `products`, or `<path>/*` for every path below it: `orders/*` takes `orders/42`, not `orders` |
+| `agents.<agent>.paths` | every path | The paths below `baseUrl` the agent may call. Each is exact, such as `products`, or `<path>/*` for every path below it: `orders/*` takes `orders/42`, not `orders`. A path that starts with `$` takes a `/` before it, such as `/$metadata`, as `"$metadata"` would be a [variable](../runtime.md#agentxjson) |
 | `agents.<agent>.methods` | `"*"` | `"*"` for every method, or a list of `GET`, `POST`, `PUT`, `PATCH` and `DELETE` |
 
 - **A new project** has `"api": {}`, and `agentx init-agent` adds nothing to it. There are no listed APIs then, and each agent can still ask for its own.
