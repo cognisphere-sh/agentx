@@ -32,7 +32,7 @@ The tests run against the built `dist/`, with no login and no network. Most make
 | `s3.test.mjs` | agentx's way to an S3 store: a file up and back, in parts when large, links, leftover parts, and tries again |
 | `upgrade.test.mjs` | `agentx upgrade-project`, without reaching the registry |
 
-The helpers: `project.mjs` makes the scratch project and runs the CLI in it, `fake-model.mjs` is the model, `fake-composio.mjs` is Composio, `fake-s3.mjs` is the backups' bucket, and `queue-process.mjs` is a second process on a queue.
+The helpers: `project.mjs` makes the scratch project and runs the CLI in it, `fake-model.mjs` is the model, `fake-composio.mjs` is Composio, `fake-s3.mjs` is an S3 store, for the backups and the bucket service, and `queue-process.mjs` is a second process on a queue.
 
 ## A local build
 

@@ -29,7 +29,8 @@
 # AGENTX_BACKUP_URL=
 
 # The bucket service: the agents' files, each agent in a folder of its own in the bucket at the URL, https://<endpoint>/<bucket>, with a path in it
-# if you like, such as https://eu2.contabostorage.com/agentx-data. Without it, the service is off. The public URL is where anyone reads an agent's
+# if you like, such as https://eu2.contabostorage.com/agentx-data, and not the backups' bucket, which the agents could then read. Without it, the
+# service is off. The public URL is where anyone reads an agent's
 # public file: on Contabo, https://eu2.contabostorage.com/<tenant id>:<bucket>, the address of the bucket's public sharing link. Without it, every
 # file is private.
 # AGENTX_BUCKET_URL=

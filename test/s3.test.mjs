@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { abortUploads, deleteObject, exists, getFile, list, presignedUrl, putFile } from "../dist/coordinator-runtime/services/shared/s3.js";
 import { startFakeS3 } from "./fake-s3.mjs";
 
-test("a file goes up and comes back, by a key of any characters, in parts when it is large; a listing, a check and a delete see it; presigned links get and put one", async (t) => {
+test("a file goes up and comes back, by a key of any characters, in parts when it is large; a listing, a check and a delete see it; a presigned link gets one", async (t) => {
 	const s3 = await startFakeS3("a");
 	t.after(() => s3.close());
 	const bucket = { endpoint: s3.url, bucket: "b", accessKey: "a", secretKey: "s" };
@@ -34,8 +34,6 @@ test("a file goes up and comes back, by a key of any characters, in parts when i
 	const get = await presignedUrl(bucket, key, 60);
 	assert.match(get, /\/b\/main\/a%20file%20%26%20%28one%29\.txt\?X-Amz-Algorithm=AWS4-HMAC-SHA256&.*X-Amz-Credential=a%2F\d{8}%2Fus-east-1%2Fs3%2Faws4_request&.*X-Amz-Expires=60&/);
 	assert.equal(await (await fetch(get)).text(), "hello");
-	assert.equal((await fetch(await presignedUrl(bucket, "main/put", 60, "PUT"), { method: "PUT", body: "put" })).status, 200);
-	assert.equal(s3.objects.get("b/main/put").body.toString(), "put");
 
 	await deleteObject(bucket, key);
 	assert.equal(await exists(bucket, key), false);

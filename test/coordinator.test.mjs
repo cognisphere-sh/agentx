@@ -1319,7 +1319,7 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 	assert.equal(readFileSync(join(agentX, "storage", ".api-secrets.json"), "utf8"), "{broken");
 });
 
-test("bucket: an agent uploads a file of its own to its folder in the project's bucket, private or public, gets a link that downloads one or uploads one until it expires, lists and deletes its files, and reaches no other agent's", async (t) => {
+test("bucket: an agent uploads a file of its own to its folder in the project's bucket, private or public, gets a link that downloads one until it expires, lists and deletes its files, and reaches no other agent's", async (t) => {
 	const s3 = await startFakeS3("the-key");
 	t.after(() => s3.close());
 	const project = createAgent(model.port);
@@ -1340,7 +1340,7 @@ test("bucket: an agent uploads a file of its own to its folder in the project's 
 	assert.deepEqual(await call(project.agent, "put", { file: "storage/workspace/cat.png", public: true }), { name: "cat.png", bytes: 7, url: "https://eu2.contabostorage.com/tenant:data/agents/main/cat.png" });
 	assert.equal(s3.objects.get("data/agents/main/cat.png").headers["x-amz-acl"], "public-read");
 
-	// A link that downloads a file until it expires, and one that uploads a file, which anyone can use.
+	// A link that downloads a file until it expires, which anyone can use; none uploads.
 	const before = Date.now();
 	const link = await call(project.agent, "url", { name: "images/cat.png", seconds: 600 });
 	assert.match(link.url, /\/data\/agents\/main\/images\/cat\.png\?X-Amz-Algorithm=AWS4-HMAC-SHA256&.*X-Amz-Expires=600&/);
@@ -1348,13 +1348,10 @@ test("bucket: an agent uploads a file of its own to its folder in the project's 
 	assert.equal(await (await fetch(link.url)).text(), "the cat");
 	assert.match(await call(project.agent, "url", { name: "nope.png" }), /You have no file "nope\.png" in the bucket\./);
 	assert.match(await call(project.agent, "url", { name: "cat.png", seconds: 604801 }), /"seconds" is a whole number from 1 to 604800 \(7 days\)\./);
-	const upload = await call(project.agent, "upload-url", { name: "inbox/from-a-customer.pdf" });
-	assert.equal(upload.method, "PUT");
-	assert.equal((await fetch(upload.url, { method: "PUT", body: "a pdf" })).status, 200);
-	assert.equal(s3.objects.get("data/agents/main/inbox/from-a-customer.pdf").body.toString(), "a pdf");
+	assert.match(await call(project.agent, "upload-url", { name: "inbox/a.pdf" }), /^Not found\.$/m);
 
 	// Its files, all or by the start of their names; another agent sees none, and no name leads out of the folder, nor a file out of the agent's own.
-	assert.deepEqual((await call(project.agent, "list", {})).files.map(({ name, bytes }) => [name, bytes]), [["cat.png", 7], ["images/cat.png", 7], ["inbox/from-a-customer.pdf", 5]]);
+	assert.deepEqual((await call(project.agent, "list", {})).files.map(({ name, bytes }) => [name, bytes]), [["cat.png", 7], ["images/cat.png", 7]]);
 	assert.deepEqual((await call(project.agent, "list", { prefix: "images/" })).files.map(({ name }) => name), ["images/cat.png"]);
 	assert.deepEqual((await call(b, "list", {})).files, []);
 	assert.match(await call(b, "url", { name: "../main/cat.png" }), /"\.\.\/main\/cat\.png" is no plain name/);

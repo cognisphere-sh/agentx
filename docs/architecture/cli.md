@@ -138,7 +138,7 @@ pnpm install
 In Contabo's panel:
 
 1. **Storage > Object Storage (Buckets) > Order Object Storage**: a size, in steps of 250 GB, and a region, such as the VPS's. The region gives the buckets' address: `https://eu2.contabostorage.com` for the European Union, `https://usc1.contabostorage.com` for the United States, `https://sin1.contabostorage.com` for Singapore.
-2. **Create Bucket**, on the same page, twice: one for the backups, such as `agentx-backup`, and one for the agents' files, such as `agentx-data`, each with the region and the storage you ordered. Leave both private: do not turn on their Public Sharing.
+2. **Create Bucket**, on the same page, twice: one for the backups, such as `agentx-backup`, and one for the agents' files, such as `agentx-data`, each with the region and the storage you ordered. Two, as the agents could read and delete the backups in a bucket of their own. Leave both private: do not turn on their Public Sharing.
 3. **Account > Security & Access > S3 Object Storage Credentials**: the Access Key and the Secret Key, which both buckets use.
 4. **The tenant ID**, for the agents' public files: turn on Public Sharing of one file in the panel to see its link, `https://eu2.contabostorage.com/<tenant id>:<bucket>/<file>`, then turn it off. The ID is the same for every bucket of the storage.
 

@@ -186,8 +186,8 @@ async function copyDatabases(storage: string, into: string): Promise<void> {
 		try {
 			// A reader of a WAL file waits for no writer, so a short wait is only for a file another program locks.
 			db = new DatabaseSync(from, { readOnly: true, timeout: 2000 });
-			// All pages in one step, so the copy is one moment of the file.
-			await backup(db, to, { rate: -1 });
+			// All pages in one step, so the copy is one moment of the file: the largest rate Node takes, as newer ones refuse -1.
+			await backup(db, to, { rate: 2_147_483_647 });
 		} catch (error) {
 			// One gone since the listing is left out.
 			if (!existsSync(from)) rmSync(to, { force: true });

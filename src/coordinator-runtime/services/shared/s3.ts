@@ -8,7 +8,6 @@ import {
 	HeadObjectCommand,
 	ListMultipartUploadsCommand,
 	paginateListObjectsV2,
-	PutObjectCommand,
 	S3Client,
 } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -40,15 +39,17 @@ export async function putFile(bucket: S3Bucket, key: string, file: string, type:
 	);
 }
 
-/** Downloads the object `key` into the file `file`. */
+/** Downloads the object `key` into the file `file`, three tries in all, as the SDK's own end once the answer's headers arrive, and a body can stall. */
 export async function getFile(bucket: S3Bucket, key: string, file: string): Promise<void> {
 	await attempt(`GET ${key}`, async () => {
-		const { Body } = await client(bucket).send(new GetObjectCommand({ Bucket: bucket.bucket, Key: key }));
-		try {
-			await pipeline(Body as Readable, createWriteStream(file));
-		} catch (error) {
-			rmSync(file, { force: true });
-			throw error;
+		for (let tries = 1; ; tries++) {
+			const { Body } = await client(bucket).send(new GetObjectCommand({ Bucket: bucket.bucket, Key: key }));
+			try {
+				return await pipeline(Body as Readable, createWriteStream(file));
+			} catch (error) {
+				rmSync(file, { force: true });
+				if (tries === 3) throw error;
+			}
 		}
 	});
 }
@@ -89,11 +90,9 @@ export async function abortUploads(bucket: S3Bucket, prefix: string): Promise<vo
 	});
 }
 
-/** A URL with which anyone can GET the object `key`, or PUT one there with `method` PUT, for `seconds` from `now`, at most 7 days, as S3 allows. */
-export function presignedUrl(bucket: S3Bucket, key: string, seconds: number, method: "GET" | "PUT" = "GET", now = new Date()): Promise<string> {
-	const command = method === "GET" ? new GetObjectCommand({ Bucket: bucket.bucket, Key: key }) : new PutObjectCommand({ Bucket: bucket.bucket, Key: key });
-	return getSignedUrl(client(bucket), command, { expiresIn: seconds, signingDate: now });
-}
+/** A URL with which anyone can GET the object `key` for `seconds` from `now`, at most 7 days, as S3 allows. */
+export const presignedUrl = (bucket: S3Bucket, key: string, seconds: number, now = new Date()): Promise<string> =>
+	getSignedUrl(client(bucket), new GetObjectCommand({ Bucket: bucket.bucket, Key: key }), { expiresIn: seconds, signingDate: now });
 
 /** `key` as a URL's path writes it: each part between slashes encoded, as S3 signs it. */
 export const encodeKey = (key: string) => key.split("/").map(encode).join("/");

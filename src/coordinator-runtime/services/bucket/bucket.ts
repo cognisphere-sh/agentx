@@ -1,6 +1,6 @@
 // The bucket service: the agents' files in the project's S3 bucket, such as Contabo's Object Storage, through the project's keys, which no agent holds.
 // Each agent has a folder of its own, `<path>/<agent>/`, and only it: it uploads a file of its directory or storage there, private or public, asks
-// for a link that downloads one, or uploads one, until it expires, lists its files and deletes one. A public file is read by anyone at the bucket's
+// for a link that downloads one until it expires, lists its files and deletes one. A public file is read by anyone at the bucket's
 // public address, `publicUrl`, for good.
 
 import { basename, extname } from "node:path";
@@ -56,15 +56,7 @@ export class BucketService extends Service {
 			access: "agent",
 			summary:
 				'A link that downloads a file of your folder in the bucket: { name, seconds? }. Anyone with it can download the file until it expires, after "seconds", 3600 when left out, 604800 (7 days) at most. Answers { url, expiresAt }; refuses a name with no file.',
-			handle: (request) => this.link(request, "GET"),
-		},
-		{
-			method: "POST",
-			path: "upload-url",
-			access: "agent",
-			summary:
-				'A link with which anyone can upload one file into your folder in the bucket, by an HTTP PUT of its bytes: { name, seconds? }, which expires as a "url" link does. The file is private, and replaces one of that name. Answers { url, method: "PUT", expiresAt }.',
-			handle: (request) => this.link(request, "PUT"),
+			handle: (request) => this.link(request),
 		},
 		{
 			method: "POST",
@@ -117,25 +109,24 @@ export class BucketService extends Service {
 		return { status: 200, body: { name, bytes: statSync(file).size, ...(given.public === true ? { url: `${this.publicUrl}/${encodeKey(key)}` } : {}) } };
 	}
 
-	// A presigned link to a file of the agent's folder: GET downloads it, PUT uploads one. A GET link of a file that is not there would fail where
-	// nobody sees why, such as at Telegram, so it is refused here.
-	private async link({ agent, body }: AgentRequest, method: "GET" | "PUT"): Promise<ApiResponse> {
+	// A presigned link that downloads a file of the agent's folder. One of a file that is not there would fail where nobody sees why, such as at
+	// Telegram, so it is refused here. No link uploads: a store that takes headers a link did not sign, as Ceph did before CVE-2026-54330, would let
+	// its holder make the upload a copy of any file the keys read.
+	private async link({ agent, body }: AgentRequest): Promise<ApiResponse> {
 		const given = jsonBody(body);
 		if (given === undefined) return refused('The body must be JSON: { "name", "seconds"? }.');
 		const key = this.key(agent, given.name);
 		if (typeof key !== "string") return key;
 		const { seconds = defaultSeconds } = given;
 		if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > maxSeconds) return refused(`"seconds" is a whole number from 1 to ${maxSeconds} (7 days).`);
-		if (method === "GET") {
-			try {
-				if (!(await exists(this.bucket, key))) return { status: 404, body: { error: `You have no file "${given.name}" in the bucket.` } };
-			} catch (error) {
-				return failed(`No link to ${given.name}`, error);
-			}
+		try {
+			if (!(await exists(this.bucket, key))) return { status: 404, body: { error: `You have no file "${given.name}" in the bucket.` } };
+		} catch (error) {
+			return failed(`No link to ${given.name}`, error);
 		}
 		const now = new Date();
 		const expiresAt = new Date(now.getTime() + seconds * 1000).toISOString();
-		return { status: 200, body: { url: await presignedUrl(this.bucket, key, seconds, method, now), ...(method === "PUT" ? { method } : {}), expiresAt } };
+		return { status: 200, body: { url: await presignedUrl(this.bucket, key, seconds, now), expiresAt } };
 	}
 
 	private async list({ agent, body }: AgentRequest): Promise<ApiResponse> {
