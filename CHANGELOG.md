@@ -14,6 +14,18 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### New Features
 
+### Breaking Changes
+
+### Added
+
+### Changed
+
+### Fixed
+
+## 0.1.5 - 2026-12-03
+
+### New Features
+
 - The `bucket` service: each agent keeps files in a folder of its own in the project's S3 bucket, such as Contabo's, private or public, gets links that download a file until they expire, and lists and deletes its files, with keys it never holds; with the `bucket` skill. ([#13](https://github.com/cognisphere-sh/agentx/pull/13))
 
 ### Breaking Changes
