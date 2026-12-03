@@ -18,6 +18,7 @@ import { Service } from "../dist/coordinator-runtime/services/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import { startFakeS3 } from "./fake-s3.mjs";
 import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
 
 let model;
@@ -1316,4 +1317,66 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 	t.mock.method(console, "error", () => {});
 	assert.notEqual((await call("api", "request", { name: "k", description: "x", baseUrl: "https://k.example.com", auth: { type: "bearer" } })).status, 0);
 	assert.equal(readFileSync(join(agentX, "storage", ".api-secrets.json"), "utf8"), "{broken");
+});
+
+test("bucket: an agent uploads a file of its own to its folder in the project's bucket, private or public, gets a link that downloads one or uploads one until it expires, lists and deletes its files, and reaches no other agent's", async (t) => {
+	const s3 = await startFakeS3("the-key");
+	t.after(() => s3.close());
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	const bucket = { url: `${s3.url}/data/agents`, accessKey: "$AGENTX_S3_ACCESS_KEY", secretKey: "$AGENTX_S3_SECRET_KEY", publicUrl: "$AGENTX_BUCKET_PUBLIC_URL" };
+	editConfig(project, (config) => ({ ...config, services: { bucket } }));
+	await serve(t, project, "AGENTX_S3_ACCESS_KEY=the-key\nAGENTX_S3_SECRET_KEY=the-secret\nAGENTX_BUCKET_PUBLIC_URL=https://eu2.contabostorage.com/tenant:data\n");
+	const call = async (agent, route, body) => {
+		const result = await serviceCall({ ...project, agent }, "bucket", route, JSON.stringify(body));
+		return result.status === 0 ? JSON.parse(result.stdout) : result.stderr;
+	};
+	writeFileSync(join(project.agent, "storage", "workspace", "cat.png"), "the cat");
+
+	// Private, by the name given, and public, by the file's own name, at the bucket's public address.
+	assert.deepEqual(await call(project.agent, "put", { file: "storage/workspace/cat.png", name: "images/cat.png" }), { name: "images/cat.png", bytes: 7 });
+	const object = s3.objects.get("data/agents/main/images/cat.png");
+	assert.deepEqual([object.body.toString(), object.headers["content-type"], object.headers["x-amz-acl"]], ["the cat", "image/png", undefined]);
+	assert.deepEqual(await call(project.agent, "put", { file: "storage/workspace/cat.png", public: true }), { name: "cat.png", bytes: 7, url: "https://eu2.contabostorage.com/tenant:data/agents/main/cat.png" });
+	assert.equal(s3.objects.get("data/agents/main/cat.png").headers["x-amz-acl"], "public-read");
+
+	// A link that downloads a file until it expires, and one that uploads a file, which anyone can use.
+	const before = Date.now();
+	const link = await call(project.agent, "url", { name: "images/cat.png", seconds: 600 });
+	assert.match(link.url, /\/data\/agents\/main\/images\/cat\.png\?X-Amz-Algorithm=AWS4-HMAC-SHA256&.*X-Amz-Expires=600&/);
+	assert.ok(Math.abs(Date.parse(link.expiresAt) - before - 600_000) < 5000, link.expiresAt);
+	assert.equal(await (await fetch(link.url)).text(), "the cat");
+	assert.match(await call(project.agent, "url", { name: "nope.png" }), /You have no file "nope\.png" in the bucket\./);
+	assert.match(await call(project.agent, "url", { name: "cat.png", seconds: 604801 }), /"seconds" is a whole number from 1 to 604800 \(7 days\)\./);
+	const upload = await call(project.agent, "upload-url", { name: "inbox/from-a-customer.pdf" });
+	assert.equal(upload.method, "PUT");
+	assert.equal((await fetch(upload.url, { method: "PUT", body: "a pdf" })).status, 200);
+	assert.equal(s3.objects.get("data/agents/main/inbox/from-a-customer.pdf").body.toString(), "a pdf");
+
+	// Its files, all or by the start of their names; another agent sees none, and no name leads out of the folder, nor a file out of the agent's own.
+	assert.deepEqual((await call(project.agent, "list", {})).files.map(({ name, bytes }) => [name, bytes]), [["cat.png", 7], ["images/cat.png", 7], ["inbox/from-a-customer.pdf", 5]]);
+	assert.deepEqual((await call(project.agent, "list", { prefix: "images/" })).files.map(({ name }) => name), ["images/cat.png"]);
+	assert.deepEqual((await call(b, "list", {})).files, []);
+	assert.match(await call(b, "url", { name: "../main/cat.png" }), /"\.\.\/main\/cat\.png" is no plain name/);
+	assert.match(await call(project.agent, "put", { file: "/etc/hosts" }), /is outside the agent's directory and storage/);
+	assert.deepEqual(await call(project.agent, "delete", { name: "cat.png" }), { deleted: "cat.png" });
+	assert.equal(s3.objects.has("data/agents/main/cat.png"), false);
+});
+
+test("bucket: without its URL the service is off and says why; without a public address, a public file is refused", async (t) => {
+	const s3 = await startFakeS3("the-key");
+	t.after(() => s3.close());
+	const put = async (project, body) => {
+		writeFileSync(join(project.agent, "storage", "workspace", "a.txt"), "a");
+		return (await serviceCall(project, "bucket", "put", JSON.stringify(body))).stderr;
+	};
+	// A new project's bucket names its URL as "$AGENTX_BUCKET_URL", which has no value.
+	const off = createAgent(model.port);
+	await serve(t, off);
+	assert.match(await put(off, { file: "storage/workspace/a.txt" }), /services\.bucket\.url in agentx\.json has no value/);
+	const project = createAgent(model.port);
+	editConfig(project, (config) => ({ ...config, services: { bucket: { url: `${s3.url}/data`, accessKey: "the-key", secretKey: "the-secret" } } }));
+	await serve(t, project);
+	assert.match(await put(project, { file: "storage/workspace/a.txt", public: true }), /No file is public here: services\.bucket\.publicUrl in agentx\.json has no value/);
+	assert.equal(s3.objects.size, 0);
 });

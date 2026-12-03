@@ -133,13 +133,14 @@ pnpm install
 
 `gh auth login` asks a few questions: choose GitHub.com, HTTPS, yes to authenticate Git with your GitHub credentials, and to log in with a web browser. It prints a one-time code: open https://github.com/login/device on your own computer and enter it. GitHub takes no password for git: the login gives git a token, so `git clone` and `git pull` work from then on. The name and email are those of the commits you make on the server, such as of what the agents learned ([limits](#limits)).
 
-##### 4. A bucket for the backups
+##### 4. Buckets for the backups and the agents' files
 
 In Contabo's panel:
 
-1. **Storage > Object Storage (Buckets) > Order Object Storage**: a size, in steps of 250 GB, and a region, such as the VPS's. The region gives the bucket's address: `https://eu2.contabostorage.com` for the European Union, `https://usc1.contabostorage.com` for the United States, `https://sin1.contabostorage.com` for Singapore.
-2. **Create Bucket**, on the same page: its name, the region, and the storage you ordered. Leave it private: do not turn on its Public Sharing.
-3. **Account > Security & Access > S3 Object Storage Credentials**: the Access Key and the Secret Key.
+1. **Storage > Object Storage (Buckets) > Order Object Storage**: a size, in steps of 250 GB, and a region, such as the VPS's. The region gives the buckets' address: `https://eu2.contabostorage.com` for the European Union, `https://usc1.contabostorage.com` for the United States, `https://sin1.contabostorage.com` for Singapore.
+2. **Create Bucket**, on the same page, twice: one for the backups, such as `agentx-backup`, and one for the agents' files, such as `agentx-data`, each with the region and the storage you ordered. Leave both private: do not turn on their Public Sharing.
+3. **Account > Security & Access > S3 Object Storage Credentials**: the Access Key and the Secret Key, which both buckets use.
+4. **The tenant ID**, for the agents' public files: turn on Public Sharing of one file in the panel to see its link, `https://eu2.contabostorage.com/<tenant id>:<bucket>/<file>`, then turn it off. The ID is the same for every bucket of the storage.
 
 ##### 5. The server's values and its domain
 
@@ -147,13 +148,14 @@ In Contabo's panel:
 
 ```sh
 AGENTX_PUBLIC_URL=https://<domain>
-AGENTX_BACKUP_URL=https://eu2.contabostorage.com/<bucket>/<project>
-AGENTX_BACKUP_ACCESS_KEY=<the Access Key>
-AGENTX_BACKUP_SECRET_KEY=<the Secret Key>
-AGENTX_BACKUP_PASSWORD=<a password: openssl rand -hex 32 makes one>
+AGENTX_S3_ACCESS_KEY=<the Access Key>
+AGENTX_S3_SECRET_KEY=<the Secret Key>
+AGENTX_BACKUP_URL=https://eu2.contabostorage.com/agentx-backup/<project>
+AGENTX_BUCKET_URL=https://eu2.contabostorage.com/agentx-data
+AGENTX_BUCKET_PUBLIC_URL=https://eu2.contabostorage.com/<tenant id>:agentx-data
 ```
 
-Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](#backups)).
+Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket ([backups](#backups)); the agents' files are in a folder per agent ([bucket service](coordinator-runtime/services/bucket.md)).
 
 Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
 
@@ -183,26 +185,25 @@ pnpm agentx server start
 
 | Action | Does |
 |---|---|
-| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here; the system libraries of the agents' Chrome; restic and the [backups'](#backups) repository; the logins and the token; then `deploy/setup.sh`. |
+| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here; the system libraries of the agents' Chrome; that the [backups'](#backups) bucket opens with its keys; the logins and the token; then `deploy/setup.sh`. |
 | `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services. Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
 | `stop [--force]` | Stops both and the backups' timer, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
 | `backup` | Backs up `agentx/storage/` now. Refuses while a backup or a restore runs. |
-| `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its ID or `latest`. Refuses while the agents, the backups' timer or a backup run, and asks first unless `--yes`. |
+| `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the backups' timer or a backup run, and asks first unless `--yes`. |
 
 Caddy sends `/services/*` to the agents, on `127.0.0.1:3100`, and everything else to the web app, on `127.0.0.1:3000`. The coordinator's own routes, such as `/agents`, stay off the internet.
 
 ### Backups
 
-A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such as Contabo's Object Storage, with [restic](https://restic.net). `backup` in `agentx.json`:
+A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such as Contabo's Object Storage, one snapshot at a time: `<path>/<time>.tar.gz`, such as `my-project/2026-12-03T10-15-00.123Z.tar.gz`. `backup` in `agentx.json`:
 
 ```json
 "backup": {
 	"url": "$AGENTX_BACKUP_URL",
-	"accessKey": "$AGENTX_BACKUP_ACCESS_KEY",
-	"secretKey": "$AGENTX_BACKUP_SECRET_KEY",
-	"password": "$AGENTX_BACKUP_PASSWORD",
+	"accessKey": "$AGENTX_S3_ACCESS_KEY",
+	"secretKey": "$AGENTX_S3_SECRET_KEY",
 	"everyHours": 24,
 	"keep": 7
 }
@@ -211,15 +212,14 @@ A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such 
 | Key | Default | Meaning |
 |---|---|---|
 | `url` | none | The bucket and a path, `https://<endpoint>/<bucket>/<path>`, such as `https://eu2.contabostorage.com/my-bucket/my-project`. With no value, as on a laptop, there are no backups. Give each server a path of its own: the backups at a path are counted together for `keep` |
-| `accessKey`, `secretKey` | none | The bucket's S3 keys. Needed once `url` has a value |
-| `password` | none | What restic encrypts the backups with. Needed once `url` has a value. Keep a copy off the server: without it, no backup can be restored |
+| `accessKey`, `secretKey` | none | The bucket's S3 keys, which a new project shares with the [bucket service](coordinator-runtime/services/bucket.md). Needed once `url` has a value |
 | `everyHours` | 24 | How often a backup runs |
-| `keep` | 7 | How many backups `url` keeps; each backup forgets the older ones |
+| `keep` | 7 | How many backups `url` keeps; each backup deletes the older ones |
 
 - **When it runs.** The timer `start` writes, `<project>-backup`, runs `agentx server backup` when the timer starts or changes, then every `everyHours`, and 15 minutes after each boot. A backup that runs 6 hours fails, so the next one can run. One backup or restore runs at a time, by a lock in `agentx/.backup/` that a killed one does not leave behind.
-- **What a backup holds.** All of `agentx/storage/`, which must be a folder, not a link, but the caches of the agents' Chrome, such as `Cache` and `Code Cache`. The agents write their SQLite files, such as the queue, while it runs, so a copy of a file could be torn: each `*.db` file is taken whole with SQLite's backup into `agentx/.backup/databases/`, and the live `.db`, `-wal`, `-shm` and `-journal` files are left out. Any other file, such as the SQLite files of the browser's profile, is taken as it is when restic reads it, and one that goes meanwhile is left out of that backup, which says so in its log. A backup holds `storage/` and `.backup/databases/` as relative paths, so it restores on another server, at another path.
-- **Only what changed is uploaded.** restic uploads each piece of a file once; forgetting a backup deletes the pieces no kept backup uses. A lock that a killed backup left in the bucket is removed by the next.
-- **A restore.** `agentx server stop`, then `agentx server restore` to list the backups, `agentx server restore <ID>`, and `agentx server start`. It restores into `agentx/.backup/restoring/`, puts each database in its place, then moves the storage it replaces to `agentx/.backup/storage-<time>/`, which it never deletes. On a new server: clone, `pnpm install`, set the backup's values in `agentx/.env` with the old password, `agentx server setup`, then restore and start.
+- **What a backup holds.** All of `agentx/storage/`, unencrypted, which must be a folder, not a link, but the caches of the agents' Chrome, such as `Cache` and `Code Cache`. The agents write their SQLite files, such as the queue, while it runs, so a copy of a file could be torn: each `*.db` file is taken whole with SQLite's backup into `agentx/.backup/databases/`, and the live `.db`, `-wal`, `-shm` and `-journal` files are left out. Any other file, such as the SQLite files of the browser's profile, is taken as it is when it is read. One that goes before it is read is left out, which the log says; one that grows, shrinks or goes while it is read makes the snapshot start again, three times at most. A link is kept as a link, wherever it leads. A snapshot holds `storage/` and `.backup/databases/` as relative paths, so it restores on another server, at another path.
+- **How it is made.** The snapshot is written to `agentx/.backup/snapshot.tar.gz`, uploaded through the [AWS SDK](coordinator-runtime/services/services.md#the-s3-client), in parts when large, then deleted. Then each snapshot at the path but the last `keep` is deleted from the bucket, and the parts of an upload a killed backup left behind.
+- **A restore.** `agentx server stop`, then `agentx server restore` to list the backups, `agentx server restore <time>`, and `agentx server start`. It downloads the snapshot, unpacks it into `agentx/.backup/restoring/`, puts each database in its place, then moves the storage it replaces to `agentx/.backup/storage-<time>/`, which it never deletes. On a new server: clone, `pnpm install`, set the backup's values in `agentx/.env`, `agentx server setup`, then restore and start.
 
 ### On another host
 
@@ -253,5 +253,6 @@ Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as 
 - Only Ubuntu, with apt and systemd.
 - `server start` builds into `web/.next` while the old app serves it, so pages may fail until the app restarts.
 - A failed backup shows only in `status` and `logs`: nothing sends word of it.
+- Each backup uploads the whole storage, compressed, and needs as much free disk for its snapshot. The snapshots are not encrypted: anyone with the bucket's keys reads them, so keep the bucket private.
 - A backup holds `agentx/storage/` only. The model login, in `agentx/.pi/`, and `agentx/.env` are the server's own: keep their values elsewhere.
 - What the agents learn goes into their `.pi/knowledge/`, which is checked in, so no backup holds it: commit and push it from the server.

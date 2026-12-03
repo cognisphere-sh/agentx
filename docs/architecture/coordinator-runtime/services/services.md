@@ -1,6 +1,6 @@
 # Services
 
-Everything the coordinator does besides running the agents is a service: delivering what agents send, firing schedules, taking a Telegram message or a webhook, calling an outside API. A service is a class with routes and two hooks. agentx has six, always on, and a project adds its own.
+Everything the coordinator does besides running the agents is a service: delivering what agents send, firing schedules, taking a Telegram message or a webhook, calling an outside API. A service is a class with routes and two hooks. agentx has seven, always on, and a project adds its own.
 
 The code is `src/coordinator-runtime/services/`.
 
@@ -16,6 +16,7 @@ They start in this order, and each has a doc of its own:
 | [telegram](telegram.md) | A Telegram bot: its chats' messages as events, and the Bot API |
 | [webhooks](webhooks.md) | URLs that outside services call, each request an event |
 | [api](api.md) | Calls to outside APIs that need a secret, which it never holds |
+| [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download or upload one until they expire |
 
 ## The contract
 
@@ -77,6 +78,17 @@ One way to say how a request is authenticated with a secret (`auth.ts`). The api
 | `bearer` | A bearer token, in the `Authorization` header |
 | `header` | The value of the header that `header` names |
 | `hmac-sha256` | The key of an HMAC-SHA256 of what is signed, the request's body unless the service says otherwise, sent as hex in the header that `header` names, after `prefix` when one is given |
+
+### The S3 client
+
+agentx reaches an S3 store, such as Contabo's Object Storage, through the AWS SDK (`s3.ts`), for the bucket service and the [backups](../../cli.md#backups). It puts a file, gets one into a file, lists, checks and deletes objects, and signs links. The SDK is set for stores that copy S3:
+
+- **Path-style requests**, `<endpoint>/<bucket>/<key>`, as Contabo serves no bucket at a host of its own.
+- **The region `us-east-1`**, which the SDK needs, and Contabo takes as any.
+- **Checksums only where S3 requires them**, as such stores may refuse the ones the SDK adds by default.
+- **A large file goes up in parts**, so it may be larger than the 5 GB of one request.
+- **A stalled or failed request is tried again**, three times in all, as Contabo's store stalls on some requests and fails others now and then. A try ends when the store sends nothing for a minute, however long a large upload takes. A refusal, such as 403 or 404, is not tried again.
+- **A presigned link** lets anyone GET an object, or PUT one, until it expires: 7 days at most, as S3 allows.
 
 ### Secrets a person submits
 

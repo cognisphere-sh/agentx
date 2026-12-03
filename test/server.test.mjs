@@ -1,14 +1,17 @@
 // Tests of what agentx server writes and builds, which run on any machine: the domain it takes from publicUrl, Caddy's config, the systemd units, and
-// the backups, with restic where it is installed. The commands that change the server itself run only on an Ubuntu server.
+// the backups, against a fake S3. The commands that change the server itself run only on an Ubuntu server.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { backUp, backups, findBackup, openRepository, restoreBackup } from "../dist/cli/deploy/backup.js";
+import { create, list } from "tar";
+import { backUp, backups, checkBucket, findBackup, listBackups, restoreBackup } from "../dist/cli/deploy/backup.js";
 import { agentsUnit, backupTimer, backupUnit, caddyfile, serverDomain, unitNames, webUnit } from "../dist/cli/deploy/server-files.js";
+import { startFakeS3 } from "./fake-s3.mjs";
 import { cli, createAgent, editConfig, projectRoot, readConfig } from "./project.mjs";
 
 test("a server's domain is publicUrl's host, when publicUrl is https with no port, path or query", () => {
@@ -70,18 +73,22 @@ test("the backups' unit runs the pinned agentx server backup once, and their tim
 	assert.match(backupTimer(root, 0.5), /^OnUnitActiveSec=30min$/m);
 });
 
-test("backups are off until backup.url has a value; then they need the bucket's keys and the password, and check how often and how many", () => {
+test("backups are off until backup.url has a value; then they need the bucket's keys, and check how often and how many", () => {
 	const project = createAgent(9);
 	const agentX = join(projectRoot(project), "agentx");
 	assert.equal(backups(agentX), undefined);
 	const template = readConfig(project).backup;
 	const url = "https://eu2.contabostorage.com/my-bucket/my-project";
-	writeFileSync(join(agentX, ".env"), `AGENTX_BACKUP_URL=${url}\nAGENTX_BACKUP_ACCESS_KEY=a\n`);
-	assert.throws(() => backups(agentX), /^Error: backup\.secretKey in agentx\.json has no value: set AGENTX_BACKUP_SECRET_KEY in agentx\/\.env\./);
-	writeFileSync(join(agentX, ".env"), `AGENTX_BACKUP_URL=${url}/\nAGENTX_BACKUP_ACCESS_KEY=a\nAGENTX_BACKUP_SECRET_KEY=s\nAGENTX_BACKUP_PASSWORD=p\n`);
+	writeFileSync(join(agentX, ".env"), `AGENTX_BACKUP_URL=${url}\nAGENTX_S3_ACCESS_KEY=a\n`);
+	assert.throws(() => backups(agentX), /^Error: backup\.secretKey in agentx\.json has no value: set AGENTX_S3_SECRET_KEY in agentx\/\.env\./);
+	writeFileSync(join(agentX, ".env"), `AGENTX_BACKUP_URL=${url}/\nAGENTX_S3_ACCESS_KEY=a\nAGENTX_S3_SECRET_KEY=s\n`);
 	assert.deepEqual(backups(agentX), {
 		url: `${url}/`,
-		env: { RESTIC_REPOSITORY: `s3:${url}`, AWS_ACCESS_KEY_ID: "a", AWS_SECRET_ACCESS_KEY: "s", RESTIC_PASSWORD: "p" },
+		endpoint: "https://eu2.contabostorage.com",
+		bucket: "my-bucket",
+		path: "my-project",
+		accessKey: "a",
+		secretKey: "s",
 		everyHours: 24,
 		keep: 7,
 	});
@@ -98,13 +105,13 @@ test("backups are off until backup.url has a value; then they need the bucket's 
 
 test("a backup or a restore refuses while another runs, and one that was killed leaves no lock", async () => {
 	const agentX = join(projectRoot(createAgent(9)), "agentx");
-	const settings = { url: "a folder", env: {}, everyHours: 24, keep: 1 };
+	const settings = { url: "a bucket", endpoint: "http://127.0.0.1:9", bucket: "b", path: "p", accessKey: "a", secretKey: "s", everyHours: 24, keep: 1 };
 	const lockFile = join(agentX, ".backup", "lock.db");
 	mkdirSync(dirname(lockFile), { recursive: true });
 	const running = new DatabaseSync(lockFile);
 	running.exec("BEGIN EXCLUSIVE");
 	await assert.rejects(backUp(agentX, settings), /^Error: A backup or a restore runs now/);
-	assert.throws(() => restoreBackup(agentX, settings, "latest"), /^Error: A backup or a restore runs now/);
+	await assert.rejects(restoreBackup(agentX, settings, { name: "x", key: "p/x", size: 0 }), /^Error: A backup or a restore runs now/);
 	running.close();
 	const killed = spawnSync(process.execPath, ["-e", `const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(${JSON.stringify(lockFile)}).exec("BEGIN EXCLUSIVE"); process.kill(process.pid, "SIGKILL");`]);
 	assert.equal(killed.signal, "SIGKILL");
@@ -113,16 +120,14 @@ test("a backup or a restore refuses while another runs, and one that was killed 
 	next.close();
 });
 
-const restic = spawnSync("restic", ["version"]).error === undefined;
-
-test("a backup takes each SQLite file whole while another connection writes it, and keeps the last `keep`; a restore puts the storage back, keeping the one it replaced", { skip: !restic && "restic is not installed" }, async () => {
+test("a backup is a snapshot in the bucket, which takes each SQLite file whole while another connection writes it, and keeps the last `keep`; a restore puts the storage back, keeping the one it replaced", async (t) => {
+	const s3 = await startFakeS3("a");
+	t.after(() => s3.close());
 	const project = createAgent(9);
 	const agentX = join(projectRoot(project), "agentx");
-	const settings = { url: "a folder", env: { RESTIC_REPOSITORY: join(projectRoot(project), "..", "repository"), RESTIC_PASSWORD: "a password" }, everyHours: 24, keep: 2 };
-	const resticOut = (...args) => spawnSync("restic", args, { env: { ...process.env, ...settings.env }, encoding: "utf8" }).stdout;
-	openRepository(agentX, settings);
-	openRepository(agentX, settings);
-	assert.throws(() => openRepository(agentX, { ...settings, env: { ...settings.env, RESTIC_PASSWORD: "another" } }), /neither opens nor can be made\. restic said:\n.*wrong password/s);
+	const settings = { url: "the bucket", endpoint: s3.url, bucket: "b", path: "backups/my-project", accessKey: "a", secretKey: "s", everyHours: 24, keep: 2 };
+	await checkBucket(settings);
+	await assert.rejects(checkBucket({ ...settings, accessKey: "another" }), /^Error: The backups' bucket at the bucket does not open: .*Check backup\.url and the bucket's keys\.$/s);
 
 	// The agent's queue, in WAL mode, as agents keep it, with a row only in its -wal file while the backups run; and a file of the agent's.
 	const storage = join(agentX, "storage", "main");
@@ -130,6 +135,9 @@ test("a backup takes each SQLite file whole while another connection writes it, 
 	queue.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (n); INSERT INTO t VALUES (1)");
 	const notes = join(storage, "workspace", "notes.md");
 	writeFileSync(notes, "first");
+	// Links the agent made, such as a virtualenv's to its Python, come back as they were, wherever they lead.
+	symlinkSync("/usr/bin/env", join(storage, "workspace", "absolute"));
+	symlinkSync("../../../../elsewhere", join(storage, "workspace", "outside"));
 	// The agent's Chrome profile: its sign-ins are kept, its caches left out.
 	for (const file of ["Default/Cookies", "Default/Cache/Cache_Data/data_0", "Default/Code Cache/js/index", "Default/Service Worker/CacheStorage/a/b"]) {
 		const path = join(storage, "workspace", "browser", "profile", file);
@@ -141,22 +149,27 @@ test("a backup takes each SQLite file whole while another connection writes it, 
 	writeFileSync(notes, "second");
 	await backUp(agentX, settings);
 	await backUp(agentX, settings);
-	assert.equal(JSON.parse(resticOut("snapshots", "--json")).length, 2);
-	const files = resticOut("ls", "latest");
-	assert.match(files, /^\/storage\/main\/workspace\/notes\.md$/m);
-	assert.match(files, /^\/\.backup\/databases\/main\/event_queue\.db$/m);
-	assert.doesNotMatch(files, /^\/storage\/.*\.db(-wal|-shm)?$/m);
-	assert.match(files, /^\/storage\/main\/workspace\/browser\/profile\/Default\/Cookies$/m);
-	assert.doesNotMatch(files, /Cache/);
-	assert.equal(existsSync(join(agentX, ".backup", "databases")), false);
+	const snapshots = await listBackups(settings);
+	assert.equal(snapshots.length, 2);
+	assert.equal(s3.objects.size, 2);
+	assert.match(snapshots[1].key, /^backups\/my-project\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z\.tar\.gz$/);
+	const archive = join(mkdtempSync(join(tmpdir(), "agentx-snapshot-")), "snapshot.tar.gz");
+	writeFileSync(archive, s3.objects.get(`b/${snapshots[1].key}`).body);
+	const files = [];
+	await list({ file: archive, onReadEntry: (entry) => files.push(entry.path) });
+	assert.ok(files.includes("storage/main/workspace/notes.md"));
+	assert.ok(files.includes(".backup/databases/main/event_queue.db"));
+	assert.deepEqual(files.filter((file) => /^storage\/.*\.db(-wal|-shm)?$/.test(file)), []);
+	assert.ok(files.includes("storage/main/workspace/browser/profile/Default/Cookies"));
+	assert.deepEqual(files.filter((file) => file.includes("Cache")), []);
+	assert.deepEqual(["databases", "snapshot.tar.gz"].filter((file) => existsSync(join(agentX, ".backup", file))), []);
 	queue.exec("INSERT INTO t VALUES (3)");
 	queue.close();
 
-	assert.throws(() => findBackup(agentX, settings, "x:/y"), /"x:\/y" names no backup/);
-	assert.throws(() => findBackup(agentX, settings, "deadbeef"), /The repository has no backup deadbeef\.|restic snapshots failed/);
-	const latest = findBackup(agentX, settings, "latest");
-	assert.match(latest.about, /^[0-9a-f]{8} of .+, from .+$/);
-	const kept = restoreBackup(agentX, settings, latest.id);
+	await assert.rejects(findBackup(settings, "2020-01-01T00-00-00.000Z"), /^Error: the bucket has no backup 2020-01-01T00-00-00\.000Z: agentx server restore lists them\.$/);
+	const latest = await findBackup(settings, "latest");
+	assert.deepEqual(await findBackup(settings, `${latest.name}.tar.gz`), latest);
+	const kept = await restoreBackup(agentX, settings, latest);
 	assert.equal(readFileSync(notes, "utf8"), "second");
 	assert.deepEqual(["event_queue.db-wal", "event_queue.db-shm"].filter((file) => existsSync(join(storage, file))), []);
 	const restored = new DatabaseSync(join(storage, "event_queue.db"));
@@ -166,4 +179,14 @@ test("a backup takes each SQLite file whole while another connection writes it, 
 	const before = new DatabaseSync(join(kept, "main", "event_queue.db"));
 	assert.deepEqual(before.prepare("SELECT n FROM t").all().map(({ n }) => n), [1, 2, 3]);
 	before.close();
+	assert.deepEqual(["restoring", "restore.tar.gz"].filter((file) => existsSync(join(agentX, ".backup", file))), []);
+	assert.deepEqual(["absolute", "outside"].map((link) => readlinkSync(join(storage, "workspace", link))), ["/usr/bin/env", "../../../../elsewhere"]);
+
+	// A .tar.gz at the path that agentx did not make, with no storage/, is refused, and the storage stays.
+	const other = mkdtempSync(join(tmpdir(), "agentx-other-"));
+	writeFileSync(join(other, "file"), "x");
+	await create({ gzip: true, file: join(other, "other.tar.gz"), cwd: other }, ["file"]);
+	s3.objects.set("b/backups/my-project/2020-01-01T00-00-00.000Z.tar.gz", { body: readFileSync(join(other, "other.tar.gz")), headers: {}, modified: new Date() });
+	await assert.rejects(restoreBackup(agentX, settings, await findBackup(settings, "2020-01-01T00-00-00.000Z")), /^Error: 2020-01-01T00-00-00\.000Z holds no storage\/: it is no backup agentx made\. Nothing was restored\.$/);
+	assert.equal(readFileSync(notes, "utf8"), "second");
 });

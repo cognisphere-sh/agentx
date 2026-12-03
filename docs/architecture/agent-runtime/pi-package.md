@@ -1,6 +1,6 @@
 # Pi package
 
-What agentx loads into every Pi session of every agent: seven extensions, the harness's prompt and nine skills. The code is `src/agent-runtime/pi/pi-package/`, a Pi package of its own. The Pi runner gives Pi its folder with `-e` ([how Pi is started](pi.md#how-pi-is-started)), and Pi loads it from source ([Pi reference](pi-reference.md#packages)). Its `package.json` lists the extensions, in the order they load, and the skills folder.
+What agentx loads into every Pi session of every agent: seven extensions, the harness's prompt and ten skills. The code is `src/agent-runtime/pi/pi-package/`, a Pi package of its own. The Pi runner gives Pi its folder with `-e` ([how Pi is started](pi.md#how-pi-is-started)), and Pi loads it from source ([Pi reference](pi-reference.md#packages)). Its `package.json` lists the extensions, in the order they load, and the skills folder.
 
 | Part | Code | Does |
 |---|---|---|
@@ -11,7 +11,7 @@ What agentx loads into every Pi session of every agent: seven extensions, the ha
 | [Context](#context) | `extensions/context/` | Fold nudges, and the `fold` tool |
 | [Memory](#memory) | `extensions/memory/` | An index of every thread's episodes: `episode_search`, `episode_read` |
 | [Services](#services) | `extensions/services/` | The `service` tool, and the routes it may call |
-| [Skills](#skills) | `skills/` | Nine skills that every agent has |
+| [Skills](#skills) | `skills/` | Ten skills that every agent has |
 
 ## Design
 
@@ -267,12 +267,13 @@ Limits:
 
 ## Skills
 
-Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every agent has these nine. Each costs only its description until a task needs it, and the harness's rules name the skill to read.
+Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every agent has these ten. Each costs only its description until a task needs it, and the harness's rules name the skill to read.
 
 | Skill | Teaches |
 |---|---|
 | `api` | Calling an outside API that needs a key through the `api` service, and asking a person for the key with a link |
 | `browser` | The agent's [browser](runtime.md#browser): `agent-browser`, its one profile, and when a browser is the right tool |
+| `bucket` | Keeping files in the project's bucket through the `bucket` service: private or public, and links that download or upload one until they expire |
 | `composio` | Composio through the `service` tool: finding a tool, loading its schema, running it, connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
 | `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
@@ -281,7 +282,7 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 | `webhooks` | Making, checking and keeping webhooks, each a URL whose requests run a workflow or reach a thread |
 | `workflows` | Writing a [workflow](workflows.md): its entry in `workflows.json`, its script, `ctx.service`, and fixing a failed run; and `callService` for any other script that calls a service |
 
-**An agent's own skills** are `.pi/knowledge/skills/<name>/SKILL.md`, written by the agent and its developer. The `skills` setting in the agent's `.pi/settings.json` lists their folders, by path from `.pi/`: `["knowledge/skills"]` in a new agent ([Pi reference](pi-reference.md#config-locations)). A skill the agent writes shows from its next run. An agent's skill with the name of one of the nine is left out, and listed so.
+**An agent's own skills** are `.pi/knowledge/skills/<name>/SKILL.md`, written by the agent and its developer. The `skills` setting in the agent's `.pi/settings.json` lists their folders, by path from `.pi/`: `["knowledge/skills"]` in a new agent ([Pi reference](pi-reference.md#config-locations)). A skill the agent writes shows from its next run. An agent's skill with the name of one of the ten is left out, and listed so.
 
 ## Limits
 

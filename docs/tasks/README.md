@@ -13,6 +13,7 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 
 | Task | Type | Priority | Status |
 |---|---|---|---|
+| [Back up a server's storage with restic again, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
 
 ## Done
 

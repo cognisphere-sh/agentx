@@ -28,10 +28,11 @@ The tests run against the built `dist/`, with no login and no network. Most make
 | `memory.test.mjs` | The memory extension, on two threads |
 | `browser.test.mjs` | The agent's browser, without starting Chrome |
 | `dev.test.mjs` | `agentx dev`, its model logins and the API token, with a fake ngrok and a stand-in `next`. One test is skipped while port 3100 is in use |
-| `server.test.mjs` | What `agentx server` writes, and backups. The backup test is skipped where restic is not installed |
+| `server.test.mjs` | What `agentx server` writes, and backups, against a fake S3 |
+| `s3.test.mjs` | agentx's way to an S3 store: a file up and back, in parts when large, links, leftover parts, and tries again |
 | `upgrade.test.mjs` | `agentx upgrade-project`, without reaching the registry |
 
-The helpers: `project.mjs` makes the scratch project and runs the CLI in it, `fake-model.mjs` is the model, `fake-composio.mjs` is Composio, and `queue-process.mjs` is a second process on a queue.
+The helpers: `project.mjs` makes the scratch project and runs the CLI in it, `fake-model.mjs` is the model, `fake-composio.mjs` is Composio, `fake-s3.mjs` is the backups' bucket, and `queue-process.mjs` is a second process on a queue.
 
 ## A local build
 
