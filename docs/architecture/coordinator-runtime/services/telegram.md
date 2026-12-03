@@ -58,7 +58,7 @@ The model calls `bot/<method>` with its [`service` tool](../../agent-runtime/pi-
 
 ## How it works
 
-**At start**, the service calls Telegram's `setWebhook` for each bot. The address is `<publicUrl>/services/telegram/<agent>`, the updates are `message` and `callback_query` only, and the secret token is made from the bot's token, so it needs no setting. A `setWebhook` that does not reach Telegram is tried again three times, 0.5, 2 and 5 s apart. No other call to Telegram is tried again, as a message could go out twice.
+**At start**, the service calls Telegram's `setWebhook` for each bot. The address is `<publicUrl>/services/telegram/<agent>`, the updates are `message` and `callback_query` only, and the secret token is made from the bot's token, so it needs no setting. Then it calls `getMe` for the bot's username, as a mention of the bot is only the text `@<username>`. A `setWebhook` or `getMe` that does not reach Telegram is tried again three times, 0.5, 2 and 5 s apart. No other call to Telegram is tried again, as a message could go out twice.
 
 **A message:**
 
@@ -69,7 +69,7 @@ The model calls `bot/<method>` with its [`service` tool](../../agent-runtime/pi-
 **An album** comes from Telegram as one message per photo or file. The service makes it one event:
 
 1. It answers each part at once and starts its download, so Telegram sends the next part.
-2. Once no part has come for 2 s and the files are in, it delivers one event: the parts' text and files in the order they were sent, with the metadata of the first part and the `reply-to` of a part that is a reply.
+2. Once no part has come for 2 s and the files are in, it delivers one event: the parts' text and files in the order they were sent, with the metadata of the first part, the `reply-to` of a part that is a reply, and `mentions-bot` when a part tags the bot.
 3. It drops a part Telegram sends again in the next 10 minutes. A new part that comes after the album went in is an event of its own.
 
 When `agentx serve` stops, the albums on their way in are delivered first.
@@ -91,6 +91,7 @@ When `agentx serve` stops, the albums on their way in are delivered first.
 | `message-id` | The message's id. For a tap, the message the button is on |
 | `topic` | In a forum topic, the topic's id, Telegram's `message_thread_id`. None in the General topic |
 | `reply-to`, `reply-to-bot` | For a reply, the id of the message it answers, and whether that message is the bot's, so a router can tell an answer to the bot from people's talk |
+| `mentions-bot` | `true` when the text or caption tags the bot by its `@username`, in any case, so a router can tell a message to the bot without knowing its name. None otherwise |
 | `album` | For an album, its `media_group_id` |
 | `button` | For a tap, the button's `callback_data` |
 
