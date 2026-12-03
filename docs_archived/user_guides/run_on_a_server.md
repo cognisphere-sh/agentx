@@ -9,7 +9,7 @@ A project runs as two processes, side by side:
 
 `agentx serve` runs every agent that `agentx/agentx.json` lists, restarts an agent that stops, delivers what the agents send, and fires their schedules. To add or remove an agent, start it again.
 
-On an Ubuntu server, such as a Contabo VPS, `agentx server` sets the server up and runs both ([how it works](../../documentation/architecture/cli.md#agentx-server)). On a laptop, `agentx dev` runs them with a tunnel ([quick start](quick_start.md)).
+On an Ubuntu server, such as a Contabo VPS, `agentx server` sets the server up and runs both ([how it works](../../docs/architecture/cli.md#agentx-server)). On a laptop, `agentx dev` runs them with a tunnel ([quick start](quick_start.md)).
 
 ## With `agentx server`, on a Contabo VPS
 
@@ -87,7 +87,7 @@ AGENTX_BACKUP_SECRET_KEY=<the Secret Key>
 AGENTX_BACKUP_PASSWORD=<a password: openssl rand -hex 32 makes one>
 ```
 
-and every other value `agentx/agentx.json` names, which your laptop's `agentx/.env` lists, such as `COMPOSIO_API_KEY` and each bot's token; for Composio and Telegram, see below which the server needs its own of. `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](../../documentation/architecture/cli.md#backups)).
+and every other value `agentx/agentx.json` names, which your laptop's `agentx/.env` lists, such as `COMPOSIO_API_KEY` and each bot's token; for Composio and Telegram, see below which the server needs its own of. `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](../../docs/architecture/cli.md#backups)).
 
 Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
 
@@ -119,7 +119,7 @@ pnpm agentx server start
 | `agentx server stop` | Stops both and keeps them stopped after a reboot. |
 | `agentx server status` | Whether each runs, with its latest log lines. |
 | `agentx server logs` | Follows both logs; `journalctl` options may follow, such as `--since today`. |
-| `agentx server backup`, `restore` | Backs up `agentx/storage/` now; lists the backups, or puts one back while the agents are stopped ([backups](../../documentation/architecture/cli.md#backups)). |
+| `agentx server backup`, `restore` | Backs up `agentx/storage/` now; lists the backups, or puts one back while the agents are stopped ([backups](../../docs/architecture/cli.md#backups)). |
 
 Write what only your project needs into `deploy/check.sh`, such as a check for a key one of its extensions reads, and `deploy/setup.sh`, such as a system package it uses. A new project has both, as commented stubs.
 

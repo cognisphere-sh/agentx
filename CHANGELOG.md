@@ -8,7 +8,7 @@ What changes in each release of `@cognisphere-sh/agentx`, newest first. Every pu
 - **Changed**: changes to what is there.
 - **Fixed**: what did not work as it should, and now does.
 
-A release keeps the sections that have lines. How it is made: [develop agentx](docs/user_guides/develop_agentx.md#branches-pull-requests-and-releases).
+A release keeps the sections that have lines. How it is made: [develop agentx](docs/develop.md#branches-pull-requests-and-releases).
 
 ## Unreleased
 
@@ -22,6 +22,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Changed
 
+- The docs are in `docs/`, and the old docs and tasks in `docs_archived/`, kept as they were. The quick start, the server guide with its Contabo steps, and how to work on agentx moved into `docs/`, simplified. ([#11](https://github.com/cognisphere-sh/agentx/pull/11))
 - The changelog has a section for each kind of change, and every line links its pull request. ([#10](https://github.com/cognisphere-sh/agentx/pull/10))
 - The server guide takes a new Contabo VPS to a running project step by step, with backups in Contabo's Object Storage. ([#9](https://github.com/cognisphere-sh/agentx/pull/9))
 

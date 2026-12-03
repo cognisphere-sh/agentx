@@ -4,6 +4,12 @@ The Composio service gives an agent Composio: tools that act in outside services
 
 The code is `src/coordinator-runtime/services/composio/`. The model's instructions are the `composio` skill (`src/agent-runtime/pi/pi-package/skills/composio/SKILL.md`). The model calls the routes with its [`service` tool](../../agent-runtime/pi-package.md#services), and a workflow with [`ctx.service`](../../agent-runtime/workflows.md#the-script).
 
+## Set it up
+
+1. Put the Composio project's API key in `agentx/.env` as `COMPOSIO_API_KEY` (Composio's dashboard: Settings, API Keys). Each machine that runs the project needs a Composio project of its own ([why](#limits)). For triggers, the key needs Composio's permissions on webhook subscriptions and on triggers.
+2. Set the project's `publicUrl`, and forward `/services/composio/webhook` to `agentx serve` from the internet, as `agentx server` and `agentx dev` do. Nothing is set in Composio's dashboard: `agentx serve` points the webhook at itself ([the project's webhook](#the-projects-webhook)).
+3. Start `agentx serve` again. Then ask the agent, such as "tell me when an email from my bank arrives": it finds the trigger and makes it on the account it connected. A trigger belongs to the Composio project it was made in, so on each machine the agent makes its own.
+
 ## Config
 
 `services.composio` in [`agentx.json`](../runtime.md#agentxjson), as `agentx init-project` and `agentx init-agent main` write it in a project `my-project`:

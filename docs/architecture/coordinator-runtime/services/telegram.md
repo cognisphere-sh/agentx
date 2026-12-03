@@ -4,6 +4,14 @@ The Telegram service gives an agent a Telegram bot of its own. A message from a 
 
 The code is `src/coordinator-runtime/services/telegram/`. The model's instructions are the `telegram` skill, [`src/agent-runtime/pi/pi-package/skills/telegram/SKILL.md`](../../../../src/agent-runtime/pi/pi-package/skills/telegram/SKILL.md).
 
+## Set up a bot
+
+1. Make a bot with [@BotFather](https://t.me/BotFather) for the agent, and put its token in `agentx/.env` under the variable its `botToken` names, such as `TELEGRAM_BOT_TOKEN_MAIN=...` for `main`.
+2. Start `agentx serve` again. It needs the project's `publicUrl`, with `/services/telegram/` forwarded to it from the internet, as `agentx server` and `agentx dev` do. When it cannot set the bot up, it logs `Service "telegram" is off` and why.
+3. Write to the bot from each chat the agent should hear. The log gives the id of each chat it dropped: list it in the agent's `chats` ([config](#config)), and start `agentx serve` again. A private chat's id is the person's Telegram user id; a group's is negative.
+
+In a group, the bot gets only commands and replies to it, unless you turn its privacy mode off with @BotFather's `/setprivacy`.
+
 ## Config
 
 In [`agentx.json`](../runtime.md#agentxjson):

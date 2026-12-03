@@ -37,7 +37,7 @@ An agent's runtime state is in `agentx/storage/<name>/`, and the agent reaches i
 
 - `init-agent` makes the folder and the link (`ensureStorage` in `src/agent-runtime/storage.ts`). `agentx serve` makes them again when missing, as after a fresh clone.
 - A `storage` that is already there, a link or a folder of its own, is used as it is; agentx never moves or deletes one. But `agentx serve` does not run an agent whose `storage` is not its central folder, since the coordinator reaches the agent through the central folder.
-- `agentx remove-thread <thread-id> --agent <name>` deletes a thread's sessions and its episodes in the memory index, after asking ([CLI](../../../../documentation/architecture/cli.md#commands)).
+- `agentx remove-thread <thread-id> --agent <name>` deletes a thread's sessions and its episodes in the memory index, after asking ([CLI](../../../../docs/architecture/cli.md#commands)).
 
 ## .pi/settings.json
 
@@ -75,7 +75,7 @@ The file belongs to the developer. What agentx needs from Pi, the Pi runner pass
 | `runner` | The limits of the agent's process ([supervisor](../supervisor/README.md#settings)). |
 | `memory` | `compaction`: folds, fold nudges and summaries ([context](../pi/pi-package/context/README.md#settings)). |
 
-- A later agentx may add settings. `agentx upgrade-project` adds them ([CLI](../../../../documentation/architecture/cli.md#commands)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
+- A later agentx may add settings. `agentx upgrade-project` adds them ([CLI](../../../../docs/architecture/cli.md#commands)). It brings back a setting that was deleted, so turn one off by its value, such as `"systemPrompt": []`.
 
 ## System prompt
 
@@ -109,7 +109,7 @@ A thread is one conversation: a folder of Pi sessions, `storage/sessions/<thread
 
 `agentx/.pi/` is gitignored state that Pi writes, shared by all agents of the project ([D17](#d17)):
 
-- `auth.json`: one login per model provider for all agents, which `agentx login` makes ([CLI](../../../../documentation/architecture/cli.md#commands)). The harness prompt forbids reading it.
+- `auth.json`: one login per model provider for all agents, which `agentx login` makes ([CLI](../../../../docs/architecture/cli.md#commands)). The harness prompt forbids reading it.
 - `settings.json`: Pi's user settings, such as the model last chosen. An agent's `.pi/settings.json` overrides it key by key.
 - Packages installed with `pi install` without `-l`, which load in every agent.
 

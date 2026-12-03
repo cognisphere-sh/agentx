@@ -6,7 +6,7 @@ This file covers what the parts share. Each module has its own file:
 
 | Module | Code | Covers |
 |---|---|---|
-| [agent](../../../docs/architecture/agent-runtime/agent/README.md) (old docs) | `templates/agent/` | The agent's directory ([as `init-agent` makes it](../cli.md#the-project)): its settings and its knowledge |
+| [agent](../../../docs_archived/architecture/agent-runtime/agent/README.md) (old docs) | `templates/agent/` | The agent's directory ([as `init-agent` makes it](../cli.md#the-project)): its settings and its knowledge |
 | [events](events.md) | `events/` | The inbox, the queue and the router loop |
 | [workflows](workflows.md) | `workflows/` | Events handled by a script |
 | [pi](pi.md) | `pi/` | The Pi runner, with the [Pi reference](pi-reference.md) |

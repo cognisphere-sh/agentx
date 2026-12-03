@@ -14,9 +14,9 @@ updated: 2026-12-03
 
 ## Notes while building
 
-Built, with its docs ([cli](../../../documentation/architecture/cli.md#running-a-project)): `agentx dev`, `agentx server`, the checks for logins, and the template's `deploy/` stubs. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, and what `agentx server` writes.
+Built, with its docs ([cli](../../../docs/architecture/cli.md#running-a-project)): `agentx dev`, `agentx server`, the checks for logins, and the template's `deploy/` stubs. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, and what `agentx server` writes.
 
-Backups, added since: `backup` in agentx.json, `agentx server backup` and `restore`, and a systemd timer, with restic ([cli](../../../documentation/architecture/cli.md#backups)). Tested in an Ubuntu 24.04 container with its restic 0.16.4, on a local repository: backups while two processes write their databases, a `.db` another program holds alone, `keep`, restores in place and into an empty project at another path, and the CLI's refusals. Not tested: any S3 bucket (no S3 server could be run here), and anything under systemd (the timer, and the checks restore makes).
+Backups, added since: `backup` in agentx.json, `agentx server backup` and `restore`, and a systemd timer, with restic ([cli](../../../docs/architecture/cli.md#backups)). Tested in an Ubuntu 24.04 container with its restic 0.16.4, on a local repository: backups while two processes write their databases, a `.db` another program holds alone, `keep`, restores in place and into an empty project at another path, and the CLI's refusals. Not tested: any S3 bucket (no S3 server could be run here), and anything under systemd (the timer, and the checks restore makes).
 
 Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, with a Contabo bucket for the backups, and see the timer back up, then a restore, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
 
@@ -115,7 +115,7 @@ The commands a person types (`dev`, `server setup`, `server start` and `restart`
 - `deploy/check.sh` runs before `dev` and `server start` and `restart`, for the project's own keys and checks, such as lps's `LPS_SUPABASE_REF`. A non-zero exit stops the command.
 - `deploy/setup.sh` runs at the end of `server setup`, for what else the project needs on the server.
 
-A missing file is skipped, as in a project made before these commands: `upgrade-project` adds no files ([cli](../../../documentation/architecture/cli.md#design)).
+A missing file is skipped, as in a project made before these commands: `upgrade-project` adds no files ([cli](../../../docs/architecture/cli.md#design)).
 
 ## To decide while building
 
@@ -124,7 +124,7 @@ A missing file is skipped, as in a project made before these commands: `upgrade-
 
 ## Docs when built
 
-- `../../../documentation/architecture/cli.md`, with the decisions above; `dev` and `server` in the CLI's commands table; the coordinator's README for the check and the run's `publicUrl`.
+- `../../../docs/architecture/cli.md`, with the decisions above; `dev` and `server` in the CLI's commands table; the coordinator's README for the check and the run's `publicUrl`.
 - `run_on_a_server.md` rewritten around `agentx server`, `quick_start.md` for `agentx dev`, and in the project's doc the template's `deploy/` stubs, its root `dev` script, `next.config.ts`'s build folder, the build folders in `tsconfig.json`, and the two folders in `.gitignore`.
 - `docs/README.md` and `docs/high_level_design.md`: the module, its decisions and the status.
 

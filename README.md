@@ -23,7 +23,7 @@ pnpm dev                                # the agents, and the app on http://loca
 
 `pnpm dev` runs `agentx dev`, which logs you in to the model provider when the project has no login.
 
-Nobody watches an agent's session, and no command gives it an event: it works on the events that reach it, such as a message to its [Telegram bot](docs/user_guides/run_on_a_server.md#telegram), and answers on the channel an event came on. For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agentx/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
+Nobody watches an agent's session, and no command gives it an event: it works on the events that reach it, such as a message to its [Telegram bot](docs/architecture/coordinator-runtime/services/telegram.md), and answers on the channel an event came on. For Gmail, Calendar and other services, put a [Composio](https://composio.dev) key in `agentx/.env`, `COMPOSIO_API_KEY=...`, and run the project with `agentx dev`.
 
 Inside a project, `agentx` always runs the version the project pins. Without a global install, use `pnpm agentx <command>` in the project root.
 
@@ -31,7 +31,7 @@ Do not run `npx agentx`: `agentx` on npm is someone else's package.
 
 ## Commands
 
-Every command is in the [CLI doc](documentation/architecture/cli.md#commands). `agentx` with no command prints every option.
+Every command is in the [CLI doc](docs/architecture/cli.md#commands). `agentx` with no command prints every option.
 
 ## A project
 
@@ -47,7 +47,7 @@ my-project/
   deploy/                  the project's own steps for agentx dev and agentx server
 ```
 
-The guides are in [docs/user_guides](docs/user_guides/), starting with the [quick start](docs/user_guides/quick_start.md). All docs: [docs/README.md](docs/README.md).
+The docs are in [docs/](docs/README.md), starting with the [quick start](docs/README.md#quick-start). The old docs are in `docs_archived/`, kept as they were.
 
 ## Repository layout
 
@@ -55,7 +55,8 @@ The guides are in [docs/user_guides](docs/user_guides/), starting with the [quic
 .github/                  CI, which tests every pull request and publishes the version pnpm run release merges; the pull request template.
 CHANGELOG.md              What each release changes, by kind, with its pull requests, and what is not released yet.
 CLAUDE.md                 Goals, mental model, and how docs are kept current.
-docs/                     High-level design, one folder per module as in src/, user guides, tasks.
+docs/                     What agentx is, the quick start, the design, a doc per module, working on agentx, and tasks.
+docs_archived/            The old docs and tasks, kept as they were.
 src/
   index.ts                The package's types, for the routers, workflows and services a project writes.
   cli/                    The agentx command: entry point, the hand-over to the pinned copy, one file per command, and what the upgrade adds from the templates.
@@ -73,7 +74,7 @@ test/                     The queue, and end to end the agent's process, agentx 
 templates/                project/ for init-project, agent/ for init-agent.
 ```
 
-To work on agentx, see [develop agentx](docs/user_guides/develop_agentx.md).
+To work on agentx, see [develop agentx](docs/develop.md).
 
 ## License
 

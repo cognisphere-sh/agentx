@@ -9,6 +9,12 @@ There are two kinds of API:
 
 The code is `src/coordinator-runtime/services/api/`. The model's instructions are the [`api` skill](../../../../src/agent-runtime/pi/pi-package/skills/api/SKILL.md). The model calls a route with its [`service` tool](../../agent-runtime/pi-package.md#services), and a workflow with [`ctx.service`](../../agent-runtime/workflows.md#the-script), such as `ctx.service("api", "shop", { path: "products" })`.
 
+## List an API
+
+1. Add its entry under `services.api` in `agentx.json`, with the agents that may call it ([config](#config)).
+2. Put its secret in `agentx/.env` under the variable `auth.secret` names, such as `API_SECRET_SHOP=...`.
+3. Start `agentx serve` again. When an entry is wrong, it logs `Service "api" is off` and why.
+
 ## Config
 
 An entry per listed API under `services.api` in [`agentx.json`](../runtime.md#agentxjson):
@@ -77,7 +83,7 @@ Who may call a route is in [the API server](../runtime.md#the-api-server).
 
 - **A call has no headers of the agent's own**, and its body is JSON or a form.
 - **The answer is read whole, as text.** A file, such as an image, cannot be downloaded this way, and the API's headers are not passed on.
-- **The scope checks the path and the method**, not the query or the body. A `*` counts only at the end of a path: `orders/*/items` is no pattern.
+- **The scope checks the path and the method**, not the query or the body. A `*` counts only at the end of a path: `orders/*/items` is no pattern. For rules on those, write a [service of the project's own](services.md#a-projects-own-service).
 - **The secret goes in a header**, one of three ways. An API that takes it another way, such as in the query, or that needs two secrets, is for a [service of the project's own](services.md#a-projects-own-service).
 - **The answer is passed on as it is.** An API that sends a request's headers back shows the agent the secret.
 - **Only the person checks an own API's address.** A secret submitted for a wrong address is sent there. And [the agent has the link too](services.md#limits), so it can make itself an API of any `https` address, or of an `http` port of the coordinator's machine.
