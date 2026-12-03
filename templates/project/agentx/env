@@ -17,3 +17,12 @@
 # Composio: the Composio project's API key (Composio's dashboard: Settings, API Keys). agentx serve makes each agent's sessions with it, adds it to
 # the agents' calls, and points the project's webhook at itself; no agent holds it. Without it, the agents' Composio calls are refused.
 # COMPOSIO_API_KEY=
+
+# Backups of agentx/storage/ on a server, which agentx server start makes with restic every backup.everyHours, keeping the last backup.keep. None
+# without a URL, as on a laptop. The URL is the bucket and a path of this server's own: https://<endpoint>/<bucket>/<path>, such as
+# https://eu2.contabostorage.com/my-bucket/my-project. The keys are the S3 access key and secret key of the bucket's account. The password
+# encrypts the backups, such as openssl rand -hex 32: keep a copy off the server, as without it no backup can be restored.
+# AGENTX_BACKUP_URL=
+# AGENTX_BACKUP_ACCESS_KEY=
+# AGENTX_BACKUP_SECRET_KEY=
+# AGENTX_BACKUP_PASSWORD=

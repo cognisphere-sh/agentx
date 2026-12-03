@@ -4,6 +4,7 @@ web/next-env.d.ts
 agentx/.pi/
 agentx/.env
 agentx/storage/
+agentx/.backup/
 agentx/agents/*/storage
 agentx/agents/*/.pi/npm/
 agentx/agents/*/.pi/git/

@@ -7,7 +7,7 @@ priority: none
 status: in-progress
 modules: [cli, coordinator-runtime, agent-runtime/pi, agent-runtime/browser]
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-03
 ---
 
 # Run a project on a laptop with agentx dev, and on a server with agentx server
@@ -16,7 +16,9 @@ updated: 2026-11-24
 
 Built, with its docs ([cli](../../../documentation/architecture/cli.md#running-a-project)): `agentx dev`, `agentx server`, the checks for logins, and the template's `deploy/` stubs. Tested on macOS: `agentx dev` end to end with a fake ngrok and a stand-in `next`, and what `agentx server` writes.
 
-Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
+Backups, added since: `backup` in agentx.json, `agentx server backup` and `restore`, and a systemd timer, with restic ([cli](../../../documentation/architecture/cli.md#backups)). Tested in an Ubuntu 24.04 container with its restic 0.16.4, on a local repository: backups while two processes write their databases, a `.db` another program holds alone, `keep`, restores in place and into an empty project at another path, and the CLI's refusals. Not tested: any S3 bucket (no S3 server could be run here), and anything under systemd (the timer, and the checks restore makes).
+
+Left before done: run `agentx server setup` and `start` on a fresh Contabo VPS, with a Contabo bucket for the backups, and see the timer back up, then a restore, as a sudo user made from root, logged in over SSH (`systemctl --user` needs that login, not `su`), and the items to verify below; `agentx dev` with a real ngrok; and the login in a terminal.
 
 Migration: a project made before these commands has no `deploy/` stubs, which it may add from the template. lps also replaces its `start.sh`, `server.sh` and `setup-server.sh` with the commands and a `deploy/check.sh` of its own.
 

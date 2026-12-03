@@ -28,7 +28,8 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 	"apiToken": "$AGENTX_API_TOKEN",
 	"timezone": null,
 	"agents": {},
-	"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY", "agents": {} }, "telegram": { "agents": {} }, "api": {} }
+	"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY", "agents": {} }, "telegram": { "agents": {} }, "api": {} },
+	"backup": { "url": "$AGENTX_BACKUP_URL", "accessKey": "$AGENTX_BACKUP_ACCESS_KEY", "secretKey": "$AGENTX_BACKUP_SECRET_KEY", "password": "$AGENTX_BACKUP_PASSWORD", "everyHours": 24, "keep": 7 }
 }
 ```
 
@@ -39,6 +40,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 | `publicUrl` | Where the API server is reached from outside, such as `https://agents.example.com`, for a service that gives out a URL; a slash at its end is dropped. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, as `agentx dev` sets it; an empty one means none |
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
 | `apiToken` | The token of the [private routes](#the-api-server) |
+| `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
 
 **Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own ([storage](../contract.md#storage)).
 

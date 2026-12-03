@@ -1,80 +1,132 @@
-// `agentx server setup|start|stop|status|logs`: runs a project on an Ubuntu server. Its two processes, the agents (agentx serve) and the web app
-// (next start), run as systemd user services, so they start at boot, restart after a crash and log to the journal; Caddy brings HTTPS to them.
+// `agentx server setup|start|stop|status|logs|backup|restore`: runs a project on an Ubuntu server. Its two processes, the agents (agentx serve) and the
+// web app (next start), run as systemd user services, so they start at boot, restart after a crash and log to the journal; Caddy brings HTTPS to them.
+// A systemd timer backs up agentx/storage/ to a bucket.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
+import { confirmed } from "../confirmed.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
+import { type Backups, backUp, backups, backupsOff, findBackup, listBackups, restoreBackup } from "../deploy/backup.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
-import { agentsUnit, nextCli, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
+import { agentsUnit, backupTimer, backupUnit, nextCli, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
 import { caddyConfig, setUpServer } from "../deploy/server-setup.js";
-import { run } from "../deploy/system.js";
+import { output, run } from "../deploy/system.js";
 
 const usage = `usage, on the server, in the project's root, agentx/ or agentx/agents/:
-  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, the model logins, then deploy/setup.sh
-  agentx server start      build the web app, then start it and the agents, again when they run, and at every boot from now on
+  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, restic for backups, the model logins, then deploy/setup.sh
+  agentx server start      build the web app, then start it and the agents, again when they run, and the backups, and at every boot from now on
   agentx server stop [--force]
-                           stop both, the agents once their running work is done, or now with --force, and keep them stopped
+                           stop both and the backups, the agents once their running work is done, or now with --force, and keep them stopped
   agentx server status     whether each runs, with its latest log lines
   agentx server logs [journalctl options]
-                           follow both logs, such as with --since today`;
+                           follow the logs, such as with --since today
+  agentx server backup     back up agentx/storage now, as the backups do every backup.everyHours
+  agentx server restore [<backup>] [--yes]
+                           list the backups, or replace agentx/storage with one while the agents are stopped; asks first, unless --yes`;
 
 /** Runs `agentx server <action> ...` for the project whose root, agentx/ or agentx/agents/ is `cwd`. */
 export async function server(cwd: string, args: string[]): Promise<void> {
-	const [action, ...rest] = args;
-	const force = action === "stop" && rest.length === 1 && rest[0] === "--force";
-	if (!["setup", "start", "stop", "status", "logs"].includes(action ?? "") || (action !== "logs" && rest.length > 0 && !force)) throw new Error(usage);
+	const [action = "", ...rest] = args;
+	// The one flag of stop and of restore; restore also takes a backup, and logs passes its arguments to journalctl.
+	const words = rest.filter((arg) => arg !== (action === "stop" ? "--force" : action === "restore" ? "--yes" : undefined));
+	if (!["setup", "start", "stop", "status", "logs", "backup", "restore"].includes(action) || (action !== "logs" && words.length > (action === "restore" ? 1 : 0))) throw new Error(usage);
 	if (process.platform !== "linux") throw new Error("agentx server runs on the project's Ubuntu server. On this machine, run the project with agentx dev.");
 	if (process.getuid?.() === 0) throw new Error("Run agentx server as the user who runs the project, without sudo: it asks for the sudo password when it needs it.");
 	const agentX = projectAgentX(cwd);
 	const root = dirname(agentX);
-	const { agents, web } = unitNames(root);
+	const { agents, web, backup } = unitNames(root);
+	const timer = `${backup}.timer`;
+	// Whether agentx server start wrote the backups' timer.
+	const timed = existsSync(unitFile(timer));
 	if (action === "setup") await setUpServer(agentX);
-	else if (action === "start") await start(agentX, agents, web);
+	else if (action === "start") await start(agentX, agents, web, backup, timed);
 	else if (action === "stop") {
+		const force = rest.includes("--force");
 		console.log(force ? "Stopping the web app and the agents now." : "Stopping the web app, and the agents once their running work is done (up to 10 minutes).");
 		// agentx serve takes a SIGINT as a stop now, when it runs; the stop that follows is its SIGTERM, which then finds nothing left to finish.
 		if (force) run("systemctl", ["--user", "kill", "--signal=SIGINT", "--kill-whom=main", agents], true);
-		systemctl("disable", "--now", web, agents);
-	} else if (action === "status") systemctl("status", "--no-pager", "--lines=20", web, agents);
-	else run("journalctl", ["--user", `--unit=${web}`, `--unit=${agents}`, "--follow", "--lines=100", ...rest]);
+		systemctl("disable", "--now", web, agents, ...(timed ? [timer] : []));
+	} else if (action === "status") systemctl("status", "--no-pager", "--lines=20", web, agents, ...(timed ? [timer, backup] : []));
+	else if (action === "backup" || action === "restore") {
+		const settings = backups(agentX);
+		if (settings === undefined) throw new Error(backupsOff);
+		if (action === "backup") await backUp(agentX, settings);
+		else await restore(agentX, settings, words[0], rest.includes("--yes"), agents, timer);
+	} else run("journalctl", ["--user", `--unit=${web}`, `--unit=${agents}`, `--unit=${backup}`, "--follow", "--lines=100", ...rest]);
 }
 
-// Builds the web app, writes the units `agents` and `web` when they changed, and starts both, again when they run.
-async function start(agentX: string, agents: string, web: string): Promise<void> {
+// Lists the backups, or replaces agentx/storage/ with the backup `name`, once the agents and the backups' `timer` have stopped; asks first, unless `yes`.
+async function restore(agentX: string, settings: Backups, name: string | undefined, yes: boolean, agents: string, timer: string): Promise<void> {
+	if (name === undefined) {
+		listBackups(agentX, settings);
+		return console.log("Restore one with agentx server restore <ID>, once the agents are stopped with agentx server stop.");
+	}
+	// The agents would go on writing the storage the restore moves away, and the timer's backup would fail on the restore's lock.
+	for (const unit of [`${agents}.service`, timer]) {
+		if (runs(unit)) throw new Error(`${unit} runs: stop the agents and the backups with agentx server stop, then restore, then start them again with agentx server start.`);
+	}
+	// Found once, so the backup restored is the one asked about, though a backup is made in between.
+	const { id, about } = findBackup(agentX, settings, name);
+	console.log(`Restoring backup ${about} replaces agentx/storage/. The storage it replaces is kept in agentx/.backup/.`);
+	if (!yes && !(await confirmed("Restore it? [y/N] "))) return console.log("Nothing restored.");
+	const kept = restoreBackup(agentX, settings, id);
+	console.log(`Restored backup ${about}.${kept === undefined ? "" : ` The storage it replaced is in ${kept}.`} Start the project with agentx server start.`);
+}
+
+// Builds the web app, writes the units `agents` and `web` when they changed, and starts both, again when they run; and starts the timer of the
+// backups' unit `backup`, or removes it, when it is there as `timed`, when the project has no backups.
+async function start(agentX: string, agents: string, web: string, backup: string, timed: boolean): Promise<void> {
 	const root = dirname(agentX);
 	const domain = serverDomain(publicUrl(agentX));
 	if (domain === undefined || !(existsSync(caddyConfig) && servesDomain(readFileSync(caddyConfig, "utf8"), domain))) {
 		throw new Error("Caddy does not serve the project's publicUrl: set it to https://<domain>, in agentx/.env as the variable agentx.json's publicUrl names, then run agentx server setup.");
 	}
+	const settings = backups(agentX);
+	if (settings !== undefined && output("restic", ["version"]) === undefined) throw new Error("restic is not installed, which the backups need: run agentx server setup.");
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "check");
 	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");
 	// Into web/.next, which the running app serves: its pages may fail until it starts again on the new build.
 	if (spawnSync(nextCli(root), ["build"], { cwd: join(root, "web"), stdio: "inherit" }).status !== 0) throw new Error("The web app's build failed: nothing was started again.");
-	const folder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd", "user");
-	mkdirSync(folder, { recursive: true });
-	let changed = false;
-	for (const [name, text] of [
-		[agents, agentsUnit(root, process.execPath)],
-		[web, webUnit(root, process.execPath)],
-	]) {
-		const file = join(folder, `${name}.service`);
-		if (existsSync(file) && readFileSync(file, "utf8") === text) continue;
-		writeFileSync(file, text);
-		changed = true;
+	mkdirSync(dirname(unitFile(agents)), { recursive: true });
+	const timer = `${backup}.timer`;
+	const units: [string, string][] = [
+		[`${agents}.service`, agentsUnit(root, process.execPath)],
+		[`${web}.service`, webUnit(root, process.execPath)],
+	];
+	if (settings !== undefined) units.push([`${backup}.service`, backupUnit(root, process.execPath)], [timer, backupTimer(root, settings.everyHours)]);
+	const removed = settings === undefined && timed;
+	if (removed) {
+		systemctl("disable", "--now", timer);
+		for (const name of [timer, `${backup}.service`]) rmSync(unitFile(name), { force: true });
+		console.log(`${backupsOff} Their timer is removed.`);
 	}
-	if (changed) systemctl("daemon-reload");
+	const changed = units.filter(([name, text]) => !(existsSync(unitFile(name)) && readFileSync(unitFile(name), "utf8") === text));
+	for (const [name, text] of changed) writeFileSync(unitFile(name), text);
+	if (changed.length > 0 || removed) systemctl("daemon-reload");
 	systemctl("enable", "--quiet", web, agents);
 	systemctl("restart", web);
 	console.log("Starting the agents, once their running work is done when they run (up to 10 minutes).");
 	systemctl("restart", agents);
-	systemctl("status", "--no-pager", "--lines=5", web, agents);
+	if (settings !== undefined) {
+		// A timer that starts backs up at once, then every backup.everyHours. One that runs is started again only when it changed.
+		systemctl("enable", "--quiet", timer);
+		systemctl(changed.some(([name]) => name === timer) ? "restart" : "start", timer);
+		console.log(`Backups: of agentx/storage every ${settings.everyHours} hours, to ${settings.url}, keeping the last ${settings.keep}.`);
+	}
+	systemctl("status", "--no-pager", "--lines=5", web, agents, ...(settings === undefined ? [] : [timer]));
 }
+
+// Whether the user unit `unit` runs, or still stops, as the agents finish their work.
+const runs = (unit: string) => ["active", "activating", "deactivating"].includes(output("systemctl", ["--user", "show", "--property=ActiveState", "--value", unit]) ?? "");
+
+// The file of the systemd user unit `name`, such as `<project>-web.service`.
+const unitFile = (name: string) => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd", "user", name);
 
 // Runs `systemctl --user` with `args`. `status` fails when a unit is not running, which it shows itself.
 function systemctl(...args: string[]): void {

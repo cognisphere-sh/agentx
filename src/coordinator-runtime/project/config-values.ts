@@ -50,4 +50,5 @@ function variablesIn(config: unknown, at: string): { name: string; at: string }[
 	return isObject(config) ? Object.entries(config).flatMap(([key, value]) => variablesIn(value, at === "" ? key : `${at}.${key}`)) : [];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+/** Whether `value` is an object of agentx.json, not a list or null. */
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

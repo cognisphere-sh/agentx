@@ -1,6 +1,6 @@
 // `agentx server setup`: makes an Ubuntu server ready to run the project. Each step does only what is missing, so it runs again any time, such as
 // after the domain changes: user services that outlive the login, Caddy with HTTPS for publicUrl, the system libraries of the agents' Chrome,
-// the model logins, and the project's own deploy/setup.sh.
+// restic and the backups' repository, the model logins, and the project's own deploy/setup.sh.
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
+import { backups, backupsOff, openRepository } from "./backup.js";
 import { runProjectScript } from "./project-scripts.js";
 import { caddyfile, serverDomain, writtenByAgentx } from "./server-files.js";
 import { output, run, sudo, writeAsRoot } from "./system.js";
@@ -26,6 +27,7 @@ export async function setUpServer(agentX: string): Promise<void> {
 	if (!run(process.execPath, [fileURLToPath(import.meta.resolve("agent-browser/bin/agent-browser.js")), "install", "--with-deps"], true)) {
 		console.error("Chrome's system libraries are not installed, so the agents' browser does not work; the rest goes on. Run this again to try once more.");
 	}
+	setUpBackups(agentX);
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "setup");
 	console.log(`Set up: https://${domain}/services/* goes to the agents, the rest to the web app. Start them with agentx server start.`);
@@ -36,6 +38,18 @@ function keepUserServices(): void {
 	const user = userInfo().username;
 	if (output("loginctl", ["show-user", user, "--property=Linger", "--value"]) !== "yes") sudo(["loginctl", "enable-linger", user]);
 	console.log(`User services: ${user}'s run at boot and after logout.`);
+}
+
+// restic, from apt, and the backups' repository in the bucket, when agentx.json's backup has a URL; agentx server start starts their timer.
+function setUpBackups(agentX: string): void {
+	const settings = backups(agentX);
+	if (settings === undefined) return console.log(backupsOff);
+	if (output("restic", ["version"]) === undefined) {
+		console.log("Installing restic from apt...");
+		sudo(["apt-get", "update", "-qq"]);
+		sudo(["apt-get", "install", "-y", "-qq", "restic"]);
+	}
+	openRepository(agentX, settings);
 }
 
 // The domain of publicUrl, whose DNS must point at this server, as Let's Encrypt checks the domain by connecting to it.

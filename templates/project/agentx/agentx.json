@@ -12,5 +12,13 @@
 			"agents": {}
 		},
 		"api": {}
+	},
+	"backup": {
+		"url": "$AGENTX_BACKUP_URL",
+		"accessKey": "$AGENTX_BACKUP_ACCESS_KEY",
+		"secretKey": "$AGENTX_BACKUP_SECRET_KEY",
+		"password": "$AGENTX_BACKUP_PASSWORD",
+		"everyHours": 24,
+		"keep": 7
 	}
 }
