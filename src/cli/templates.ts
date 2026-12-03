@@ -91,6 +91,13 @@ export function addMissingEnv(file: string, template: string): string[] {
 export const addConfigVariables = (file: string, config: ProjectConfig): string[] =>
 	addMissingEnv(file, configVariables(config).map(({ name, at }) => `# The value of ${at} in agentx.json.\n# ${name}=\n`).join("\n"));
 
+/** Creates `file` from `templates/<path>` when it is missing, and leaves it as it is otherwise. Returns the change it made. */
+export function addMissingFile(file: string, path: string): Change[] {
+	if (existsSync(file)) return [];
+	writeFileSync(file, templateText(path));
+	return [[file, "created"]];
+}
+
 /** Appends to `file` each line of `template` it lacks, such as a .gitignore pattern, creating it when it is missing. Returns the lines it added. */
 export function addMissingLines(file: string, template: string): string[] {
 	const text = existsSync(file) ? readFileSync(file, "utf8") : "";

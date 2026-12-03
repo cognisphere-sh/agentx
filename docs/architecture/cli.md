@@ -24,6 +24,7 @@ What `init-project` creates from `templates/project/`:
 ```
 my-project/
   package.json          scripts: install (both packages and the agents' Chrome), dev, build, agentx
+  pnpm-workspace.yaml   pnpm's settings for the root: it runs the install script every time
   .gitignore
   deploy/               check.sh and setup.sh, the project's own steps
   web/                  the Next.js app, with GET /api/health; its own package
@@ -48,7 +49,7 @@ agents/<name>/
   storage               a link to agentx/storage/<name>/
 ```
 
-The agent's storage is in [the contract](contract.md#storage). `web/` and `agentx/` are separate packages with no workspace: they deploy apart, and the app must not pull in Pi. `agentx/pnpm-workspace.yaml` lists the install scripts pnpm skips.
+The agent's storage is in [the contract](contract.md#storage). `web/` and `agentx/` are separate packages, neither in the root's workspace: they deploy apart, and the app must not pull in Pi. Each has a `pnpm-workspace.yaml` of its own, so pnpm in it stops there and does not install the root; `agentx/`'s lists the install scripts pnpm skips. The root's turns off pnpm's quick check, which looks at the root alone and would skip the install script after a pull that changes only `agentx/` or `web/`.
 
 ## Running a project
 
@@ -244,7 +245,7 @@ Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as 
 - **For people only.** The CLI refuses to run inside an agent's processes, and no command gives an agent an event: a person reaches an agent through the coordinator's services, such as Telegram. The runtimes never import the CLI.
 - **The pinned copy does the work.** Any `agentx` hands over to the copy installed in the project's `agentx/`, so a project runs its own agentx, Pi and templates. In a fresh clone, run `pnpm install` first.
 - **One shape for every command.** A function of its directory and arguments, in its own file. It throws an `Error` for the user; only the entry point prints it and exits.
-- **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env`, `agentx/.env.example` and `.gitignore`, or those files. The one value it changes is a Pi package's version, to the one the template pins. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
+- **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env`, `agentx/.env.example` and `.gitignore`, or those files, and the root's and `web/`'s `pnpm-workspace.yaml` when they are missing. The one value it changes is a Pi package's version, to the one the template pins. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
 - **Running a project is agentx's.** `dev` and `server` hold the steps every project needs, so each fix comes with agentx. What one project alone needs goes in `deploy/check.sh`, such as a check for a key one of its extensions reads, and `deploy/setup.sh`, such as a system package it uses. A new project has both, as commented stubs.
 
 ## Limits

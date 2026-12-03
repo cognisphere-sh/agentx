@@ -1,0 +1,3 @@
+# pnpm's settings for the project root. Its install script installs agentx/ and web/, which pnpm does not look at: pnpm 11 skips the script when
+# the root itself has not changed, so after a pull that changes only agentx/ or web/, pnpm install would install nothing.
+optimisticRepeatInstall: false
