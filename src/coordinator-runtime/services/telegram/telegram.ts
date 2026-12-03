@@ -20,6 +20,8 @@ interface Bot {
 	token: string;
 	// The bot's own user id, the part of its token before the colon, to tell a reply to the bot from a reply to a person.
 	id: string;
+	// The bot's username, from getMe, in lower case as Telegram's are, to tell a message that tags the bot: a mention is only the text `@<username>`.
+	username: string;
 	// The chats the agent takes messages from, by id.
 	chats: string[];
 	// What Telegram sends in X-Telegram-Bot-Api-Secret-Token, made from the token, so it needs no setting of its own and only the token's holder knows it.
@@ -61,8 +63,9 @@ interface Message {
 	chat: { id: number; type?: string };
 	from?: User;
 	text?: string;
-	entities?: unknown[];
+	entities?: Entity[];
 	caption?: string;
+	caption_entities?: Entity[];
 	photo?: { file_id: string }[];
 	// The album the message is a part of: each of an album's photos and files comes as a message of its own, with the same media_group_id.
 	media_group_id?: string;
@@ -73,6 +76,13 @@ interface Message {
 	is_topic_message?: boolean;
 	reply_markup?: { inline_keyboard?: { text: string; callback_data?: string }[][] };
 	[kind: string]: unknown;
+}
+
+// A part of a message's text or caption that Telegram marks, such as a mention, by its place in UTF-16 code units, as JavaScript counts.
+interface Entity {
+	type: string;
+	offset: number;
+	length: number;
 }
 
 // The parts of a tap on an inline button the service reads: the button's `callback_data`, and the message it is on.
@@ -155,29 +165,28 @@ export class TelegramService extends Service {
 			const sharing = [...this.bots.values()].find((other) => other.token === token);
 			if (sharing !== undefined) throw new Error(`agents "${sharing.agent}" and "${agent}" have the same bot token; each agent needs a bot of its own.`);
 			const secret = createHmac("sha256", token).update("agentx webhook").digest("base64url");
-			const bot = { agent, token, id: token.split(":")[0], chats: chats.map(String), secret };
-			await this.setWebhook(bot, `${context.publicUrl}/services/telegram/${agent}`);
+			const bot = { agent, token, id: token.split(":")[0], username: "", chats: chats.map(String), secret };
+			await this.callAgain(bot, "setWebhook", { url: `${context.publicUrl}/services/telegram/${agent}`, secret_token: secret, allowed_updates: ["message", "callback_query"] });
+			bot.username = ((await this.callAgain(bot, "getMe", {})) as { username: string }).username.toLowerCase();
 			// Its chats may all be "$NAME"s with no value on this machine.
 			if (bot.chats.length === 0) console.error(`telegram: agent "${agent}" lists no chats, so its bot drops every message and writes to no chat.`);
 			this.bots.set(agent, bot);
 		}
 	}
 
-	// Points the bot's webhook at `url`, trying again a few times while Telegram cannot be reached, so one dropped connection does not leave the
-	// service off for the whole run. setWebhook does the same however often it is made; a call such as sendMessage, dropped after Telegram took it, would send twice.
-	private async setWebhook(bot: Bot, url: string): Promise<void> {
-		const params = { url, secret_token: bot.secret, allowed_updates: ["message", "callback_query"] };
+	// Calls a method that does the same however often it is made, such as setWebhook or getMe, trying again a few times while Telegram cannot be reached,
+	// so one dropped connection at start does not leave the service off for the whole run. A call such as sendMessage, dropped after Telegram took it, would send twice.
+	private async callAgain(bot: Bot, method: string, params: object): Promise<unknown> {
 		for (const wait of [500, 2_000, 5_000]) {
 			try {
-				await this.call(bot, "setWebhook", params);
-				return;
+				return await this.call(bot, method, params);
 			} catch (error) {
 				if (!(error instanceof Unreachable)) throw error;
 				console.error(`telegram: ${error.message} Trying again in ${wait / 1000} s.`);
 				await new Promise((resolve) => setTimeout(resolve, wait));
 			}
 		}
-		await this.call(bot, "setWebhook", params);
+		return this.call(bot, method, params);
 	}
 
 	// Calls the Bot API for the agent that asks, as its bot: 200 with Telegram's result, 400 for a call the service does not make, 502 with Telegram's refusal.
@@ -238,7 +247,7 @@ export class TelegramService extends Service {
 				{
 					key: `telegram:${update.update_id}`,
 					content: withoutBlockTag([message.text ?? message.caption ?? "", ...failures].filter(Boolean).join("\n\n")),
-					metadata: { source: "telegram", chat: message.chat.id, "chat-type": message.chat.type, from: withoutBlockTag(senderName(from)), "from-id": from?.id, "message-id": message.message_id, ...topic(message), ...replyTo(bot, message) },
+					metadata: { source: "telegram", chat: message.chat.id, "chat-type": message.chat.type, from: withoutBlockTag(senderName(from)), "from-id": from?.id, "message-id": message.message_id, ...topic(message), ...replyTo(bot, message), ...mentionsBot(bot, message) },
 				},
 				files,
 			);
@@ -314,6 +323,7 @@ export class TelegramService extends Service {
 				album: message.media_group_id,
 				...topic(message),
 				...(order.map((part) => replyTo(bot, part.message)).find((reply) => "reply-to" in reply) ?? {}),
+				...(order.map((part) => mentionsBot(bot, part.message)).find((mention) => "mentions-bot" in mention) ?? {}),
 			},
 		};
 		try {
@@ -438,6 +448,15 @@ function replyTo(bot: Bot, message: Message): Record<string, number | boolean> {
 	const replied = message.reply_to_message;
 	if (replied?.message_id === undefined || replied.forum_topic_created !== undefined) return {};
 	return { "reply-to": replied.message_id, "reply-to-bot": String(replied.from?.id) === bot.id };
+}
+
+// Whether the message's text or caption tags the bot by its @username, so a router can tell a message to the bot from people's talk without its name.
+// Said only when it does, as most messages tag no one.
+function mentionsBot(bot: Bot, message: Message): Record<string, true> {
+	const text = message.text ?? message.caption ?? "";
+	const entities = message.entities ?? message.caption_entities ?? [];
+	const tagged = entities.some((entity) => entity.type === "mention" && text.slice(entity.offset, entity.offset + entity.length).toLowerCase() === `@${bot.username}`);
+	return tagged ? { "mentions-bot": true } : {};
 }
 
 // The forum topic the message is in, so the agent can answer there and a router can give each topic a thread. A message in a forum's General topic has none.

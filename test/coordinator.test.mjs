@@ -914,8 +914,8 @@ test("a webhook checks each request with a secret a person submitted for it, and
 });
 
 /**
- * A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. It drops
- * the connection of as many setWebhook calls as `drops` says.
+ * A fake Telegram Bot API on a free port: it records each call, refuses a token it does not know, and serves one small file and one too big. Each bot's
+ * username is Main_Bot. It drops the connection of as many setWebhook calls as `drops` says.
  */
 async function fakeTelegram(t, tokens) {
 	const calls = [];
@@ -935,6 +935,7 @@ async function fakeTelegram(t, tokens) {
 		const text = Buffer.concat(chunks).toString();
 		const params = (request.headers["content-type"] ?? "").startsWith("multipart/") ? { form: text } : JSON.parse(text || "{}");
 		calls.push({ token, method: rest[0], params });
+		if (rest[0] === "getMe") return answer(200, { ok: true, result: { id: Number(token.split(":")[0]), is_bot: true, username: "Main_Bot" } });
 		if (rest[0] === "sendMessage") return answer(200, { ok: true, result: { message_id: 9 } });
 		if (rest[0] === "sendDice") return answer(400, { ok: false, description: "Bad Request: no dice" });
 		if (rest[0] === "getFile") return params.file_id === "big" ? answer(400, { ok: false, description: "Bad Request: file is too big" }) : answer(200, { ok: true, result: { file_path: `photos/${params.file_id}.jpg` } });
@@ -982,6 +983,16 @@ test("Telegram: each listed agent's bot gets its webhook at start, and a message
 	assert.deepEqual([toPerson.metadata["reply-to"], toPerson.metadata["reply-to-bot"]], [4, false]);
 	assert.equal("reply-to" in got.metadata, false);
 
+	// A message that tags the bot by its @username, in any case, says so, in text or a caption, after an emoji, which is two UTF-16 code units. One that tags
+	// someone else does not.
+	const mention = (offset, length) => [{ type: "mention", offset, length }];
+	assert.equal(await post("main", { update_id: 11, message: message(111, { text: "🍕 @main_bot, the order?", entities: mention(3, 9) }) }), 200);
+	assert.equal(await post("main", { update_id: 12, message: message(111, { caption: "@MAIN_BOT this one", caption_entities: mention(0, 9), photo: [{ file_id: "tagged" }] }) }), 200);
+	assert.equal(await post("main", { update_id: 13, message: message(111, { text: "@ben, the order?", entities: mention(0, 4) }) }), 200);
+	const tagged = (content) => until(() => events(project.agent).find((found) => found.content.startsWith(content)));
+	assert.deepEqual([(await tagged("🍕")).metadata["mentions-bot"], (await tagged("@MAIN_BOT")).metadata["mentions-bot"], "mentions-bot" in (await tagged("@ben")).metadata], [true, true, false]);
+	assert.equal("mentions-bot" in got.metadata, false);
+
 	// A message in a forum topic says its topic, and is no reply to the topic's first message, which Telegram gives as the one it answers.
 	// A message_thread_id without is_topic_message, as of a reply thread, is no topic.
 	const inTopic = { message_thread_id: 42, is_topic_message: true, chat: { id: 111, type: "supergroup" } };
@@ -1001,7 +1012,7 @@ test("Telegram: each listed agent's bot gets its webhook at start, and a message
 	assert.equal(await post("main", { update_id: 6, message: message(111, { pinned_message: { message_id: 7 } }) }), 200);
 	assert.match(server.output(), /telegram: a message to agent main from chat 222, which it does not list, is dropped\./);
 	await sleep(1500);
-	assert.deepEqual(events(project.agent).filter((found) => found.metadata.source === "telegram").map((found) => found.content.split("\n")[0]), ["look", "a big one", "the foil pan", "me too", "in a topic", "a reply in a group"]);
+	assert.deepEqual(events(project.agent).filter((found) => found.metadata.source === "telegram").map((found) => found.content.split("\n")[0]), ["look", "a big one", "the foil pan", "me too", "🍕 @main_bot, the order?", "@MAIN_BOT this one", "@ben, the order?", "in a topic", "a reply in a group"]);
 });
 
 test("Telegram: an album, which comes as one message per photo, goes into the inbox as one event once no part has come for a while; a part sent again is not a second photo, a late part still arrives, and an album on its way in at a stop is delivered", async (t) => {
@@ -1018,11 +1029,12 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 	// The album is in a forum topic.
 	const inTopic = { message_thread_id: 30, is_topic_message: true };
 	const first = part(10, 20, "g1", "front", { ...inTopic, reply_to_message: { message_id: 3, from: { id: 1, is_bot: true } } });
-	for (const update of [first, part(11, 21, "g1", "back", { ...inTopic, caption: "SKU-1" }), first, part(12, 22, "g1", "front", inTopic)]) assert.equal(await post(update), 200);
+	const second = part(11, 21, "g1", "back", { ...inTopic, caption: "SKU-1 @main_bot", caption_entities: [{ type: "mention", offset: 6, length: 9 }] });
+	for (const update of [first, second, first, part(12, 22, "g1", "front", inTopic)]) assert.equal(await post(update), 200);
 	const album = await until(() => albums("g1")[0]);
-	assert.equal(album.content, "SKU-1\n\nFiles: `front.jpg`, `back.jpg`, `3-front.jpg`");
-	const { from, "message-id": messageId, topic, "reply-to": replyTo, "reply-to-bot": toBot, "agentX-Service": service } = album.metadata;
-	assert.deepEqual([from, messageId, topic, replyTo, toBot, service], ["@ana", 20, 30, 3, true, "telegram"]);
+	assert.equal(album.content, "SKU-1 @main_bot\n\nFiles: `front.jpg`, `back.jpg`, `3-front.jpg`");
+	const { from, "message-id": messageId, topic, "reply-to": replyTo, "reply-to-bot": toBot, "mentions-bot": mentionsBot, "agentX-Service": service } = album.metadata;
+	assert.deepEqual([from, messageId, topic, replyTo, toBot, mentionsBot, service], ["@ana", 20, 30, 3, true, true, "telegram"]);
 	assert.equal(readFileSync(join(project.agent, "storage", "workspace", "inbox", album.id, "back.jpg"), "utf8"), "the bytes of photos/back.jpg");
 	// A part that comes after the album went in is an event of its own, not lost; the first part sent again then is the album's event again.
 	assert.equal(await post(part(13, 23, "g1", "side")), 200);
@@ -1308,7 +1320,7 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 	await serve(t, project, "API_SECRET_SHOP=from-env\nTELEGRAM_BOT_TOKEN_MAIN=1:good\nNEEDY_TOKEN_MAIN=a-token\n");
 	await call("api", "shop", { path: "products" });
 	assert.equal(seen.at(-1), "Bearer from-env");
-	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook"]);
+	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook", "getMe"]);
 	assert.deepEqual(JSON.parse((await call("needy", "ping")).stdout), { pong: true });
 
 	// A store broken by hand stops nothing, and asking for a secret fails rather than write over it.
