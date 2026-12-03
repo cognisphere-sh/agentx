@@ -34,7 +34,7 @@ The docs are in `docs/`: one `README.md` (what agentx is, the quick start, the d
 - **No decision log and no history.** A file says its design in a few lines, as it is; git keeps how it got there.
 - **This file holds rules and pointers**, no design: the table above gets a row or a link when a module's doc moves, and nothing more.
 - **The archive**, `docs_archived/`, holds the old docs and the tasks before `docs/tasks/`, as they were. Never edit it. A fact that is only there moves into `docs/`, simplified, when its module is reviewed.
-- **Tasks** are in `docs/tasks/`, one file per task with YAML frontmatter, format in its README: not done yet in `backlog/`, finished in `done/`, which do not change.
+- **Tasks** are in `docs/tasks/`, one file per task with YAML frontmatter, format in its README: not done yet in `backlog/`, finished in `done/`, which do not change. Make a task only when the developer asks for one; for a major change or a new feature, propose one first.
 
 ### Working on this repo
 

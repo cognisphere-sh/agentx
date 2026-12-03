@@ -1,6 +1,6 @@
 # Tasks
 
-Work on agentx, one Markdown file per task. A task holds the plan, not the design: the design goes to the module's doc as it is built.
+Work on agentx, one Markdown file per task: a major change or a new feature, never a simple fix. A task holds the plan, not the design: the design goes to the module's doc as it is built.
 
 - `backlog/`: tasks not done yet.
 - `done/`: finished tasks, kept as a record of what stands. The design they produced lives in the module docs. A done task does not change after it is written up, except at a release, when done tasks are cut down, or merged, to what stands.
