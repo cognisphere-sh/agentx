@@ -11,30 +11,107 @@ A project runs as two processes, side by side:
 
 On an Ubuntu server, such as a Contabo VPS, `agentx server` sets the server up and runs both ([how it works](../../documentation/architecture/cli.md#agentx-server)). On a laptop, `agentx dev` runs them with a tunnel ([quick start](quick_start.md)).
 
-## With `agentx server`
+## With `agentx server`, on a Contabo VPS
 
-The project runs as a user of its own with sudo, not as root. On a fresh server that logs you in as root, make one, such as `adduser deploy && usermod -aG sudo deploy`, and log in as that user over SSH from then on: `systemctl --user` needs a login of the user's own, not `su`.
+These steps take a new Contabo VPS to a running project, with its backups in Contabo's Object Storage. On another Ubuntu server, skip what is Contabo's.
 
-Once per server, as that user, install Node and pnpm, then the project:
+### 1. The server, and a user for the project
+
+In [Contabo's panel](https://my.contabo.com), order a Cloud VPS with Ubuntu 24.04: pick it by name in the image list, as the latest LTS may be newer. Set the root password, or add your SSH key, when you order. The server's IP is in Contabo's "Your login data!" email, and under Servers & Hosting in the panel.
+
+Log in as root, bring the system up to date, and make the user the project runs as, with sudo:
 
 ```sh
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt-get install -y nodejs
+ssh root@<server ip>
+apt update && apt upgrade -y
+adduser deploy
+usermod -aG sudo deploy
+rsync --archive --chown=deploy:deploy ~/.ssh /home/deploy     # when you log in with an SSH key
+exit
+```
+
+From then on, log in as that user, `ssh deploy@<server ip>`: `agentx server` refuses to run as root, and `systemctl --user` needs a login of the user's own, not `su`.
+
+### 2. Node, pnpm, git and GitHub's CLI
+
+```sh
+curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
+sudo apt-get install -y nodejs git
 sudo npm install -g pnpm@11
-git clone <the project's repository> && cd <project>
+```
+
+Install GitHub's CLI from GitHub's own apt repository, as [its guide](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) gives: Ubuntu 24.04's `gh` package is a version GitHub says no longer works.
+
+```sh
+(type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
+	&& sudo mkdir -p -m 755 /etc/apt/keyrings \
+	&& out=$(mktemp) && wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	&& cat $out | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null \
+	&& sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+	&& sudo mkdir -p -m 755 /etc/apt/sources.list.d \
+	&& echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+	&& sudo apt update \
+	&& sudo apt install gh -y
+```
+
+### 3. The project, from GitHub
+
+```sh
+gh auth login
+git config --global user.name "<your name>"
+git config --global user.email "<your email>"
+git clone https://github.com/<owner>/<project>.git
+cd <project>
 pnpm install
 ```
 
-Set the server's address in its `agentx/.env`, `AGENTX_PUBLIC_URL=https://<domain>`, the variable `publicUrl` in `agentx/agentx.json` names, and point the domain's DNS A record (and AAAA, if any) at the server. Then, in a terminal (`ssh -t <server>`):
+`gh auth login` asks a few questions: choose GitHub.com, HTTPS, yes to authenticate Git with your GitHub credentials, and to log in with a web browser. It prints a one-time code: open https://github.com/login/device on your own computer and enter it. GitHub takes no password for git: the login gives git a token, so `git clone` and `git pull` work from then on. The name and email are those of the commits you make on the server, such as of what an agent learned ([agents' state](#agents-state)).
+
+### 4. A bucket for the backups
+
+In Contabo's panel:
+
+1. **Storage > Object Storage (Buckets) > Order Object Storage**: a size, in steps of 250 GB, and a region, such as the VPS's. The region gives the bucket's address: `https://eu2.contabostorage.com` for the European Union, `https://usc1.contabostorage.com` for the United States, `https://sin1.contabostorage.com` for Singapore.
+2. **Create Bucket**, on the same page: its name, the region, and the storage you ordered. Leave it private: do not turn on its Public Sharing.
+3. **Account > Security & Access > S3 Object Storage Credentials**: the Access Key and the Secret Key.
+
+### 5. The server's values and its domain
+
+`agentx/.env` is gitignored, so a new clone has none. Write the server's, `nano agentx/.env`:
 
 ```sh
-agentx server setup     # once, and again when the domain changes
-agentx server start
+AGENTX_PUBLIC_URL=https://<domain>
+AGENTX_BACKUP_URL=https://eu2.contabostorage.com/<bucket>/<project>
+AGENTX_BACKUP_ACCESS_KEY=<the Access Key>
+AGENTX_BACKUP_SECRET_KEY=<the Secret Key>
+AGENTX_BACKUP_PASSWORD=<a password: openssl rand -hex 32 makes one>
 ```
 
-Without a global `agentx`, use `pnpm agentx server ...` in the project root. `setup` asks for the sudo password. It keeps the project's services running after you log out, installs Caddy for HTTPS on the domain with a certificate it renews itself, installs the system libraries of the agents' Chrome, logs you in to each model provider the agents lack a login for, and runs `deploy/setup.sh`. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 <server>`, so it completes by itself.
+and every other value `agentx/agentx.json` names, which your laptop's `agentx/.env` lists, such as `COMPOSIO_API_KEY` and each bot's token; for Composio and Telegram, see below which the server needs its own of. `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](../../documentation/architecture/cli.md#backups)).
 
-`start` starts nothing while an agent has no model login, runs `deploy/check.sh`, builds the web app, and runs both as systemd user services, which start at boot and restart after a crash. Caddy sends `/services/*` to the agents and the rest to the web app; the agents' own routes stay off the internet.
+Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
+
+### 6. Set up and start
+
+In a terminal (`ssh -t deploy@<server ip>`), in the project's root:
+
+```sh
+pnpm agentx server setup     # once, and again when the domain or the backups' URL changes
+pnpm agentx server start
+pnpm agentx server status
+```
+
+`setup` asks for the sudo password. It keeps the project's services running after you log out, installs Caddy for HTTPS on the domain with a certificate it renews itself, installs the system libraries of the agents' Chrome, installs restic and makes the backups' repository in the bucket, logs you in to each model provider the agents lack a login for, and runs `deploy/setup.sh`. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 deploy@<server ip>`, so it completes by itself.
+
+`start` starts nothing while an agent has no model login, runs `deploy/check.sh`, builds the web app, and runs both as systemd user services, which start at boot and restart after a crash. Caddy sends `/services/*` to the agents and the rest to the web app; the agents' own routes stay off the internet. It also starts the backups: the first runs at once, then every `backup.everyHours` in `agentx/agentx.json`. Once it has run, `pnpm agentx server restore` lists it.
+
+### 7. Deploy a change
+
+```sh
+git pull
+pnpm install
+pnpm agentx server start
+```
 
 | Command | Does |
 |---|---|
@@ -42,6 +119,7 @@ Without a global `agentx`, use `pnpm agentx server ...` in the project root. `se
 | `agentx server stop` | Stops both and keeps them stopped after a reboot. |
 | `agentx server status` | Whether each runs, with its latest log lines. |
 | `agentx server logs` | Follows both logs; `journalctl` options may follow, such as `--since today`. |
+| `agentx server backup`, `restore` | Backs up `agentx/storage/` now; lists the backups, or puts one back while the agents are stopped ([backups](../../documentation/architecture/cli.md#backups)). |
 
 Write what only your project needs into `deploy/check.sh`, such as a check for a key one of its extensions reads, and `deploy/setup.sh`, such as a system package it uses. A new project has both, as commented stubs.
 
