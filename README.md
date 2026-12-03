@@ -52,7 +52,8 @@ The guides are in [docs/user_guides](docs/user_guides/), starting with the [quic
 ## Repository layout
 
 ```
-.github/                  CI, which tests every pull request and releases a merge to main that raises the version; the pull request template.
+.github/                  CI, which tests every pull request and publishes the version pnpm run release merges; the pull request template.
+CHANGELOG.md              What changes for a user in each release, and what is not released yet.
 CLAUDE.md                 Goals, mental model, and how docs are kept current.
 docs/                     High-level design, one folder per module as in src/, user guides, tasks.
 src/
@@ -67,6 +68,7 @@ src/
     pi/                   Starting Pi, whether the agent's model can be reached, the Pi runner, and pi-package/, which Pi loads into every agent: extensions, and skills such as how to write a workflow.
   coordinator-runtime/    agentx serve: every agent of a project, the API server, with the routes agents call, and the services, agentx's and the project's own, each with its config from agentx.json and the values its "$NAME"s name.
     services/             One folder per service: relay/ (the events agents send), scheduler/ (schedules), composio/ (the agents' Composio sessions, tools and triggers, and Composio's webhook), telegram/ (Telegram bots), webhooks/ (each agent's webhooks, with their signing secrets), api/ (outside APIs that need a secret, with the agents' own).
+scripts/release.mjs       pnpm run release: the pull request that raises the version and puts CHANGELOG.md's Unreleased lines under it.
 test/                     The queue, and end to end the agent's process, agentx serve, agentx dev, Composio and the upgrade, against a fake model and a fake Composio; what agentx server writes.
 templates/                project/ for init-project, agent/ for init-agent.
 ```

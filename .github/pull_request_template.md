@@ -1,5 +1,5 @@
 <!--
-The title becomes the squashed commit on main and the line in the release notes: `feat: …`, `fix: …`, `docs: …` or `chore: …`, saying what changes.
+The title becomes the squashed commit on main: `feat: …`, `fix: …`, `docs: …` or `chore: …`, saying what changes.
 -->
 
 ## What and why
@@ -15,7 +15,6 @@ The title becomes the squashed commit on main and the line in the release notes:
 
 - [ ] The docs match the code, with nothing stale or said twice (CLAUDE.md, "Documentation")
 
-## Release
+## Changelog
 
-- [ ] No release
-- [ ] Releases on merge: `version` in `package.json` is raised (patch, minor or major)
+- [ ] A line under Unreleased in `CHANGELOG.md`, or none, as a user of agentx sees no change. `version` stays as it is: `pnpm run release` raises it.
