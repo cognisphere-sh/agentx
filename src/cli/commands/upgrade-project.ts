@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentFolders, configFile, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project/project-config.js";
 import { agentxDependency, agentxPackage, installedCli, projectAgentX, runCli } from "../project.js";
-import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, printChanges, templateText, writeJson } from "../templates.js";
+import { added, addConfigVariables, addMissingEnv, addMissingKeys, addMissingLines, type Change, envFiles, printChanges, templateText, writeJson } from "../templates.js";
 
 /**
  * Upgrades the project whose root, `agentx/` or `agentx/agents/` is `cwd`. When agentx/ pins a version other than the registry's latest, it installs
@@ -28,12 +28,10 @@ export async function upgradeProject(cwd: string): Promise<number> {
 	const config = projectConfig(agentX);
 	const keys = addMissingKeys(config, JSON.parse(templateText("project/agentx/agentx.json")));
 	if (keys.length > 0) saveProjectConfig(agentX, config);
-	const env = join(agentX, ".env");
 	const gitignore = join(dirname(agentX), ".gitignore");
 	const changes: Change[] = [
 		...added(configFile(agentX), keys),
-		...added(env, addMissingEnv(env, templateText("project/agentx/env"))),
-		...added(env, addConfigVariables(env, config)),
+		...envFiles(agentX).flatMap((env) => [...added(env, addMissingEnv(env, templateText("project/agentx/env"))), ...added(env, addConfigVariables(env, config))]),
 		...added(gitignore, addMissingLines(gitignore, templateText("project/gitignore"))),
 		...agentFolders(agentX).flatMap((name) => upgradeAgent(join(agentX, "agents", name))),
 	];

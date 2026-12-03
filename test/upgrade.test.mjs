@@ -32,6 +32,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 		agentx: { ...agentx, memory: { compaction: { foldNudgeEvery: 0.5, own: true } } },
 	}));
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token\n");
+	// A project from before .env.example.
+	rmSync(join(agentX, ".env.example"));
 	// An agentx.json of an older agentx: no Composio or API token.
 	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["x"] } } };
 	const services = { telegram: { agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } }, api: { shop } };
@@ -62,9 +64,14 @@ test("upgrade-project adds what the templates have and the project and its agent
 	for (const name of ["AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
 	assert.match(env, /\n# The value of services\.api\.shop\.auth\.secret in agentx\.json\.\n# API_SECRET_SHOP=\n/);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
+	// The example is made from the template, with the same lines and no value.
+	const example = readFileSync(join(agentX, ".env.example"), "utf8");
+	for (const name of ["AGENTX_API_TOKEN", "AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(example.split(`# ${name}=\n`).length, 2, name);
+	assert.ok(!example.includes("the-token"));
+	assert.match(first.stdout, /^agentx\/\.env\.example: added API_SECRET_SHOP$/m);
 	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.pi/git/\n`);
 
-	const files = () => [join(project.agent, ".pi", "settings.json"), join(agentX, ".env"), join(root, ".gitignore"), join(agentX, "agentx.json")].map((file) => readFileSync(file, "utf8"));
+	const files = () => [join(project.agent, ".pi", "settings.json"), join(agentX, ".env"), join(agentX, ".env.example"), join(root, ".gitignore"), join(agentX, "agentx.json")].map((file) => readFileSync(file, "utf8"));
 	const before = files();
 	const second = run(root, project.env, "upgrade-project");
 	assert.equal(second.status, 0, second.stderr);

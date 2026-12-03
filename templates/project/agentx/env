@@ -1,16 +1,16 @@
 # The values agentx.json names with "$NAME": what differs from one deployment to the next, such as the project's address, and the secrets of the
 # coordinator (agentx serve) and its services. agentx.json is the same everywhere; each machine, a laptop with agentx dev, a test server or the
-# production server, has its own copy of this file. Only agentx serve reads it; no agent does, and each calls the services through agentx serve.
-# Gitignored; a variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx serve logs each
-# value that is missing when it starts. init-agent adds the lines of each new agent, such as its Telegram bot's
-# token, from @BotFather.
+# production server, has its own agentx/.env, gitignored. agentx/.env.example, checked in, has the same lines with no values: on a new machine, such
+# as a server, copy it to agentx/.env. Only agentx serve reads agentx/.env; no agent does, and each calls the services through agentx serve. A
+# variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx serve logs each value that is
+# missing when it starts. init-agent adds the lines of each new agent to both files, such as its Telegram bot's token, from @BotFather.
 
 # Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and
 # people open the links an agent gives them to submit a secret. agentx dev sets it to its ngrok tunnel's address for its run.
 # AGENTX_PUBLIC_URL=
 
 # The API token. The project's own systems, such as the web app's server, send it as "Authorization: Bearer <token>" to the coordinator's private
-# routes: the agents' state, starting and stopping them, and services' private routes. Without it, those routes answer 503. agentx dev and agentx
+# routes: the agents' state, the list of routes, and services' private routes. Without it, those routes answer 503. agentx dev and agentx
 # server make one; or: openssl rand -hex 32
 # AGENTX_API_TOKEN=
 
