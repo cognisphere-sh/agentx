@@ -17,4 +17,4 @@ The title becomes the squashed commit on main: `feat: …`, `fix: …`, `docs: �
 
 ## Changelog
 
-- [ ] A line under Unreleased in `CHANGELOG.md`, or none, as a user of agentx sees no change. `version` stays as it is: `pnpm run release` raises it.
+- [ ] Its lines under Unreleased in `CHANGELOG.md`, in New Features, Breaking Changes, Added, Changed or Fixed, each ending with a link to this pull request. A breaking change says what to do. `version` stays as it is: `pnpm run release` raises it.
