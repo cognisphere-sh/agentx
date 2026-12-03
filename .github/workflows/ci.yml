@@ -1,6 +1,6 @@
 # Tests every pull request and every push to main. On main, releases the version in package.json when it has no tag yet: to npm, then as a tag
-# and a GitHub release with notes from the pull requests merged since the last one. npm takes a publish only from this file, ci.yml, in the
-# environment npm: renaming either stops releases (docs/user_guides/develop_agentx.md).
+# and a GitHub release with the version's notes in CHANGELOG.md, which pnpm run release puts there. npm takes a publish only from this file, ci.yml,
+# in the environment npm: renaming either stops releases (docs/user_guides/develop_agentx.md).
 
 name: CI
 
@@ -60,13 +60,12 @@ jobs:
       TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0 # the earlier tags
-      # The last release's tag, where the notes start: found before anything is published, so a missing one stops the release here.
-      - id: previous
+      # The release's notes, the lines under its version's heading in CHANGELOG.md: found before anything is published, so a version with none
+      # stops the release here.
+      - name: Notes
         run: |
-          tag="$(git describe --tags --abbrev=0 --match 'v*')"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          awk -v v="${TAG#v}" '$0 == "## " v || index($0, "## " v " ") == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "CHANGELOG.md has no notes under ## ${TAG#v}."; exit 1; fi
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -83,5 +82,4 @@ jobs:
       - name: Tag and release
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIOUS: ${{ steps.previous.outputs.tag }}
-        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes --notes-start-tag "$PREVIOUS"
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
