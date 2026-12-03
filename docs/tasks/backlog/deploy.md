@@ -65,7 +65,7 @@ Telegram sends a bot's messages to one place: `agentx dev` points each bot at th
 `agentx` runs on Node, so it cannot install Node. The guide gives:
 
 ```sh
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
 sudo apt-get install -y nodejs
 sudo npm install -g pnpm@11
 ```
@@ -76,7 +76,7 @@ then `git clone` the project, `pnpm install`, set `publicUrl` in `agentx/agentx.
 
 Run as the user who runs the app, in a terminal (`ssh -t <server>`; for a provider whose sign-in ends on a local port, forward it too, such as `-L 1455:127.0.0.1:1455` for ChatGPT's, so the sign-in completes by itself); it asks for the sudo password itself and refuses to run as root. Running it again changes only what differs. In order:
 
-1. Checks Node (at least 24.12, agentx's `engines`) and pnpm, and prints the commands above when either is missing.
+1. Checks Node (at least 26, agentx's `engines`) and pnpm, and prints the commands above when either is missing.
 2. DNS: `systemd-resolved` also asks 1.1.1.1 and 8.8.8.8, since the provider's resolvers can be slow or not answer, which times out logins and API calls.
 3. Lingering: `loginctl enable-linger`.
 4. Checks that `publicUrl` is `https://<domain>` with no port or path, and that the domain resolves to this VPS only, as Let's Encrypt requires.
@@ -120,7 +120,7 @@ A missing file is skipped, as in a project made before these commands: `upgrade-
 ## To decide while building
 
 - Whether `install --with-deps` asks for `sudo` itself or must run under it, and that Chrome still lands in the user's home, not root's. agent-browser ships no source to check. On ARM64, which Chrome for Testing does not build for, `setup` says to install Chromium as the browser guide does; Contabo's VPSes are x86-64.
-- Verify on a fresh Contabo VPS what this plan takes from memory: its Ubuntu version, NodeSource's `setup_24.x`, ngrok's local API for the tunnel's address, Corepack leaving Node after 24, and pm2's stop defaults.
+- Verify on a fresh Contabo VPS what this plan takes from memory: its Ubuntu version, NodeSource's `setup_26.x`, ngrok's local API for the tunnel's address, Corepack leaving Node after 24, and pm2's stop defaults.
 
 ## Docs when built
 
