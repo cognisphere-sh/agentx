@@ -9,7 +9,7 @@ Every command but `init-project` runs in the project root, `agentx/` or `agentx/
 | Command | Does |
 |---|---|
 | `agentx init-project [name]` | Creates `<name>/` from the project template, or fills the current directory if it is empty. Pins agentx at its own version and runs `git init`, so Pi loads no skills from the folders above ([Pi reference](agent-runtime/pi-reference.md#skills-discovery)). |
-| `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), a Composio user id `<name>@<project>` and the variable for its Telegram bot's token, and adds a commented-out line to `agentx/.env` for each new variable. |
+| `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), a Composio user id `<name>@<project>` and the variable for its Telegram bot's token, and adds a commented-out line to `agentx/.env` and `agentx/.env.example` for each new variable. |
 | `agentx upgrade-project` | Installs the latest agentx, then lets that copy add what its templates have and the project lacks ([below](#design)). Prints each change. |
 | `agentx login [<provider>] [--api-key] [--no-browser]` | Logs the project in to a model provider with Pi's own login, which every agent uses. With no provider, to each `defaultProvider` the agents name. `--api-key` saves a key instead; `--no-browser` signs in without a browser. |
 | `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1:3100` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
@@ -30,6 +30,7 @@ my-project/
   agentx/               the agents; its own package, which pins agentx
     agentx.json         the project's config, the same on every machine
     .env                this machine's values for the "$NAME"s in agentx.json, each commented out with what it is for; gitignored
+    .env.example        the same lines with no values, checked in: a new machine copies it to .env
     .pi/                Pi's directory, shared by all agents; gitignored
     agents/<name>/      one folder per agent
     services/           the project's own coordinator services
@@ -142,7 +143,7 @@ In Contabo's panel:
 
 ##### 5. The server's values and its domain
 
-`agentx/.env` is gitignored, so a new clone has none. Write the server's, `nano agentx/.env`:
+`agentx/.env` is gitignored, so a clone has none, but it has `agentx/.env.example`, with a line for each value and no value. Copy it, then set the server's values, `cp agentx/.env.example agentx/.env && nano agentx/.env`:
 
 ```sh
 AGENTX_PUBLIC_URL=https://<domain>
@@ -152,7 +153,7 @@ AGENTX_BACKUP_SECRET_KEY=<the Secret Key>
 AGENTX_BACKUP_PASSWORD=<a password: openssl rand -hex 32 makes one>
 ```
 
-Add every other value `agentx/agentx.json` names, which your laptop's `agentx/.env` lists, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](#backups)).
+Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](#backups)).
 
 Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
 
@@ -243,7 +244,7 @@ Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as 
 - **For people only.** The CLI refuses to run inside an agent's processes, and no command gives an agent an event: a person reaches an agent through the coordinator's services, such as Telegram. The runtimes never import the CLI.
 - **The pinned copy does the work.** Any `agentx` hands over to the copy installed in the project's `agentx/`, so a project runs its own agentx, Pi and templates. In a fresh clone, run `pnpm install` first.
 - **One shape for every command.** A function of its directory and arguments, in its own file. It throws an `Error` for the user; only the entry point prints it and exits.
-- **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env` and `.gitignore`, or those files. The one value it changes is a Pi package's version, to the one the template pins. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
+- **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env`, `agentx/.env.example` and `.gitignore`, or those files. The one value it changes is a Pi package's version, to the one the template pins. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
 - **Running a project is agentx's.** `dev` and `server` hold the steps every project needs, so each fix comes with agentx. What one project alone needs goes in `deploy/check.sh`, such as a check for a key one of its extensions reads, and `deploy/setup.sh`, such as a system package it uses. A new project has both, as commented stubs.
 
 ## Limits

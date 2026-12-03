@@ -7,7 +7,7 @@ import { nameRule } from "../../contract/event-and-inbox.js";
 import { configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project/project-config.js";
 import { ensureStorage } from "../../coordinator-runtime/agents/central-storage.js";
 import { projectAgentX } from "../project.js";
-import { addConfigVariables, copyTemplate } from "../templates.js";
+import { addConfigVariables, copyTemplate, envFiles } from "../templates.js";
 
 // The toolkits a new agent may use in Composio, which its developer edits in its entry; "*" enables every toolkit.
 const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"];
@@ -35,7 +35,7 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	// Its Telegram bot, by a token of its own that agentx/.env holds: it has none until the token is set and a chat is listed.
 	((services.telegram ??= {}).agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [] };
 	saveProjectConfig(agentX, config);
-	addConfigVariables(join(agentX, ".env"), config);
+	for (const file of envFiles(agentX)) addConfigVariables(file, config);
 	console.log(`Created ${root}
 
 Next:

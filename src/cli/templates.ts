@@ -1,7 +1,7 @@
 // The harness's templates (templates/project, templates/agent): copies one into a new directory, and brings a project's or an agent's files up to them.
 // An upgrade adds what a template has and the file lacks, and never changes or removes what is there, so it can run any number of times.
 
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ProjectConfig } from "../coordinator-runtime/project/project-config.js";
@@ -16,14 +16,22 @@ export const writeJson = (file: string, value: unknown) => writeFileSync(file, `
 /** The template files that are copied with a dot before their name: npm drops `.gitignore` files from published packages, and may drop `.env` files. */
 const dotted = ["gitignore", "env"];
 
-/** Copies `templates/<template>` to `target`, which must be missing or empty, naming each `env` and `gitignore` file `.env` and `.gitignore`. */
+/**
+ * Copies `templates/<template>` to `target`, which must be missing or empty, naming each `env` and `gitignore` file `.env` and `.gitignore`. An `env` file
+ * is also copied as `.env.example`, which git keeps, as `.env` is gitignored.
+ */
 export function copyTemplate(template: string, target: string): void {
 	if (existsSync(target) && readdirSync(target).length > 0) throw new Error(`${target} already exists and is not empty`);
 	cpSync(join(harnessRoot, "templates", template), target, { recursive: true });
 	for (const file of readdirSync(target, { recursive: true, encoding: "utf8" })) {
-		if (dotted.includes(basename(file))) renameSync(join(target, file), join(target, dirname(file), `.${basename(file)}`));
+		if (!dotted.includes(basename(file))) continue;
+		if (basename(file) === "env") copyFileSync(join(target, file), join(target, dirname(file), ".env.example"));
+		renameSync(join(target, file), join(target, dirname(file), `.${basename(file)}`));
 	}
 }
+
+/** The project's two env files in `agentX`: `.env`, this machine's values, gitignored, and `.env.example`, the same lines with no values, checked in. */
+export const envFiles = (agentX: string) => [join(agentX, ".env"), join(agentX, ".env.example")];
 
 /** What an upgrade changed: the file, and what it added or changed in it. */
 export type Change = [file: string, change: string];

@@ -510,7 +510,7 @@ test("every command but init-project runs the agentx the project installed, and 
 	assert.match(said, /stopped/);
 });
 
-test("init-agent takes only names of letters, digits and dashes, lists the agent with its Telegram bot and a line in agentx/.env for its token, and init-project says when git init fails", async () => {
+test("init-agent takes only names of letters, digits and dashes, lists the agent with its Telegram bot and a line for its token in agentx/.env and agentx/.env.example, which git keeps, and init-project says when git init fails", async () => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
 	for (const name of ["../escape", "a/b", "under_score"]) {
@@ -525,8 +525,13 @@ test("init-agent takes only names of letters, digits and dashes, lists the agent
 	assert.deepEqual(config.agents["second-agent-2"], { description: "", env: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
 	// Each with its Telegram bot, by a token of its own, which agentx/.env has one commented-out line for.
 	assert.deepEqual(config.services.telegram.agents["second-agent-2"], { botToken: "$TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", chats: [] });
-	const env = readFileSync(join(root, "agentx", ".env"), "utf8");
-	for (const name of ["TELEGRAM_BOT_TOKEN_MAIN", "TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", "COMPOSIO_API_KEY"]) assert.equal(env.split(`\n# ${name}=\n`).length, 2, name);
+	for (const file of [".env", ".env.example"]) {
+		const env = readFileSync(join(root, "agentx", file), "utf8");
+		for (const name of ["TELEGRAM_BOT_TOKEN_MAIN", "TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", "COMPOSIO_API_KEY"]) assert.equal(env.split(`\n# ${name}=\n`).length, 2, `${file}: ${name}`);
+	}
+	// The project's git ignores agentx/.env, with this machine's values, and keeps agentx/.env.example.
+	const ignored = (file) => spawnSync("git", ["check-ignore", "-q", join("agentx", file)], { cwd: root }).status === 0;
+	assert.deepEqual([ignored(".env"), ignored(".env.example")], [true, false]);
 	// No git on the PATH.
 	const noGit = await agentx({ agent: dirname(root), env: { ...project.env, PATH: "" } }, ["init-project", "without-git"]);
 	assert.equal(noGit.status, 1);

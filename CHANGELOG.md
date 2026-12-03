@@ -18,6 +18,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Added
 
+- `agentx/.env.example`, checked in, with the lines of `agentx/.env` and no values, for a new machine to copy. `init-project`, `init-agent` and `upgrade-project` keep it up to date, as they do `agentx/.env`. ([#12](https://github.com/cognisphere-sh/agentx/pull/12))
 - `CHANGELOG.md`, and `pnpm run release patch|minor|major`, which publishes what it lists under Unreleased as the next version. ([#8](https://github.com/cognisphere-sh/agentx/pull/8))
 
 ### Changed
@@ -28,6 +29,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Fixed
 
+- A new project's `agentx/.env` no longer says the API token's routes start and stop agents, and the example in its `deploy/check.sh` reads `agentx/.env`, as an agent has no `.env` of its own. ([#12](https://github.com/cognisphere-sh/agentx/pull/12))
 - The server guide installs Node 26, which agentx needs, not Node 24. ([#9](https://github.com/cognisphere-sh/agentx/pull/9))
 - The heartbeat tests no longer fail now and then: their stand-in processes write the heartbeat as an agent's process does. ([#7](https://github.com/cognisphere-sh/agentx/pull/7))
 
