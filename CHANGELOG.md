@@ -18,7 +18,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Added
 
-- A Telegram event says `mentions-bot: true` when the message tags the bot by its `@username`, so an agent's router can tell a message to the bot from people's talk without knowing the bot's name. The service asks Telegram for the bot's username with `getMe` at start.
+- A Telegram event says `mentions-bot: true` when the message tags the bot by its `@username`, so an agent's router can tell a message to the bot from people's talk without knowing the bot's name. The service asks Telegram for the bot's username with `getMe` at start. ([#16](https://github.com/cognisphere-sh/agentx/pull/16))
 
 ### Changed
 
