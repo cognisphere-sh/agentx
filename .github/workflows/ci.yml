@@ -1,6 +1,6 @@
 # Tests every pull request and every push to main. On main, releases the version in package.json when it has no tag yet: to npm, then as a tag
 # and a GitHub release with the version's notes in CHANGELOG.md, which pnpm run release puts there. npm takes a publish only from this file, ci.yml,
-# in the environment npm: renaming either stops releases (docs/user_guides/develop_agentx.md).
+# in the environment npm: renaming either stops releases (docs/develop.md).
 
 name: CI
 

@@ -4,6 +4,11 @@ Gives each agent webhooks: URLs that an outside service calls when something hap
 
 The code is `src/coordinator-runtime/services/webhooks/`: `webhooks.ts`, the service, and `hooks.ts`, the agent's file of webhooks and this machine's tokens. The model's instructions are the `webhooks` skill ([`SKILL.md`](../../../../src/agent-runtime/pi/pi-package/skills/webhooks/SKILL.md)).
 
+## Set it up
+
+1. Set the project's `publicUrl`, and forward `/services/webhooks/` to `agentx serve` from the internet, as `agentx server` and `agentx dev` do.
+2. Ask the agent in plain words, such as "tell me each time a Retell call ends". It writes the workflow, makes the webhook, and sets its URL at Retell, with its Composio tool or an [API](api.md) whose key a person gives it.
+
 ## Config
 
 None of its own: nothing goes under `services.webhooks` in `agentx.json`.

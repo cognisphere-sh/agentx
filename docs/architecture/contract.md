@@ -42,7 +42,7 @@ The project's one always-running process, started by `agentx serve`, `agentx dev
 2. It starts its services one at a time. One that fails to start is off; the rest go on.
 3. It opens its API on `127.0.0.1`, port 3100 by default.
 4. It writes each agent's `agent.json`, then starts each agent.
-5. **Stop.** On SIGTERM every agent drains; on SIGINT every agent stops now. Once they have ended, it stops its services, last started first, and closes the API.
+5. **Stop.** On SIGTERM every agent drains; on SIGINT, also during a drain, every agent stops now. Once they have ended, it stops its services, last started first, closes the API, and exits 0.
 
 Nothing in agentx restarts the coordinator. On a server, systemd starts it at boot and after a crash.
 

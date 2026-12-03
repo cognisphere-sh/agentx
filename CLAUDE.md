@@ -2,7 +2,7 @@
 
 ## Project
 
-agentx is a meta harness around the [pi coding agent](https://github.com/earendil-works/pi): the npm package `@cognisphere-sh/agentx`, with the command `agentx`. What it is, its design goals and how it works are in [documentation/README.md](documentation/README.md), and nowhere else.
+agentx is a meta harness around the [pi coding agent](https://github.com/earendil-works/pi): the npm package `@cognisphere-sh/agentx`, with the command `agentx`. What it is, its design goals and how it works are in [docs/README.md](docs/README.md), and nowhere else.
 
 ### Where things are
 
@@ -10,40 +10,40 @@ Each module's doc is the only place its facts are written. This table only point
 
 | Code | Is | Doc |
 |---|---|---|
-| `src/cli/` | The developer's commands | [cli.md](documentation/architecture/cli.md) |
-| `templates/` | The project and the agent that the CLI creates | [cli.md](documentation/architecture/cli.md#the-project) |
-| `src/contract/` | What the coordinator and an agent agree on: the files in an agent's storage, and an event with its inbox. Both runtimes import it; they import nothing of each other. Read it first | [contract.md](documentation/architecture/contract.md) |
-| `src/agent-runtime/` | What runs one agent | [runtime.md](documentation/architecture/agent-runtime/runtime.md) |
-| `src/agent-runtime/events/` | The inbox, the queue, the router loop | [events.md](documentation/architecture/agent-runtime/events.md) |
-| `src/agent-runtime/workflows/` | Events handled by a script | [workflows.md](documentation/architecture/agent-runtime/workflows.md) |
-| `src/agent-runtime/pi/` | The Pi runner: a Pi process per thread | [pi.md](documentation/architecture/agent-runtime/pi.md) |
-| `src/agent-runtime/pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills | [pi-package.md](documentation/architecture/agent-runtime/pi-package.md) |
-| `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | [runtime.md](documentation/architecture/coordinator-runtime/runtime.md) |
-| `src/coordinator-runtime/agents/` | Keeps the agents running and writes into their storage | [agents.md](documentation/architecture/coordinator-runtime/agents.md) |
-| `src/coordinator-runtime/services/` | A service's contract, what services share, and agentx's six | [services.md](documentation/architecture/coordinator-runtime/services/services.md), and a file for each service beside it |
-| `test/` | Tests, against the built `dist/`, with a fake model | |
+| `src/cli/` | The developer's commands | [cli.md](docs/architecture/cli.md) |
+| `templates/` | The project and the agent that the CLI creates | [cli.md](docs/architecture/cli.md#the-project) |
+| `src/contract/` | What the coordinator and an agent agree on: the files in an agent's storage, and an event with its inbox. Both runtimes import it; they import nothing of each other. Read it first | [contract.md](docs/architecture/contract.md) |
+| `src/agent-runtime/` | What runs one agent | [runtime.md](docs/architecture/agent-runtime/runtime.md) |
+| `src/agent-runtime/events/` | The inbox, the queue, the router loop | [events.md](docs/architecture/agent-runtime/events.md) |
+| `src/agent-runtime/workflows/` | Events handled by a script | [workflows.md](docs/architecture/agent-runtime/workflows.md) |
+| `src/agent-runtime/pi/` | The Pi runner: a Pi process per thread | [pi.md](docs/architecture/agent-runtime/pi.md) |
+| `src/agent-runtime/pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills | [pi-package.md](docs/architecture/agent-runtime/pi-package.md) |
+| `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | [runtime.md](docs/architecture/coordinator-runtime/runtime.md) |
+| `src/coordinator-runtime/agents/` | Keeps the agents running and writes into their storage | [agents.md](docs/architecture/coordinator-runtime/agents.md) |
+| `src/coordinator-runtime/services/` | A service's contract, what services share, and agentx's six | [services.md](docs/architecture/coordinator-runtime/services/services.md), and a file for each service beside it |
+| `test/` | Tests, against the built `dist/`, with a fake model | [develop.md](docs/develop.md#tests) |
 
 ### Documentation
 
 Docs are part of every change. A change is not done until the docs match the code.
 
-The docs are in `documentation/`: one `README.md` (what agentx is, the quick start, the design, links) and `architecture/`, with a file per module: `cli.md`, and a folder for a module that has independent modules of its own, such as `agent-runtime/`, with a file for each, named after it (`runtime.md` for what they share). A file says what a person uses first, then how it works.
+The docs are in `docs/`: one `README.md` (what agentx is, the quick start, the design, links), `develop.md` (working on agentx itself), `tasks/`, and `architecture/`, with a file per module: `cli.md`, and a folder for a module that has independent modules of its own, such as `agent-runtime/`, with a file for each, named after it (`runtime.md` for what they share). A file says what a person uses first, then how it works.
 
 - **One source of truth.** Each fact is written in one file. Every other file, this one included, names the thing or links to it. A change to a module changes that module's file and no other.
 - **Few files.** A new part of a module is a section in the module's file, not a new file.
 - **No decision log and no history.** A file says its design in a few lines, as it is; git keeps how it got there.
 - **This file holds rules and pointers**, no design: the table above gets a row or a link when a module's doc moves, and nothing more.
-- **The old docs**, `docs/architecture/`, `docs/high_level_design.md`, `docs/user_guides/` and `docs/README.md`, are being moved into `documentation/` module by module, and deleted when that is done. Do not update them. A module's doc moves when the module is reviewed.
-- **Tasks** stay in `docs/tasks/`, one file per task with YAML frontmatter, format in its README: not done yet in `backlog/`, finished in `done/`, which do not change.
+- **The archive**, `docs_archived/`, holds the old docs and the tasks before `docs/tasks/`, as they were. Never edit it. A fact that is only there moves into `docs/`, simplified, when its module is reviewed.
+- **Tasks** are in `docs/tasks/`, one file per task with YAML frontmatter, format in its README: not done yet in `backlog/`, finished in `done/`, which do not change.
 
 ### Working on this repo
 
-- Read [documentation/README.md](documentation/README.md) first, then the doc of the module you change; for a module not moved yet, its old doc in `docs/architecture/`.
-- Check Pi's behavior in its source or docs (`node_modules/@earendil-works/pi-coding-agent`) before relying on it, and record what we rely on in the [Pi reference](documentation/architecture/agent-runtime/pi-reference.md).
+- Read [docs/README.md](docs/README.md) first, then the doc of the module you change; for a module not moved yet, its old doc in `docs_archived/architecture/`.
+- Check Pi's behavior in its source or docs (`node_modules/@earendil-works/pi-coding-agent`) before relying on it, and record what we rely on in the [Pi reference](docs/architecture/agent-runtime/pi-reference.md).
 - Code: TypeScript, ESM, Node >= 26, tabs. One concept per file, a first-line comment saying what the file is for, a one-line doc comment on every export. Comments explain why, not what. No `any`, no inline imports. Exact dependency versions.
 - After code changes: `pnpm run check`, and `pnpm test` when the queue, the agent's process, `agentx serve` or the Pi package changed. `pnpm run build` writes `dist/`, which the CLI runs from.
 - Instructions, the CLI's hints and the docs use pnpm, and name the command itself (`agentx dev`), not a package script.
-- Every change reaches `main` through a pull request from a branch of its own, with its lines under Unreleased in [CHANGELOG.md](CHANGELOG.md), each linking the pull request, a breaking change under Breaking Changes. `pnpm run release` publishes them as a version ([develop agentx](docs/user_guides/develop_agentx.md#branches-pull-requests-and-releases)).
+- Every change reaches `main` through a pull request from a branch of its own, with its lines under Unreleased in [CHANGELOG.md](CHANGELOG.md), each linking the pull request, a breaking change under Breaking Changes. `pnpm run release` publishes them as a version ([develop agentx](docs/develop.md#branches-pull-requests-and-releases)).
 - Never commit unless asked.
 
 ---

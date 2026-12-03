@@ -26,10 +26,10 @@ my-project/
   package.json          scripts: install (both packages and the agents' Chrome), dev, build, agentx
   .gitignore
   deploy/               check.sh and setup.sh, the project's own steps
-  web/                  the Next.js app; its own package
+  web/                  the Next.js app, with GET /api/health; its own package
   agentx/               the agents; its own package, which pins agentx
     agentx.json         the project's config, the same on every machine
-    .env                this machine's values for the "$NAME"s in agentx.json; gitignored
+    .env                this machine's values for the "$NAME"s in agentx.json, each commented out with what it is for; gitignored
     .pi/                Pi's directory, shared by all agents; gitignored
     agents/<name>/      one folder per agent
     services/           the project's own coordinator services
@@ -37,7 +37,7 @@ my-project/
     .backup/            what backups use on a server; gitignored
 ```
 
-What `init-agent` creates from `templates/agent/` ([the agent directory](../../docs/architecture/agent-runtime/agent/README.md)):
+What `init-agent` creates from `templates/agent/` ([the agent directory](../../docs_archived/architecture/agent-runtime/agent/README.md)):
 
 ```
 agents/<name>/
@@ -58,7 +58,7 @@ A project is two processes: the agents (`agentx serve`) and the web app (`next`)
 Before they start the project, both check:
 
 - **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`. The login is the project's, in `agentx/.pi/auth.json`, checked and made with Pi's own `auth check` and `auth login`. A missing one runs Pi's login (with `--no-browser` over SSH). While it is still missing, or with no terminal to log in, nothing starts. An agent that names no provider runs on any login ([Pi reference](agent-runtime/pi-reference.md#config-locations)), so the project must have at least one. With none, the login is to the provider the agent template names.
-- **The API token.** They make it in `agentx/.env` when it is missing.
+- **The API token.** They make it in `agentx/.env` when it is missing. Give it to the web app's server yourself: neither command does.
 
 A missing service key stops nothing: the coordinator logs it, and that service alone is off.
 
@@ -74,13 +74,115 @@ Ctrl-C stops everything at once ([what that means for running work](agent-runtim
 
 ### `agentx server`
 
-For Ubuntu. Run it as the project's user, without sudo; it calls `sudo` when it needs root. Caddy serves HTTPS. The agents and the web app are systemd user services, `<project>-agents` and `<project>-web`, which restart after a crash. The [server guide](../../docs/user_guides/run_on_a_server.md) says what a server needs first.
+For Ubuntu. Run it as the project's user, without sudo; it calls `sudo` when it needs root. Caddy serves HTTPS. The agents and the web app are systemd user services, `<project>-agents` and `<project>-web`, which restart after a crash.
+
+#### On a Contabo VPS, step by step
+
+These steps take a new Contabo VPS to a running project, with its backups in Contabo's Object Storage. On another Ubuntu server, skip what is Contabo's.
+
+##### 1. The server, and a user for the project
+
+In [Contabo's panel](https://my.contabo.com), order a Cloud VPS with Ubuntu 24.04: pick it by name in the image list, as the latest LTS may be newer. Set the root password, or add your SSH key, when you order. The server's IP is in Contabo's "Your login data!" email, and under Servers & Hosting in the panel.
+
+Log in as root, bring the system up to date, and make the user the project runs as, with sudo:
+
+```sh
+ssh root@<server ip>
+apt update && apt upgrade -y
+adduser deploy
+usermod -aG sudo deploy
+rsync --archive --chown=deploy:deploy ~/.ssh /home/deploy     # when you log in with an SSH key
+exit
+```
+
+From then on, log in as that user, `ssh deploy@<server ip>`: `agentx server` refuses to run as root, and `systemctl --user` needs a login of the user's own, not `su`.
+
+##### 2. Node, pnpm, git and GitHub's CLI
+
+```sh
+curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
+sudo apt-get install -y nodejs git
+sudo npm install -g pnpm@11
+```
+
+Install GitHub's CLI from GitHub's own apt repository, as [its guide](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) gives: Ubuntu 24.04's `gh` package is a version GitHub says no longer works.
+
+```sh
+(type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
+	&& sudo mkdir -p -m 755 /etc/apt/keyrings \
+	&& out=$(mktemp) && wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	&& cat $out | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null \
+	&& sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+	&& sudo mkdir -p -m 755 /etc/apt/sources.list.d \
+	&& echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+	&& sudo apt update \
+	&& sudo apt install gh -y
+```
+
+##### 3. The project, from GitHub
+
+```sh
+gh auth login
+git config --global user.name "<your name>"
+git config --global user.email "<your email>"
+git clone https://github.com/<owner>/<project>.git
+cd <project>
+pnpm install
+```
+
+`gh auth login` asks a few questions: choose GitHub.com, HTTPS, yes to authenticate Git with your GitHub credentials, and to log in with a web browser. It prints a one-time code: open https://github.com/login/device on your own computer and enter it. GitHub takes no password for git: the login gives git a token, so `git clone` and `git pull` work from then on. The name and email are those of the commits you make on the server, such as of what the agents learned ([limits](#limits)).
+
+##### 4. A bucket for the backups
+
+In Contabo's panel:
+
+1. **Storage > Object Storage (Buckets) > Order Object Storage**: a size, in steps of 250 GB, and a region, such as the VPS's. The region gives the bucket's address: `https://eu2.contabostorage.com` for the European Union, `https://usc1.contabostorage.com` for the United States, `https://sin1.contabostorage.com` for Singapore.
+2. **Create Bucket**, on the same page: its name, the region, and the storage you ordered. Leave it private: do not turn on its Public Sharing.
+3. **Account > Security & Access > S3 Object Storage Credentials**: the Access Key and the Secret Key.
+
+##### 5. The server's values and its domain
+
+`agentx/.env` is gitignored, so a new clone has none. Write the server's, `nano agentx/.env`:
+
+```sh
+AGENTX_PUBLIC_URL=https://<domain>
+AGENTX_BACKUP_URL=https://eu2.contabostorage.com/<bucket>/<project>
+AGENTX_BACKUP_ACCESS_KEY=<the Access Key>
+AGENTX_BACKUP_SECRET_KEY=<the Secret Key>
+AGENTX_BACKUP_PASSWORD=<a password: openssl rand -hex 32 makes one>
+```
+
+Add every other value `agentx/agentx.json` names, which your laptop's `agentx/.env` lists, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket. The password encrypts the backups: keep a copy off the server, as without it no backup can be restored ([backups](#backups)).
+
+Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
+
+##### 6. Set up and start
+
+In a terminal (`ssh -t deploy@<server ip>`), in the project's root:
+
+```sh
+pnpm agentx server setup     # once, and again when the domain or the backups' URL changes
+pnpm agentx server start
+pnpm agentx server status
+```
+
+`setup` asks for the sudo password, and logs you in to each model provider the agents lack a login for. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 deploy@<server ip>`, so it completes by itself. What each action does is [below](#what-each-action-does). `start` also starts the backups: once the first has run, `pnpm agentx server restore` lists it.
+
+##### 7. Deploy a change
+
+```sh
+git pull
+pnpm install
+pnpm agentx server start
+```
+
+#### What each action does
 
 <a id="setup"></a>
 
 | Action | Does |
 |---|---|
-| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot; Caddy, with a certificate for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here; the system libraries of the agents' Chrome; restic and the [backups'](#backups) repository; the logins and the token; then `deploy/setup.sh`. |
+| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here; the system libraries of the agents' Chrome; restic and the [backups'](#backups) repository; the logins and the token; then `deploy/setup.sh`. |
 | `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services. Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
 | `stop [--force]` | Stops both and the backups' timer, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services and the backups with their latest log lines. |
@@ -88,7 +190,7 @@ For Ubuntu. Run it as the project's user, without sudo; it calls `sudo` when it 
 | `backup` | Backs up `agentx/storage/` now. Refuses while a backup or a restore runs. |
 | `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its ID or `latest`. Refuses while the agents, the backups' timer or a backup run, and asks first unless `--yes`. |
 
-Caddy sends `/services/*` to the agents, on `127.0.0.1:3100`, and everything else to the web app, on `127.0.0.1:3000`. A deploy is `git pull`, `pnpm install`, `agentx server start`.
+Caddy sends `/services/*` to the agents, on `127.0.0.1:3100`, and everything else to the web app, on `127.0.0.1:3000`. The coordinator's own routes, such as `/agents`, stay off the internet.
 
 ### Backups
 
@@ -118,13 +220,31 @@ A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such 
 - **Only what changed is uploaded.** restic uploads each piece of a file once; forgetting a backup deletes the pieces no kept backup uses. A lock that a killed backup left in the bucket is removed by the next.
 - **A restore.** `agentx server stop`, then `agentx server restore` to list the backups, `agentx server restore <ID>`, and `agentx server start`. It restores into `agentx/.backup/restoring/`, puts each database in its place, then moves the storage it replaces to `agentx/.backup/storage-<time>/`, which it never deletes. On a new server: clone, `pnpm install`, set the backup's values in `agentx/.env` with the old password, `agentx server setup`, then restore and start.
 
+### On another host
+
+Run the two processes as two services of the host, which starts each again after a crash, such as with systemd's `Restart=` or Docker's restart policy:
+
+| Process | Command, from the project root |
+|---|---|
+| The agents | `node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve`: the pinned agentx, started directly, so no package manager sits in between and `agentx serve` gets the stop signal itself |
+| The web app | `next start` in `web/` |
+
+A stop lets running work finish ([the coordinator](contract.md#the-coordinator)) only if the signal reaches `agentx serve` alone, and the host waits long enough:
+
+- **systemd** signals every process of the service at once by default, which aborts each run. Set `KillMode=mixed`, and `TimeoutStopSec` to the longest you will wait; `agentx server` sets 10 minutes.
+- **Docker** signals the container's first process and waits `stop_grace_period`. Set `init: true`.
+
+Put a reverse proxy, such as Caddy or nginx, in front of [the API server](coordinator-runtime/runtime.md#the-api-server) for TLS, and forward only `/services/*` to it from the internet. Point the host's health check at [`GET /health`](coordinator-runtime/runtime.md#the-api-server), and a monitor that alerts a person at [`GET /agents`](coordinator-runtime/agents.md#how-each-agent-is), with the API token: set `AGENTX_API_TOKEN` in `agentx/.env` yourself, as only `agentx dev` and `agentx server` make it.
+
+Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as on a persistent volume, and back up the storage ([limits](#limits)): everything else comes from git.
+
 ## Design
 
 - **For people only.** The CLI refuses to run inside an agent's processes, and no command gives an agent an event: a person reaches an agent through the coordinator's services, such as Telegram. The runtimes never import the CLI.
 - **The pinned copy does the work.** Any `agentx` hands over to the copy installed in the project's `agentx/`, so a project runs its own agentx, Pi and templates. In a fresh clone, run `pnpm install` first.
 - **One shape for every command.** A function of its directory and arguments, in its own file. It throws an `Error` for the user; only the entry point prints it and exits.
 - **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env` and `.gitignore`, or those files. The one value it changes is a Pi package's version, to the one the template pins. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
-- **Running a project is agentx's.** `dev` and `server` hold the steps every project needs, so each fix comes with agentx. What one project alone needs goes in `deploy/check.sh` and `deploy/setup.sh`.
+- **Running a project is agentx's.** `dev` and `server` hold the steps every project needs, so each fix comes with agentx. What one project alone needs goes in `deploy/check.sh`, such as a check for a key one of its extensions reads, and `deploy/setup.sh`, such as a system package it uses. A new project has both, as commented stubs.
 
 ## Limits
 
@@ -133,3 +253,4 @@ A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such 
 - `server start` builds into `web/.next` while the old app serves it, so pages may fail until the app restarts.
 - A failed backup shows only in `status` and `logs`: nothing sends word of it.
 - A backup holds `agentx/storage/` only. The model login, in `agentx/.pi/`, and `agentx/.env` are the server's own: keep their values elsewhere.
+- What the agents learn goes into their `.pi/knowledge/`, which is checked in, so no backup holds it: commit and push it from the server.

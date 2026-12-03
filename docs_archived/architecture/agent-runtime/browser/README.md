@@ -29,7 +29,7 @@ The browser runs in agent-browser's background process, which outlives the comma
 ## Setup
 
 - **Chrome.** The project's `install` script runs `agent-browser install`, which downloads the Chrome for Testing build this agent-browser expects into `~/.agent-browser/browsers/`, once per machine and user. The skill tells the agent to run it too when a command says Chrome is missing.
-- **Linux.** Chrome needs system libraries, which need root: `agentx server setup` installs them ([CLI](../../../../documentation/architecture/cli.md#setup)). Chrome for Testing has no Linux ARM64 build: there, install Chromium from the system's packages and set `AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium` in the agent's `.env`.
+- **Linux.** Chrome needs system libraries, which need root: `agentx server setup` installs them ([CLI](../../../../docs/architecture/cli.md#setup)). Chrome for Testing has no Linux ARM64 build: there, install Chromium from the system's packages and set `AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium` in the agent's `.env`.
 
 [Give an agent a browser](../../../user_guides/give_an_agent_a_browser.md) shows how to use it.
 

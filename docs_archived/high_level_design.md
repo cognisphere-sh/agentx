@@ -81,8 +81,8 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 
 | Module | Files | Responsibility | Depends on | Doc |
 |---|---|---|---|---|
-| CLI | `src/cli/` | The developer's commands | coordinator, supervisor (stop signals), queue, agent, storage, project config, pi-launch, the model login check, the memory index's file | [cli](../documentation/architecture/cli.md) |
-| Project | `templates/` | The generated repo: `web/` and `agentx/` | | [cli](../documentation/architecture/cli.md#the-project) |
+| CLI | `src/cli/` | The developer's commands | coordinator, supervisor (stop signals), queue, agent, storage, project config, pi-launch, the model login check, the memory index's file | [cli](../docs/architecture/cli.md) |
+| Project | `templates/` | The generated repo: `web/` and `agentx/` | | [cli](../docs/architecture/cli.md#the-project) |
 | Agent | `agent-env.ts`, `storage.ts`, `time-zone.ts`, `coordinator-call.ts` | An agent's directory, its storage and the link to it, the environment of its processes, times as it reads them, and its calls to the coordinator's services, with its own token | queue (for name rules) | [agent](architecture/agent-runtime/agent/README.md) |
 | Supervisor | `src/agent-runtime/supervisor/` | The agent's process: the three loops, restarting a loop that crashes, the heartbeat, stopping | event router, Pi runner, workflow runner, storage | [supervisor](architecture/agent-runtime/supervisor/README.md) |
 | Events | `src/agent-runtime/events/`, `sqlite.ts` | The queue (SQLite, opened by `sqlite.ts`, as the memory index is), the inbox (`mailbox.ts`), and the EventRouter loop, the only writer of new events to the queue | functions, workflows, storage, the coordinator call | [events](architecture/agent-runtime/events/README.md) |
@@ -107,7 +107,7 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 
 ## Lifecycles
 
-**A project.** The developer makes, upgrades and runs a project with the [CLI](../documentation/architecture/cli.md).
+**A project.** The developer makes, upgrades and runs a project with the [CLI](../docs/architecture/cli.md).
 
 **The coordinator** (`agentx serve`). It starts, reads `agentx.json` once, and starts its services, each with its config there and the values of the variables it names: agentx's, always on, the relay, the scheduler, Composio, Telegram, webhooks and api, then the project's own in `agentx/services/` that it lists. One that fails to load or start is off; the rest go on. Then it starts its API server, with its own routes, which report, start and stop the agents with the API token, and the services' routes under `/services/<name>/`, writes each listed agent with a folder its address and a token of the agent's own, and starts an AgentManager per agent, whose process gets the coordinator's environment without the variables `agentx.json` names. Each second the scheduler fires the schedules that are due; the relay delivers each event an agent sends as the agent's call asks. The first SIGINT or SIGTERM lets the agents finish their running work, the second stops it, while the services go on, except the scheduler, which fires nothing during a stop. Then the services stop, the last started first, and the server closes.
 
@@ -139,7 +139,7 @@ Arrows are imports; dotted ones start a process, or call one. The runtimes never
 
 | Built | Planned |
 |---|---|
-| The [CLI](../documentation/architecture/cli.md) | Sandboxes |
+| The [CLI](../docs/architecture/cli.md) | Sandboxes |
 | The agent's process: router loop, Pi runner, workflows, with the coordinator's services as their one way out, heartbeat | |
 | `agentx serve`: agent processes, restarts, the API server with the API token and agent controls, services: the relay, the scheduler, Composio with each agent's triggers and its webhook, Telegram, the agents' webhooks with their checks and answers and each machine's URLs, outside APIs, with the agents' own, whose secrets people submit, and the project's own in `agentx/services/`; the routes agents call, each agent with a token of its own | The web app's use of the API: agent controls, events from people, answers back |
 | Pi package: harness prompt, event queue, Composio, the `service` tool with the list of routes, skills as sections with versions, and skills for the browser, Telegram, routers, workflows, schedules and webhooks | Memory: episodic search by meaning, then dream, task logs and sub-agents; hints later |
