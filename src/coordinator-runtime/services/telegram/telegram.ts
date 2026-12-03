@@ -157,6 +157,8 @@ export class TelegramService extends Service {
 			const secret = createHmac("sha256", token).update("agentx webhook").digest("base64url");
 			const bot = { agent, token, id: token.split(":")[0], chats: chats.map(String), secret };
 			await this.setWebhook(bot, `${context.publicUrl}/services/telegram/${agent}`);
+			// Its chats may all be "$NAME"s with no value on this machine.
+			if (bot.chats.length === 0) console.error(`telegram: agent "${agent}" lists no chats, so its bot drops every message and writes to no chat.`);
 			this.bots.set(agent, bot);
 		}
 	}

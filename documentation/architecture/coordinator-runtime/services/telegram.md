@@ -14,7 +14,7 @@ In [`agentx.json`](../runtime.md#agentxjson):
 	"telegram": {
 		"agents": {
 			"main": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": [123456789] },
-			"support": { "botToken": "$TELEGRAM_BOT_TOKEN_SUPPORT", "chats": [-1001234567890] }
+			"support": { "botToken": "$TELEGRAM_BOT_TOKEN_SUPPORT", "chats": ["$SUPPORT_CHAT"] }
 		}
 	}
 }
@@ -23,7 +23,7 @@ In [`agentx.json`](../runtime.md#agentxjson):
 | Key | Default | Meaning |
 |---|---|---|
 | `agents.<agent>.botToken` | none | The bot's token, from @BotFather, named as a `"$NAME"`. Each agent needs a bot of its own |
-| `agents.<agent>.chats` | required | The ids of the chats the agent hears and may write to, as numbers or text. It may be empty |
+| `agents.<agent>.chats` | required | The ids of the chats the agent hears and may write to, as numbers, text or `"$NAME"`s. It may be empty; the service logs a bot that has no chat |
 | `apiUrl` | `https://api.telegram.org` | Another address of the Bot API, such as a Bot API server of one's own |
 
 The project's `publicUrl` is where Telegram sends. The service needs it once a token has a value.

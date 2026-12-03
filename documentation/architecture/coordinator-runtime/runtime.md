@@ -45,9 +45,9 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 **Values.** A string that is exactly `"$NAME"` names a variable: what differs from one machine to the next, and every secret, so the checked-in file holds neither.
 
 - Its value comes from the coordinator's environment when that sets the variable, else from `agentx/.env`. An empty value counts as none. No agent is given `agentx/.env` or a value it holds, other than its own `env`.
-- It is read as a value in an object, not inside a list.
-- A service, and an agent's `env`, get the config with each value in its place, and without a key whose value is missing.
-- At start the coordinator logs each variable that has no value: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`
+- It is read as a value in an object or an item in a list, such as `"chats": ["$ADMIN_CHAT"]`. So a text of a service's that starts with `$` is written so that it is not exactly `"$NAME"`.
+- A service, and an agent's `env`, get the config with each value in its place, and without a key or a list item whose value is missing: `["$A", "$B"]` with `B` unset is `[<A's value>]`.
+- At start the coordinator logs each variable that has no value: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`, the path giving a list item's index, such as `services.telegram.agents.main.chats[1]`.
 
 **When it is read.** When `agentx serve` starts, so a change applies when it starts again. Two things are read at each use: whether an agent is in the project, and whom an agent may send to.
 

@@ -1107,6 +1107,30 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/services/telegram/b");
 });
 
+test('Telegram: a chat may be a "$NAME": one with a value is heard and written to, one without is left out and logged, and a bot left with no chat is logged', async (t) => {
+	const project = createAgent(model.port);
+	addAgent(project, "b");
+	const telegram = await fakeTelegram(t, ["1:main-token", "2:b-token"]);
+	const bots = { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: ["$CHAT_A", "$CHAT_B", 42] }, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: ["$CHAT_B"] } };
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: bots } } }));
+	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\nTELEGRAM_BOT_TOKEN_B=2:b-token\nCHAT_A=111\n");
+	const secret = telegram.calls.find((call) => call.token === "1:main-token").params.secret_token;
+	const post = async (chat, text) =>
+		(await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify({ update_id: chat, message: { message_id: 7, date: 1, chat: { id: chat, type: "private" }, from: { id: 5 }, text } }), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
+
+	// CHAT_A's value and the plain 42 are main's chats; CHAT_B has no value, so it is no chat, and the text "$CHAT_B" is none either.
+	assert.equal(await post(111, "from a"), 200);
+	assert.equal(await post(42, "from 42"), 200);
+	await until(() => events(project.agent).filter((found) => found.metadata.source === "telegram").length === 2);
+	const sent = await serviceCall(project, "telegram", "bot/sendMessage", { chat_id: 111, text: "hi" });
+	assert.equal(sent.status, 0, sent.stderr);
+	const refused = await serviceCall(project, "telegram", "bot/sendMessage", { chat_id: "$CHAT_B", text: "hi" });
+	assert.match(refused.stderr, /chat \$CHAT_B is not one of this agent's chats/);
+	assert.match(server.output(), /services\.telegram\.agents\.main\.chats\[1\] in agentx\.json has no value: CHAT_B is not set, in the environment or agentx\/\.env\./);
+	assert.match(server.output(), /telegram: agent "b" lists no chats, so its bot drops every message and writes to no chat\./);
+	assert.doesNotMatch(server.output(), /agent "main" lists no chats/);
+});
+
 test("Telegram: an agent calls the Bot API through the service as its own bot, in the chats it lists, with files of its own; not the methods that move the bot's updates, and not without its token", async (t) => {
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
 	const project = createAgent(model.port);
