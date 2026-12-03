@@ -29,6 +29,9 @@ after(() => model.close());
 /** Limits that make a test of the AgentManager quick. */
 const quick = { firstDelayMs: 20, lastDelayMs: 40, goodRunMs: 60_000, hungMs: 400, checkMs: 50, stopMs: 100 };
 
+/** A stand-in process's code that defines `beat()`: it writes the heartbeat beside and renames it, as the agent's process does, so the AgentManager never reads it half written, which it would take for no heartbeat. */
+const heartbeat = `import { renameSync, writeFileSync } from "node:fs"; const beat = () => { writeFileSync("storage/heartbeat.new", String(Date.now())); renameSync("storage/heartbeat.new", "storage/heartbeat"); };`;
+
 /** An AgentManager for a scratch agent directory whose process runs `script`, stopped when the test ends. */
 function manager(t, script) {
 	const root = mkdtempSync(join(tmpdir(), "agentx-manager-"));
@@ -65,7 +68,7 @@ test("a process is starting until it writes a heartbeat, and one that stops writ
 	// Writes its heartbeat for its first 300 ms, then never again.
 	const { root, managed } = manager(
 		t,
-		`import { writeFileSync } from "node:fs"; const beat = setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50); setTimeout(() => clearInterval(beat), 300); setInterval(() => {}, 1000);`,
+		`${heartbeat} const beating = setInterval(beat, 50); setTimeout(() => clearInterval(beating), 300); setInterval(() => {}, 1000);`,
 	);
 	// A heartbeat an earlier process left counts for nothing.
 	writeFileSync(join(root, "storage", "heartbeat"), String(Date.now() - 60_000));
@@ -81,7 +84,7 @@ test("a process is starting until it writes a heartbeat, and one that stops writ
 
 test("an agent told to finish its work is still watched: one that goes on writing its heartbeat is left to finish, and one that stops is killed", async (t) => {
 	// Neither obeys control.json. The first writes its heartbeat for as long as it runs.
-	const working = manager(t, `import { writeFileSync } from "node:fs"; setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50);`).managed;
+	const working = manager(t, `${heartbeat} setInterval(beat, 50);`).managed;
 	working.start();
 	await until(() => working.status().state === "running", 5000);
 	const pid = working.status().pid;
@@ -91,7 +94,7 @@ test("an agent told to finish its work is still watched: one that goes on writin
 	assert.deepEqual([working.status().state, working.status().lastExit, alive(pid)], ["stopping", null, true]);
 
 	// The second writes it for its first 300 ms, then never again.
-	const hung = manager(t, `import { writeFileSync } from "node:fs"; const beat = setInterval(() => writeFileSync("storage/heartbeat", String(Date.now())), 50); setTimeout(() => clearInterval(beat), 300); setInterval(() => {}, 1000);`).managed;
+	const hung = manager(t, `${heartbeat} const beating = setInterval(beat, 50); setTimeout(() => clearInterval(beating), 300); setInterval(() => {}, 1000);`).managed;
 	hung.start();
 	await until(() => hung.status().state === "running", 5000);
 	await hung.stop();
