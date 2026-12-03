@@ -11,14 +11,14 @@ import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { confirmed } from "../confirmed.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
-import { type Backups, backUp, backups, backupsOff, findBackup, listBackups, restoreBackup } from "../deploy/backup.js";
+import { type Backups, backUp, backups, backupsOff, findBackup, listBackups, megabytes, restoreBackup } from "../deploy/backup.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, nextCli, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
 import { caddyConfig, setUpServer } from "../deploy/server-setup.js";
 import { output, run } from "../deploy/system.js";
 
 const usage = `usage, on the server, in the project's root, agentx/ or agentx/agents/:
-  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, restic for backups, the model logins, then deploy/setup.sh
+  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, the backups' bucket, the model logins, then deploy/setup.sh
   agentx server start      build the web app, then start it and the agents, again when they run, and the backups, and at every boot from now on
   agentx server stop [--force]
                            stop both and the backups, the agents once their running work is done, or now with --force, and keep them stopped
@@ -63,18 +63,21 @@ export async function server(cwd: string, args: string[]): Promise<void> {
 // Lists the backups, or replaces agentx/storage/ with the backup `name`, once the agents and the backups' `timer` have stopped; asks first, unless `yes`.
 async function restore(agentX: string, settings: Backups, name: string | undefined, yes: boolean, agents: string, timer: string): Promise<void> {
 	if (name === undefined) {
-		listBackups(agentX, settings);
-		return console.log("Restore one with agentx server restore <ID>, once the agents are stopped with agentx server stop.");
+		const snapshots = await listBackups(settings);
+		if (snapshots.length === 0) return console.log(`No backup at ${settings.url} yet.`);
+		for (const { name, size } of snapshots) console.log(`${name}  ${megabytes(size)}`);
+		return console.log("Restore one with agentx server restore <backup>, or latest, once the agents are stopped with agentx server stop.");
 	}
 	// The agents would go on writing the storage the restore moves away, and the timer's backup would fail on the restore's lock.
 	for (const unit of [`${agents}.service`, timer]) {
 		if (runs(unit)) throw new Error(`${unit} runs: stop the agents and the backups with agentx server stop, then restore, then start them again with agentx server start.`);
 	}
 	// Found once, so the backup restored is the one asked about, though a backup is made in between.
-	const { id, about } = findBackup(agentX, settings, name);
+	const snapshot = await findBackup(settings, name);
+	const about = `${snapshot.name}, ${megabytes(snapshot.size)}`;
 	console.log(`Restoring backup ${about} replaces agentx/storage/. The storage it replaces is kept in agentx/.backup/.`);
 	if (!yes && !(await confirmed("Restore it? [y/N] "))) return console.log("Nothing restored.");
-	const kept = restoreBackup(agentX, settings, id);
+	const kept = await restoreBackup(agentX, settings, snapshot);
 	console.log(`Restored backup ${about}.${kept === undefined ? "" : ` The storage it replaced is in ${kept}.`} Start the project with agentx server start.`);
 }
 
@@ -87,7 +90,6 @@ async function start(agentX: string, agents: string, web: string, backup: string
 		throw new Error("Caddy does not serve the project's publicUrl: set it to https://<domain>, in agentx/.env as the variable agentx.json's publicUrl names, then run agentx server setup.");
 	}
 	const settings = backups(agentX);
-	if (settings !== undefined && output("restic", ["version"]) === undefined) throw new Error("restic is not installed, which the backups need: run agentx server setup.");
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "check");
 	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");

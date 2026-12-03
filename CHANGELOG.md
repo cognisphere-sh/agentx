@@ -14,7 +14,11 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### New Features
 
+- The `bucket` service: each agent keeps files in a folder of its own in the project's S3 bucket, such as Contabo's, private or public, gets links that download a file until they expire, and lists and deletes its files, with keys it never holds; with the `bucket` skill. ([#13](https://github.com/cognisphere-sh/agentx/pull/13))
+
 ### Breaking Changes
+
+- A backup is a snapshot, one `.tar.gz` of `agentx/storage/` named by its time, no longer a restic repository, and is not encrypted: keep the bucket private. `backup.password` is not used, and a 0.1.4 project's backup keeps its own `AGENTX_BACKUP_ACCESS_KEY` and `AGENTX_BACKUP_SECRET_KEY`, or names the shared `$AGENTX_S3_ACCESS_KEY` and `$AGENTX_S3_SECRET_KEY` in `agentx.json` instead. agentx neither lists nor restores a 0.1.4 backup, and leaves its repository at the same path: keep `AGENTX_BACKUP_PASSWORD` while you need those backups, which restic reads with `RESTIC_REPOSITORY=s3:<backup.url> AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… RESTIC_PASSWORD=… AWS_DEFAULT_REGION=us-east-1 restic restore <id>:/storage --target <dir>`, then `<id>:/.backup/databases` over it. Then remove the password from `agentx.json` and `agentx/.env`, and delete restic's `config`, `keys/`, `data/`, `index/`, `snapshots/` and `locks/` at the path. ([#13](https://github.com/cognisphere-sh/agentx/pull/13))
 
 ### Added
 
@@ -23,12 +27,14 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Changed
 
+- Backups go to the bucket through the AWS SDK, set for Contabo: the region it needs, path-style requests, uploads in parts, and three tries of a stalled or failed request; and `agentx server setup` checks that the bucket opens, instead of installing restic, which hung on Contabo without a region. A new project's backups and bucket service share one pair of S3 keys, `AGENTX_S3_ACCESS_KEY` and `AGENTX_S3_SECRET_KEY`. ([#13](https://github.com/cognisphere-sh/agentx/pull/13))
 - The docs are in `docs/`, and the old docs and tasks in `docs_archived/`, kept as they were. The quick start, the server guide with its Contabo steps, and how to work on agentx moved into `docs/`, simplified. ([#11](https://github.com/cognisphere-sh/agentx/pull/11))
 - The changelog has a section for each kind of change, and every line links its pull request. ([#10](https://github.com/cognisphere-sh/agentx/pull/10))
 - The server guide takes a new Contabo VPS to a running project step by step, with backups in Contabo's Object Storage. ([#9](https://github.com/cognisphere-sh/agentx/pull/9))
 
 ### Fixed
 
+- A backup takes each database whole again on newer Node 26 releases, which refuse the SQLite copy's old setting, so the backup took the live file as it was, without what its WAL file held. ([#13](https://github.com/cognisphere-sh/agentx/pull/13))
 - A new project's `agentx/.env` no longer says the API token's routes start and stop agents, and the example in its `deploy/check.sh` reads `agentx/.env`, as an agent has no `.env` of its own. ([#12](https://github.com/cognisphere-sh/agentx/pull/12))
 - The server guide installs Node 26, which agentx needs, not Node 24. ([#9](https://github.com/cognisphere-sh/agentx/pull/9))
 - The heartbeat tests no longer fail now and then: their stand-in processes write the heartbeat as an agent's process does. ([#7](https://github.com/cognisphere-sh/agentx/pull/7))

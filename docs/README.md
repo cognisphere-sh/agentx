@@ -60,7 +60,7 @@ One file per module, each fact in one file. The rules for code and docs are in [
 | [The contract](architecture/contract.md) | What passes between the coordinator and an agent; read it before either runtime |
 | [Coordinator runtime](architecture/coordinator-runtime/runtime.md) | `agentx serve`: its parts, `agentx.json`, the API server |
 | [Agents](architecture/coordinator-runtime/agents.md) | The coordinator's side: keeping the agents running, how each is, delivering events |
-| [Services](architecture/coordinator-runtime/services/services.md) | What a service is, what services share, and agentx's six, each with a doc of its own |
+| [Services](architecture/coordinator-runtime/services/services.md) | What a service is, what services share, and agentx's seven, each with a doc of its own |
 | [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its process, its time, its browser |
 | [Events](architecture/agent-runtime/events.md) | An agent's inbox, its queue and its router |
 | [Workflows](architecture/agent-runtime/workflows.md) | Events handled by a script, with no model |

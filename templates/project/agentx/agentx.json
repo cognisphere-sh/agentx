@@ -11,13 +11,18 @@
 		"telegram": {
 			"agents": {}
 		},
-		"api": {}
+		"api": {},
+		"bucket": {
+			"url": "$AGENTX_BUCKET_URL",
+			"accessKey": "$AGENTX_S3_ACCESS_KEY",
+			"secretKey": "$AGENTX_S3_SECRET_KEY",
+			"publicUrl": "$AGENTX_BUCKET_PUBLIC_URL"
+		}
 	},
 	"backup": {
 		"url": "$AGENTX_BACKUP_URL",
-		"accessKey": "$AGENTX_BACKUP_ACCESS_KEY",
-		"secretKey": "$AGENTX_BACKUP_SECRET_KEY",
-		"password": "$AGENTX_BACKUP_PASSWORD",
+		"accessKey": "$AGENTX_S3_ACCESS_KEY",
+		"secretKey": "$AGENTX_S3_SECRET_KEY",
 		"everyHours": 24,
 		"keep": 7
 	}

@@ -12,7 +12,7 @@ The code is `src/coordinator-runtime/`.
 | `project/` | Reads `agentx.json` and the values it names | [below](#agentxjson) |
 | `agents/` | Keeps the agents running and writes into their storage | [agents](agents.md) |
 | `api-server.ts` | The one HTTP server | [below](#the-api-server) |
-| `services/` | Everything else the coordinator does: the contract of a service, agentx's six, and the project's own | [services](services/services.md) |
+| `services/` | Everything else the coordinator does: the contract of a service, agentx's seven, and the project's own | [services](services/services.md) |
 
 Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `services/`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
 
@@ -28,8 +28,9 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 	"apiToken": "$AGENTX_API_TOKEN",
 	"timezone": null,
 	"agents": {},
-	"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY", "agents": {} }, "telegram": { "agents": {} }, "api": {} },
-	"backup": { "url": "$AGENTX_BACKUP_URL", "accessKey": "$AGENTX_BACKUP_ACCESS_KEY", "secretKey": "$AGENTX_BACKUP_SECRET_KEY", "password": "$AGENTX_BACKUP_PASSWORD", "everyHours": 24, "keep": 7 }
+	"services": { "composio": { "apiKey": "$COMPOSIO_API_KEY", "agents": {} }, "telegram": { "agents": {} }, "api": {},
+		"bucket": { "url": "$AGENTX_BUCKET_URL", "accessKey": "$AGENTX_S3_ACCESS_KEY", "secretKey": "$AGENTX_S3_SECRET_KEY", "publicUrl": "$AGENTX_BUCKET_PUBLIC_URL" } },
+	"backup": { "url": "$AGENTX_BACKUP_URL", "accessKey": "$AGENTX_S3_ACCESS_KEY", "secretKey": "$AGENTX_S3_SECRET_KEY", "everyHours": 24, "keep": 7 }
 }
 ```
 
