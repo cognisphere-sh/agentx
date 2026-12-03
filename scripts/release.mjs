@@ -1,6 +1,7 @@
 // `pnpm run release patch|minor|major`: publishes what CHANGELOG.md lists under Unreleased as the next version. main takes changes only through
-// pull requests that pass the test check, so it opens one that raises version in package.json and puts those lines under the version's heading,
-// waits for its check to pass, and merges it. CI then publishes the merge to npm, and makes the tag and the GitHub release (.github/workflows/ci.yml).
+// pull requests that pass the test check, so it opens one that raises version in package.json and moves those lines under the version's heading,
+// in the sections that have any, leaving Unreleased's sections empty; waits for its check to pass, and merges it. CI then publishes the merge to
+// npm, and makes the tag and the GitHub release (.github/workflows/ci.yml).
 
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -14,8 +15,14 @@ const packageJson = run("git", ["show", "origin/main:package.json"], false);
 const changelog = run("git", ["show", "origin/main:CHANGELOG.md"], false);
 const current = JSON.parse(packageJson).version;
 if (!/^\d+\.\d+\.\d+$/.test(current)) fail(`package.json's version is ${current}: this raises only a version such as 1.2.3.`);
-const notes = changelog.split("\n## Unreleased\n")[1]?.split(/^## /m)[0].trim() ?? "";
+// Unreleased, between its heading and the latest version's.
+const [head, rest = ""] = changelog.split("\n## Unreleased\n");
+const end = rest.search(/^## /m);
+const [unreleased, released] = end === -1 ? [rest, ""] : [rest.slice(0, end), rest.slice(end)];
+// Its sections that have a line, and the sections it starts with again.
+const notes = unreleased.split(/^(?=### )/m).filter((part) => /^- /m.test(part)).map((part) => part.trim()).join("\n\n");
 if (notes === "") fail("Nothing to release: CHANGELOG.md lists nothing under ## Unreleased.");
+const sections = ["New Features", "Breaking Changes", "Added", "Changed", "Fixed"].map((section) => `### ${section}\n`).join("\n");
 const [major, minor, patch] = current.split(".").map(Number);
 const version = bump === "major" ? `${major + 1}.0.0` : bump === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 const raised = packageJson.replace(`"version": "${current}"`, `"version": "${version}"`);
@@ -28,7 +35,7 @@ const startAgain = `To start again: gh pr close ${branch} --delete-branch (or gi
 run("git", ["switch", "--quiet", "--create", branch, "origin/main"]);
 writeFileSync("package.json", raised);
 // The local date, as the dates of the earlier versions are.
-writeFileSync("CHANGELOG.md", changelog.replace("\n## Unreleased\n", `\n## Unreleased\n\n## ${version} - ${new Date().toLocaleDateString("en-CA")}\n`));
+writeFileSync("CHANGELOG.md", `${head}\n## Unreleased\n\n${sections}\n## ${version} - ${new Date().toLocaleDateString("en-CA")}\n\n${notes}\n${released ? `\n${released}` : ""}`);
 run("git", ["commit", "--quiet", "--all", "--message", `chore: release ${version}`], true, startAgain);
 run("git", ["push", "--quiet", "--set-upstream", "origin", branch], true, startAgain);
 const url = run("gh", ["pr", "create", "--base", "main", "--head", branch, "--title", `chore: release ${version}`, "--body", notes], true, startAgain);

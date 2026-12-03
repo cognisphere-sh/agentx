@@ -43,7 +43,7 @@ The docs are in `documentation/`: one `README.md` (what agentx is, the quick sta
 - Code: TypeScript, ESM, Node >= 26, tabs. One concept per file, a first-line comment saying what the file is for, a one-line doc comment on every export. Comments explain why, not what. No `any`, no inline imports. Exact dependency versions.
 - After code changes: `pnpm run check`, and `pnpm test` when the queue, the agent's process, `agentx serve` or the Pi package changed. `pnpm run build` writes `dist/`, which the CLI runs from.
 - Instructions, the CLI's hints and the docs use pnpm, and name the command itself (`agentx dev`), not a package script.
-- Every change reaches `main` through a pull request from a branch of its own, with a line under Unreleased in [CHANGELOG.md](CHANGELOG.md) when a user of agentx sees it. `pnpm run release` publishes them as a version ([develop agentx](docs/user_guides/develop_agentx.md#branches-pull-requests-and-releases)).
+- Every change reaches `main` through a pull request from a branch of its own, with its lines under Unreleased in [CHANGELOG.md](CHANGELOG.md), each linking the pull request, a breaking change under Breaking Changes. `pnpm run release` publishes them as a version ([develop agentx](docs/user_guides/develop_agentx.md#branches-pull-requests-and-releases)).
 - Never commit unless asked.
 
 ---

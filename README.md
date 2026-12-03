@@ -53,7 +53,7 @@ The guides are in [docs/user_guides](docs/user_guides/), starting with the [quic
 
 ```
 .github/                  CI, which tests every pull request and publishes the version pnpm run release merges; the pull request template.
-CHANGELOG.md              What changes for a user in each release, and what is not released yet.
+CHANGELOG.md              What each release changes, by kind, with its pull requests, and what is not released yet.
 CLAUDE.md                 Goals, mental model, and how docs are kept current.
 docs/                     High-level design, one folder per module as in src/, user guides, tasks.
 src/

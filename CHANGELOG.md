@@ -1,27 +1,89 @@
 # Changelog
 
-What changes for a user of `@cognisphere-sh/agentx` in each release, newest first, one line each. How a line gets here and is released: [develop agentx](docs/user_guides/develop_agentx.md#branches-pull-requests-and-releases).
+What changes in each release of `@cognisphere-sh/agentx`, newest first. Every pull request but a release's adds its lines under Unreleased, each ending with a link to the pull request, in one of these sections:
+
+- **New Features**: something new a user can do, such as a command or a service.
+- **Breaking Changes**: what stops working as it did, and what to do about it.
+- **Added**: smaller additions to what is there, such as an option, a guide or a test.
+- **Changed**: changes to what is there.
+- **Fixed**: what did not work as it should, and now does.
+
+A release keeps the sections that have lines. How it is made: [develop agentx](docs/user_guides/develop_agentx.md#branches-pull-requests-and-releases).
 
 ## Unreleased
 
+### New Features
+
+### Breaking Changes
+
+### Added
+
+- `CHANGELOG.md`, and `pnpm run release patch|minor|major`, which publishes what it lists under Unreleased as the next version. ([#8](https://github.com/cognisphere-sh/agentx/pull/8))
+
+### Changed
+
+- The changelog has a section for each kind of change, and every line links its pull request. ([#10](https://github.com/cognisphere-sh/agentx/pull/10))
+- The server guide takes a new Contabo VPS to a running project step by step, with backups in Contabo's Object Storage. ([#9](https://github.com/cognisphere-sh/agentx/pull/9))
+
+### Fixed
+
+- The server guide installs Node 26, which agentx needs, not Node 24. ([#9](https://github.com/cognisphere-sh/agentx/pull/9))
+- The heartbeat tests no longer fail now and then: their stand-in processes write the heartbeat as an agent's process does. ([#7](https://github.com/cognisphere-sh/agentx/pull/7))
+
 ## 0.1.4 - 2026-12-03
 
-- `agentx server backup` and `agentx server restore`: a server backs up `agentx/storage/` with restic to an S3 bucket, such as Contabo's Object Storage, every `backup.everyHours`, and keeps the last `backup.keep`. (#6)
-- A `"$NAME"` inside a list in `agentx.json` takes its value, as one in an object does. (#5)
+### New Features
+
+- `agentx server backup` and `agentx server restore`: a server backs up `agentx/storage/` with restic to an S3 bucket, such as Contabo's Object Storage, every `backup.everyHours`, and keeps the last `backup.keep`. ([#6](https://github.com/cognisphere-sh/agentx/pull/6))
+
+### Breaking Changes
+
+- A text in a list in `agentx.json` that is exactly `"$NAME"` is now read as a variable. Write an API path that starts with `$` with a `/` before it, such as `"/$metadata"`. ([#5](https://github.com/cognisphere-sh/agentx/pull/5))
+
+### Fixed
+
+- A `"$NAME"` inside a list in `agentx.json` takes its value, as one in an object does; one with no value is left out of the list and logged. ([#5](https://github.com/cognisphere-sh/agentx/pull/5))
 
 ## 0.1.3 - 2026-12-01
 
-- Every outside interaction of an agent goes through the coordinator's services, and all config is in `agentx.json`. (#4)
+### New Features
+
+- Every outside interaction of an agent goes through the coordinator's services: relay, scheduler, Composio, Telegram, webhooks and api. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- Agents make their own Composio triggers, and the Composio service points the project's webhook at itself at each start. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- The api and webhooks services keep their agents' secrets, which a person enters on a page the agent links. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+
+### Breaking Changes
+
+- agentx needs Node 26 or later, up from 24.12. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- A project's `agent-x/` folder is now `agentx/`, and all config is in `agentx/agentx.json`, with `"$NAME"` values from `agentx/.env`. `agentx upgrade-project` does not move them: move them by hand, then run it. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- Webhooks made with 0.1.2 lose their `token`, and a Composio user id kept in `.pi/settings.json` is not carried over: make the webhooks again, and set `services.composio.agents.<agent>.userId`. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+
+### Changed
+
+- A webhook can name a thread or leave its events to the router, check a provider's signature, and choose its answer. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- Composio triggers are on for every agent with a Composio entry, unless its entry turns them off. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- `agentx dev` and `agentx server` wait until every agent has its model login. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
+- The system prompt holds only what every turn needs; the how-tos are skills. ([#4](https://github.com/cognisphere-sh/agentx/pull/4))
 
 ## 0.1.2 - 2026-11-25
 
-- A SIGINT and a SIGTERM within a second of each other are one stop, in either order. (#3)
-- Pi sessions that exit without closing are handled. (#1)
+### Added
+
+- CI tests every pull request, and publishes a merge to main that raises the version. ([#1](https://github.com/cognisphere-sh/agentx/pull/1))
+
+### Fixed
+
+- A SIGINT and a SIGTERM within a second of each other are one stop, in either order. ([#3](https://github.com/cognisphere-sh/agentx/pull/3))
+- A Pi process that exits without closing its session no longer holds its thread until its lease runs out. ([#1](https://github.com/cognisphere-sh/agentx/pull/1))
 
 ## 0.1.1 - 2026-11-25
 
-- A workflow's `ctx.send` can send a silent event, and a fold's summary of independent tasks has a part per task with its episodes' ids.
+### Added
+
+- A workflow's `ctx.send` can send a silent event, and a fold's summary of independent tasks has a part per task with its episodes' ids. (Before pull requests.)
 
 ## 0.1.0 - 2026-11-24
 
-- The first release on npm, as `@cognisphere-sh/agentx`, under the MIT license.
+### New Features
+
+- The first release on npm, as `@cognisphere-sh/agentx`, under the MIT license. (Before pull requests.)
