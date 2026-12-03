@@ -22,7 +22,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Fixed
 
-- `pnpm install` in a project's root installs `agentx/` and `web/` after a pull that changes only them: pnpm 11 skipped the root's install script when the root itself had not changed, and printed "Already up to date". A project has a `pnpm-workspace.yaml` in its root that turns that check off, and one in `web/`, so pnpm in `web/` does not install the root; `upgrade-project` adds both to a project that lacks them.
+- `pnpm install` in a project's root installs `agentx/` and `web/` after a pull that changes only them: pnpm 11 skipped the root's install script when the root itself had not changed, and printed "Already up to date". A project has a `pnpm-workspace.yaml` in its root that turns that check off, and one in `web/`, so pnpm in `web/` does not install the root; `upgrade-project` adds both to a project that lacks them. ([#15](https://github.com/cognisphere-sh/agentx/pull/15))
 
 ## 0.1.5 - 2026-12-03
 
