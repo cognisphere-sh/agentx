@@ -40,6 +40,9 @@ test("upgrade-project adds what the templates have and the project and its agent
 	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main: { description: "" } }, services, publicUrl: "https://agents.example.com" }));
 	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.pi/git/\n", "");
 	writeFileSync(join(root, ".gitignore"), oldGitignore);
+	// A project from before the pnpm-workspace.yaml files.
+	const workspaceFiles = ["pnpm-workspace.yaml", "web/pnpm-workspace.yaml"];
+	for (const file of workspaceFiles) rmSync(join(root, file));
 
 	const first = run(root, project.env, "upgrade-project");
 	assert.equal(first.status, 0, first.stderr);
@@ -70,8 +73,15 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.ok(!example.includes("the-token"));
 	assert.match(first.stdout, /^agentx\/\.env\.example: added API_SECRET_SHOP$/m);
 	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.pi/git/\n`);
+	for (const file of workspaceFiles) {
+		assert.equal(readFileSync(join(root, file), "utf8"), template(`project/${file}`));
+		assert.match(first.stdout, new RegExp(`^${file.replaceAll(".", "\\.")}: created$`, "m"));
+	}
 
-	const files = () => [join(project.agent, ".pi", "settings.json"), join(agentX, ".env"), join(agentX, ".env.example"), join(root, ".gitignore"), join(agentX, "agentx.json")].map((file) => readFileSync(file, "utf8"));
+	const files = () =>
+		[join(project.agent, ".pi", "settings.json"), join(agentX, ".env"), join(agentX, ".env.example"), join(root, ".gitignore"), join(agentX, "agentx.json"), ...workspaceFiles.map((file) => join(root, file))].map((file) =>
+			readFileSync(file, "utf8"),
+		);
 	const before = files();
 	const second = run(root, project.env, "upgrade-project");
 	assert.equal(second.status, 0, second.stderr);

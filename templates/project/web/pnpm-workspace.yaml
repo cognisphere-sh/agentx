@@ -1,0 +1,2 @@
+# pnpm's settings for web/, a package of its own. Without this file, pnpm install in web/ would find the root's pnpm-workspace.yaml and install
+# the root, whose install script installs web/ again, without end.
