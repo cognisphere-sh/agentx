@@ -85,7 +85,7 @@ test("each skill is a section of its own with its version, read again on every r
 	for (const [skill, version] of [
 		["api", 1],
 		["browser", 1],
-		["bucket", 1],
+		["bucket", 2],
 		["composio", 2],
 		["knowledge", 1],
 		["routing", 4],
