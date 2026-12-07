@@ -45,7 +45,7 @@ flowchart LR
 ```
 
 - **A project** holds `web/`, the Next.js app, and `agentx/`, the agents ([the project](architecture/cli.md#the-project)).
-- **The coordinator**, `agentx serve`, is the one always-running process. It runs the services (the relay, the scheduler, Composio, Telegram, webhooks, outside APIs) and a process per agent ([the contract](architecture/contract.md)).
+- **The coordinator**, `agentx serve`, is the one always-running process. It runs the services (the relay, the scheduler, Composio, Telegram, webhooks, outside APIs, the bucket) and a process per agent ([the contract](architecture/contract.md)).
 - **An agent's process** routes the agent's events, runs a Pi process for each thread with events, and runs workflows ([agent runtime](architecture/agent-runtime/runtime.md)).
 - **An event** is the only thing that reaches an agent: the coordinator puts it in the inbox, the router picks its thread, and Pi or a workflow handles it.
 - **Sending** is a call to the coordinator's relay, which delivers the event or says why not ([a send](architecture/contract.md#a-send-from-an-agent)).

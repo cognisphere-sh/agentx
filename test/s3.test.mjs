@@ -37,7 +37,7 @@ test("a file goes up and comes back, by a key of any characters, in parts when i
 
 	await deleteObject(bucket, key);
 	assert.equal(await exists(bucket, key), false);
-	await assert.rejects(list({ ...bucket, accessKey: "another" }, ""), { status: 403, message: /^LIST : the store answered 403 InvalidAccessKeyId$/ });
+	await assert.rejects(list({ ...bucket, accessKey: "another" }, ""), /^Error: LIST : the store answered 403 InvalidAccessKeyId$/);
 });
 
 test("the parts of an upload that never ended are aborted", async (t) => {
@@ -61,6 +61,6 @@ test("a request the store fails with 5xx is tried again, three times in all; a r
 	const bucket = { endpoint: `http://127.0.0.1:${server.address().port}`, bucket: "b", accessKey: "a", secretKey: "s" };
 	assert.deepEqual(await list(bucket, ""), []);
 	assert.equal(calls, 2);
-	await assert.rejects(list(bucket, "refuse"), { status: 403 });
+	await assert.rejects(list(bucket, "refuse"), /^Error: LIST refuse: the store answered 403 /);
 	assert.equal(calls, 3);
 });

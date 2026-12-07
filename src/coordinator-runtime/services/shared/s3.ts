@@ -1,5 +1,5 @@
 // agentx's way to an S3 store, such as Contabo's Object Storage, through the AWS SDK set for stores that copy S3: for agentx's backups and its bucket
-// service. Put a file, get one into a file, check, list and delete objects, and sign a link.
+// service.
 
 import {
 	AbortMultipartUploadCommand,
@@ -68,17 +68,16 @@ export async function exists(bucket: S3Bucket, key: string): Promise<boolean> {
 /** Deletes the object `key`; one that is not there is no error. */
 export const deleteObject = (bucket: S3Bucket, key: string) => attempt(`DELETE ${key}`, () => client(bucket).send(new DeleteObjectCommand({ Bucket: bucket.bucket, Key: key })));
 
-/** The objects whose keys start with `prefix`, in the order of their keys, at most `max` of them. */
-export async function list(bucket: S3Bucket, prefix: string, max = Number.POSITIVE_INFINITY): Promise<S3Object[]> {
+/** The objects whose keys start with `prefix`, in the order of their keys. */
+export async function list(bucket: S3Bucket, prefix: string): Promise<S3Object[]> {
 	return attempt(`LIST ${prefix}`, async () => {
 		const objects: S3Object[] = [];
-		for await (const page of paginateListObjectsV2({ client: client(bucket) }, { Bucket: bucket.bucket, Prefix: prefix, MaxKeys: Math.min(max, 1000) })) {
+		for await (const page of paginateListObjectsV2({ client: client(bucket) }, { Bucket: bucket.bucket, Prefix: prefix })) {
 			for (const { Key, Size, LastModified } of page.Contents ?? []) {
 				if (Key !== undefined) objects.push({ key: Key, size: Size ?? 0, modified: LastModified?.toISOString() ?? "" });
 			}
-			if (objects.length >= max) break;
 		}
-		return objects.slice(0, max);
+		return objects;
 	});
 }
 
@@ -90,9 +89,9 @@ export async function abortUploads(bucket: S3Bucket, prefix: string): Promise<vo
 	});
 }
 
-/** A URL with which anyone can GET the object `key` for `seconds` from `now`, at most 7 days, as S3 allows. */
-export const presignedUrl = (bucket: S3Bucket, key: string, seconds: number, now = new Date()): Promise<string> =>
-	getSignedUrl(client(bucket), new GetObjectCommand({ Bucket: bucket.bucket, Key: key }), { expiresIn: seconds, signingDate: now });
+/** A URL with which anyone can GET the object `key` for `seconds` from now, at most 7 days, as S3 allows. */
+export const presignedUrl = (bucket: S3Bucket, key: string, seconds: number): Promise<string> =>
+	getSignedUrl(client(bucket), new GetObjectCommand({ Bucket: bucket.bucket, Key: key }), { expiresIn: seconds });
 
 /** `key` as a URL's path writes it: each part between slashes encoded, as S3 signs it. */
 export const encodeKey = (key: string) => key.split("/").map(encode).join("/");
@@ -136,20 +135,11 @@ async function attempt<T>(what: string, work: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** A request the store refused or never answered: `status` is the store's answer, absent when there was none. */
-export class S3Error extends Error {
-	constructor(
-		message: string,
-		readonly status?: number,
-	) {
-		super(message);
-	}
-}
-
 const statusOf = (error: unknown) => (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
 
-function failure(what: string, error: unknown): S3Error {
+// The request `what`, which the store refused or never answered, as a person reads it.
+function failure(what: string, error: unknown): Error {
 	const status = statusOf(error);
 	const { name, message } = error as Error;
-	return new S3Error(`${what}: ${status === undefined ? `the store did not answer (${message || name})` : `the store answered ${status} ${name}`}`, status);
+	return new Error(`${what}: ${status === undefined ? `the store did not answer (${message || name})` : `the store answered ${status} ${name}`}`);
 }

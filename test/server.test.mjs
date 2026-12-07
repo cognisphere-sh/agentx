@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { create, list } from "tar";
-import { backUp, backups, checkBucket, findBackup, listBackups, restoreBackup } from "../dist/cli/deploy/backup.js";
+import { backUp, backups, findBackup, listBackups, restoreBackup } from "../dist/cli/deploy/backup.js";
 import { projectPorts } from "../dist/cli/deploy/ports.js";
 import { runProjectScript } from "../dist/cli/deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, caddyfile, serverDomain, unitNames, webUnit } from "../dist/cli/deploy/server-files.js";
@@ -91,15 +91,15 @@ test('with "ports" in agentx.json, Caddy sends to them, and the web app\'s unit 
 	assert.match(webUnit(root, "/usr/bin/node", ports.web), /^ExecStart=".*\/next" start --port 4000 --hostname 127\.0\.0\.1$/m);
 });
 
-test("the project's deploy scripts get its ports as AGENTX_AGENTS_PORT and AGENTX_WEB_PORT; a missing one is skipped, and one that fails stops the command", () => {
+test("the project's deploy scripts run in its root; a missing one is skipped, and one that fails stops the command", () => {
 	const root = mkdtempSync(join(tmpdir(), "agentx-scripts-"));
-	runProjectScript(root, "setup", { agents: 4100, web: 4000 });
+	runProjectScript(root, "setup");
 	mkdirSync(join(root, "deploy"));
-	writeFileSync(join(root, "deploy", "setup.sh"), 'echo "$AGENTX_AGENTS_PORT $AGENTX_WEB_PORT $PWD" > ports.txt');
-	runProjectScript(root, "setup", { agents: 4100, web: 4000 });
-	assert.match(readFileSync(join(root, "ports.txt"), "utf8"), /^4100 4000 \S+\n$/);
+	writeFileSync(join(root, "deploy", "setup.sh"), 'echo "$PWD" > ran.txt');
+	runProjectScript(root, "setup");
+	assert.match(readFileSync(join(root, "ran.txt"), "utf8"), /^\S+\n$/);
 	writeFileSync(join(root, "deploy", "check.sh"), "exit 3");
-	assert.throws(() => runProjectScript(root, "check", { agents: 3100, web: 3000 }), /^Error: deploy\/check\.sh failed with status 3\.$/);
+	assert.throws(() => runProjectScript(root, "check"), /^Error: deploy\/check\.sh failed with status 3\.$/);
 });
 
 test("a new project has the deploy scripts' stubs, and runs agentx dev with pnpm dev", () => {
@@ -141,7 +141,7 @@ test("backups are off until backup.url has a value; then they need the bucket's 
 	assert.throws(() => backups(agentX), /^Error: backup\.secretKey in agentx\.json has no value: set AGENTX_S3_SECRET_KEY in agentx\/\.env\./);
 	writeFileSync(join(agentX, ".env"), `AGENTX_BACKUP_URL=${url}/\nAGENTX_S3_ACCESS_KEY=a\nAGENTX_S3_SECRET_KEY=s\n`);
 	assert.deepEqual(backups(agentX), {
-		url: `${url}/`,
+		url,
 		endpoint: "https://eu2.contabostorage.com",
 		bucket: "my-bucket",
 		path: "my-project",
@@ -184,8 +184,8 @@ test("a backup is a snapshot in the bucket, which takes each SQLite file whole w
 	const project = createAgent(9);
 	const agentX = join(projectRoot(project), "agentx");
 	const settings = { url: "the bucket", endpoint: s3.url, bucket: "b", path: "backups/my-project", accessKey: "a", secretKey: "s", everyHours: 24, keep: 2 };
-	await checkBucket(settings);
-	await assert.rejects(checkBucket({ ...settings, accessKey: "another" }), /^Error: The backups' bucket at the bucket does not open: .*Check backup\.url and the bucket's keys\.$/s);
+	assert.deepEqual(await listBackups(settings), []);
+	await assert.rejects(listBackups({ ...settings, accessKey: "another" }), /^Error: LIST backups\/my-project\/: the store answered 403 /);
 
 	// The agent's queue, in WAL mode, as agents keep it, with a row only in its -wal file while the backups run; and a file of the agent's.
 	const storage = join(agentX, "storage", "main");

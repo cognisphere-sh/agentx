@@ -24,7 +24,7 @@ What `init-project` creates from `templates/project/`:
 ```
 my-project/
   package.json          scripts: install (both packages and the agents' Chrome), dev, build, agentx
-  pnpm-workspace.yaml   pnpm's settings for the root: it runs the install script every time
+  pnpm-workspace.yaml   pnpm's settings for the root
   .gitignore
   deploy/               check.sh and setup.sh, the project's own steps
   web/                  the Next.js app, with GET /api/health; its own package
@@ -81,7 +81,6 @@ The agents and the web app listen on `127.0.0.1`, each at a port of its own, whi
 
 - Each is a whole number from 1 to 65535, or a `"$NAME"` whose value is one, from the environment or `agentx/.env` ([values](coordinator-runtime/runtime.md#agentxjson)); on a server, from `agentx/.env`, as the agents' unit gives `agentx serve` no other environment. One left out, as in a project without `ports`, or a `"$NAME"` with no value, is the default. The two must differ. A wrong one stops `agentx serve` without `--port`, `dev`, `server setup` and `server start`, with a message that names it, such as `ports.agents`.
 - `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` opens its tunnel to it, runs the coordinator there and `next dev --port <web>`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
-- `deploy/check.sh` and `deploy/setup.sh` get them as `AGENTX_AGENTS_PORT` and `AGENTX_WEB_PORT`, such as for the address of the agents the web app calls.
 - `next dev` stops when its port is taken, and the agents run on without the web app: change `ports.web`.
 
 ### `agentx dev`
@@ -174,7 +173,7 @@ AGENTX_BUCKET_URL=https://eu2.contabostorage.com/agentx-data
 AGENTX_BUCKET_PUBLIC_URL=https://eu2.contabostorage.com/<tenant id>:agentx-data
 ```
 
-Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names. The backup URL's last part is a path of this server's own in the bucket ([backups](#backups)); the agents' files are in a folder per agent ([bucket service](coordinator-runtime/services/bucket.md)).
+Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names.
 
 Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
 
@@ -209,7 +208,7 @@ pnpm agentx server start
 | `stop [--force]` | Stops both and the backups' timer, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
-| `backup` | Backs up `agentx/storage/` now. Refuses while a backup or a restore runs. |
+| `backup` | Backs up `agentx/storage/` now. |
 | `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the backups' timer or a backup run, and asks first unless `--yes`. |
 
 Caddy sends `/services/*` to the agents and everything else to the web app, each on `127.0.0.1` at [its port](#ports). The coordinator's own routes, such as `/agents`, stay off the internet.
@@ -236,8 +235,8 @@ A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such 
 | `keep` | 7 | How many backups `url` keeps; each backup deletes the older ones |
 
 - **When it runs.** The timer `start` writes, `<project>-backup`, runs `agentx server backup` when the timer starts or changes, then every `everyHours`, and 15 minutes after each boot. A backup that runs 6 hours fails, so the next one can run. One backup or restore runs at a time, by a lock in `agentx/.backup/` that a killed one does not leave behind.
-- **What a backup holds.** All of `agentx/storage/`, unencrypted, which must be a folder, not a link, but the caches of the agents' Chrome, such as `Cache` and `Code Cache`. The agents write their SQLite files, such as the queue, while it runs, so a copy of a file could be torn: each `*.db` file is taken whole with SQLite's backup into `agentx/.backup/databases/`, and the live `.db`, `-wal`, `-shm` and `-journal` files are left out. Any other file, such as the SQLite files of the browser's profile, is taken as it is when it is read. One that goes before it is read is left out, which the log says; one that grows, shrinks or goes while it is read makes the snapshot start again, three times at most. A link is kept as a link, wherever it leads. A snapshot holds `storage/` and `.backup/databases/` as relative paths, so it restores on another server, at another path.
-- **How it is made.** The snapshot is written to `agentx/.backup/snapshot.tar.gz`, uploaded through the [AWS SDK](coordinator-runtime/services/services.md#the-s3-client), in parts when large, then deleted. Then each snapshot at the path but the last `keep` is deleted from the bucket, and the parts of an upload a killed backup left behind.
+- **What a backup holds.** All of `agentx/storage/`, which must be a folder, not a link, but the caches of the agents' Chrome, such as `Cache` and `Code Cache`. The agents write their SQLite files, such as the queue, while it runs, so a copy of a file could be torn: each `*.db` file is taken whole with SQLite's backup into `agentx/.backup/databases/`, and the live `.db`, `-wal`, `-shm` and `-journal` files are left out. Any other file, such as the SQLite files of the browser's profile, is taken as it is when it is read. One that goes before it is read is left out, which the log says; one that grows, shrinks or goes while it is read makes the snapshot start again, three times at most. A link is kept as a link, wherever it leads. A snapshot holds `storage/` and `.backup/databases/` as relative paths, so it restores on another server, at another path.
+- **How it is made.** The snapshot is written to `agentx/.backup/snapshot.tar.gz`, uploaded through the [AWS SDK](coordinator-runtime/services/services.md#the-s3-client), then deleted. Before the upload, a backup aborts the parts of an upload that a killed one left in the bucket.
 - **A restore.** `agentx server stop`, then `agentx server restore` to list the backups, `agentx server restore <time>`, and `agentx server start`. It downloads the snapshot, unpacks it into `agentx/.backup/restoring/`, puts each database in its place, then moves the storage it replaces to `agentx/.backup/storage-<time>/`, which it never deletes. On a new server: clone, `pnpm install`, set the backup's values in `agentx/.env`, `agentx server setup`, then restore and start.
 
 ### On another host

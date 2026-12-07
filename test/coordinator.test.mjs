@@ -19,7 +19,7 @@ import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/service
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { startFakeS3 } from "./fake-s3.mjs";
-import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, freePort, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
+import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, freePort, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceAnswer, serviceCall, serviceList, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -483,7 +483,7 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	assert.deepEqual(routes.find((route) => route.path === "/agents").access, "private");
 	assert.equal(routes.find((route) => route.path === "/health").access, "public");
 	assert.equal((await post("/services/probe/hook/a", Buffer.alloc(1024 * 1024 + 1))).status, 413);
-	assert.equal((await post("/services/broken/hook", "")).status, 404);
+	assert.deepEqual(await post("/services/broken/hook", ""), { status: 503, body: JSON.stringify({ error: 'Service "broken" is off: no token' }) });
 	assert.equal((await post("/health", "")).status, 405);
 	// A request the service fails on answers 500, and the coordinator goes on.
 	assert.equal((await post("/services/probe/throws", "")).status, 500);
@@ -504,27 +504,28 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	assert.ok(said.includes("probe: a failing run"));
 });
 
-test("a service starts with the API's address as apiUrl, also when the coordinator picks a free port, and its routes answer 503 until the services have started; a port that is taken stops the coordinator before any service starts", async (t) => {
-	const agentX = mkdtempSync(join(tmpdir(), "agentx-api-url-"));
+test("a service's routes answer 503 until the services have started, and a port that is taken stops the coordinator before any service starts", async (t) => {
+	const agentX = mkdtempSync(join(tmpdir(), "agentx-starting-"));
 	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: {} }));
+	const port = await freePort();
 	const atStart = [];
 	class Where extends Service {
 		routes = [{ method: "GET", path: "hook", access: "public", summary: "A webhook.", handle: () => ({ status: 200, body: {} }) }];
-		async onStart(context) {
-			const hook = await fetch(`${context.apiUrl}/services/where/hook`);
-			atStart.push(context.apiUrl, hook.status, await hook.json());
+		async onStart() {
+			const hook = await fetch(`http://127.0.0.1:${port}/services/where/hook`);
+			atStart.push(hook.status, await hook.json());
 		}
 	}
-	const picked = new Coordinator(agentX, { where: Where });
-	t.after(() => picked.stop(true));
-	const address = await picked.start(0);
-	assert.deepEqual(atStart, [address, 503, { error: 'Service "where" is starting: try again.' }]);
+	const first = new Coordinator(agentX, { where: Where });
+	t.after(() => first.stop(true));
+	const address = await first.start(port);
+	assert.deepEqual(atStart, [503, { error: 'Service "where" is starting: try again.' }]);
 	assert.equal((await fetch(`${address}/services/where/hook`)).status, 200);
 
 	const taken = new Coordinator(agentX, { where: Where });
 	t.after(() => taken.stop(true));
-	await assert.rejects(taken.start(Number(new URL(address).port)), /EADDRINUSE/);
-	assert.equal(atStart.length, 3);
+	await assert.rejects(taken.start(port), /EADDRINUSE/);
+	assert.equal(atStart.length, 2);
 });
 
 test("agentx serve listens on ports.agents in agentx.json, a \"$NAME\" from agentx/.env, and --port wins; a wrong one stops it before anything starts, unless --port is given", async (t) => {
@@ -878,10 +879,7 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	writeFileSync(join(knowledge, "workflows", "note.ts"), "export default async function () {}\n");
 	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com" }));
 	const server = await serve(t, project);
-	const call = async (service, route, body = {}) => {
-		const done = await serviceCall(project, service, route, JSON.stringify(body));
-		return done.status === 0 ? JSON.parse(done.stdout) : done.stderr;
-	};
+	const call = (service, route, body) => serviceAnswer(project, service, route, body);
 	const verify = { type: "hmac-sha256", header: "X-Sig", prefix: "sha256=", signed: "v0:{header.x-time}:{body}" };
 	const made = await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify, respond: { status: 202, body: { ok: true } } });
 	assert.match(made.note, /Until a person submits its signing secret, its requests get 503: ask for it with this service's route secret\./);
@@ -1388,10 +1386,7 @@ test("bucket: an agent uploads a file of its own to its folder in the project's 
 	const bucket = { url: `${s3.url}/data/agents`, accessKey: "$AGENTX_S3_ACCESS_KEY", secretKey: "$AGENTX_S3_SECRET_KEY", publicUrl: "$AGENTX_BUCKET_PUBLIC_URL" };
 	editConfig(project, (config) => ({ ...config, services: { bucket } }));
 	await serve(t, project, "AGENTX_S3_ACCESS_KEY=the-key\nAGENTX_S3_SECRET_KEY=the-secret\nAGENTX_BUCKET_PUBLIC_URL=https://eu2.contabostorage.com/tenant:data\n");
-	const call = async (agent, route, body) => {
-		const result = await serviceCall({ ...project, agent }, "bucket", route, JSON.stringify(body));
-		return result.status === 0 ? JSON.parse(result.stdout) : result.stderr;
-	};
+	const call = (agent, route, body) => serviceAnswer({ ...project, agent }, "bucket", route, body);
 	writeFileSync(join(project.agent, "storage", "workspace", "cat.png"), "the cat");
 
 	// Private, by the name given, and public, by the file's own name, at the bucket's public address.
@@ -1401,7 +1396,7 @@ test("bucket: an agent uploads a file of its own to its folder in the project's 
 	assert.deepEqual(await call(project.agent, "put", { file: "storage/workspace/cat.png", public: true }), { name: "cat.png", bytes: 7, url: "https://eu2.contabostorage.com/tenant:data/agents/main/cat.png" });
 	assert.equal(s3.objects.get("data/agents/main/cat.png").headers["x-amz-acl"], "public-read");
 
-	// A link that downloads a file until it expires, which anyone can use; none uploads.
+	// A link that downloads a file until it expires, which anyone can use.
 	const before = Date.now();
 	const link = await call(project.agent, "url", { name: "images/cat.png", seconds: 600 });
 	assert.match(link.url, /\/data\/agents\/main\/images\/cat\.png\?X-Amz-Algorithm=AWS4-HMAC-SHA256&.*X-Amz-Expires=600&/);
@@ -1409,7 +1404,6 @@ test("bucket: an agent uploads a file of its own to its folder in the project's 
 	assert.equal(await (await fetch(link.url)).text(), "the cat");
 	assert.match(await call(project.agent, "url", { name: "nope.png" }), /You have no file "nope\.png" in the bucket\./);
 	assert.match(await call(project.agent, "url", { name: "cat.png", seconds: 604801 }), /"seconds" is a whole number from 1 to 604800 \(7 days\)\./);
-	assert.match(await call(project.agent, "upload-url", { name: "inbox/a.pdf" }), /^Not found\.$/m);
 
 	// Its files, all or by the start of their names; another agent sees none, and no name leads out of the folder, nor a file out of the agent's own.
 	assert.deepEqual((await call(project.agent, "list", {})).files.map(({ name, bytes }) => [name, bytes]), [["cat.png", 7], ["images/cat.png", 7]]);

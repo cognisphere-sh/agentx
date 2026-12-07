@@ -241,13 +241,12 @@ export class TelegramService extends Service {
 		}
 		try {
 			const { files, failures } = await this.download(bot, attached);
-			const { from } = message;
 			const delivered = this.context.deliver(
 				bot.agent,
 				{
 					key: `telegram:${update.update_id}`,
 					content: withoutBlockTag([message.text ?? message.caption ?? "", ...failures].filter(Boolean).join("\n\n")),
-					metadata: { source: "telegram", chat: message.chat.id, "chat-type": message.chat.type, from: withoutBlockTag(senderName(from)), "from-id": from?.id, "message-id": message.message_id, ...topic(message), ...replyTo(bot, message), ...mentionsBot(bot, message) },
+					metadata: messageMetadata(bot, message),
 				},
 				files,
 			);
@@ -314,14 +313,9 @@ export class TelegramService extends Service {
 			key: `telegram:${first.updateId}`,
 			content: withoutBlockTag([...text, ...order.flatMap((part) => part.failures)].filter(Boolean).join("\n\n")),
 			metadata: {
-				source: "telegram",
-				chat: message.chat.id,
-				"chat-type": message.chat.type,
-				from: withoutBlockTag(senderName(message.from)),
-				"from-id": message.from?.id,
-				"message-id": message.message_id,
+				...messageMetadata(bot, message),
 				album: message.media_group_id,
-				...topic(message),
+				// What any part replies to, and whether any tags the bot.
 				...(order.map((part) => replyTo(bot, part.message)).find((reply) => "reply-to" in reply) ?? {}),
 				...(order.map((part) => mentionsBot(bot, part.message)).find((mention) => "mentions-bot" in mention) ?? {}),
 			},
@@ -338,7 +332,7 @@ export class TelegramService extends Service {
 				}
 			}
 		} catch (error) {
-			console.error(`telegram: an album of ${order.length} messages from ${event.metadata.from} in chat ${message.chat.id}, for agent ${bot.agent}, was not delivered and is lost: ${(error as Error).message}`);
+			console.error(`telegram: an album of ${order.length} messages from ${senderName(message.from)} in chat ${message.chat.id}, for agent ${bot.agent}, was not delivered and is lost: ${(error as Error).message}`);
 		}
 	}
 
@@ -441,6 +435,12 @@ function listed(bot: Bot, message: Message, what: "message" | "tap"): boolean {
 	if (bot.chats.includes(String(message.chat.id))) return true;
 	console.error(`telegram: a ${what} to agent ${bot.agent} from chat ${message.chat.id}, which it does not list, is dropped.`);
 	return false;
+}
+
+// The metadata of the event of `message`, which came to `bot`.
+function messageMetadata(bot: Bot, message: Message): Record<string, unknown> {
+	const { from } = message;
+	return { source: "telegram", chat: message.chat.id, "chat-type": message.chat.type, from: withoutBlockTag(senderName(from)), "from-id": from?.id, "message-id": message.message_id, ...topic(message), ...replyTo(bot, message), ...mentionsBot(bot, message) };
 }
 
 // The message a reply answers, and whether it is the bot's, so a router can send answers to the agent and leave people's talk among themselves.

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
-import { backups, backupsOff, checkBucket } from "./backup.js";
+import { backups, backupsOff, listBackups } from "./backup.js";
 import { type Ports, projectPorts } from "./ports.js";
 import { runProjectScript } from "./project-scripts.js";
 import { caddyfile, serverDomain, writtenByAgentx } from "./server-files.js";
@@ -29,9 +29,11 @@ export async function setUpServer(agentX: string): Promise<void> {
 	if (!run(process.execPath, [fileURLToPath(import.meta.resolve("agent-browser/bin/agent-browser.js")), "install", "--with-deps"], true)) {
 		console.error("Chrome's system libraries are not installed, so the agents' browser does not work; the rest goes on. Run this again to try once more.");
 	}
-	await setUpBackups(agentX);
+	// That the backups' bucket opens with its keys; agentx server start starts their timer.
+	const settings = backups(agentX);
+	console.log(settings === undefined ? backupsOff : `Backups: ${(await listBackups(settings)).length} in the bucket at ${settings.url}.`);
 	await askSetup(agentX, new Coordinator(agentX));
-	runProjectScript(root, "setup", ports);
+	runProjectScript(root, "setup");
 	console.log(`Set up: https://${domain}/services/* goes to the agents, the rest to the web app. Start them with agentx server start.`);
 }
 
@@ -40,13 +42,6 @@ function keepUserServices(): void {
 	const user = userInfo().username;
 	if (output("loginctl", ["show-user", user, "--property=Linger", "--value"]) !== "yes") sudo(["loginctl", "enable-linger", user]);
 	console.log(`User services: ${user}'s run at boot and after logout.`);
-}
-
-// That the backups' bucket opens with its keys, when agentx.json's backup has a URL; agentx server start starts their timer.
-async function setUpBackups(agentX: string): Promise<void> {
-	const settings = backups(agentX);
-	if (settings === undefined) return console.log(backupsOff);
-	await checkBucket(settings);
 }
 
 // The domain of publicUrl, whose DNS must point at this server, as Let's Encrypt checks the domain by connecting to it.

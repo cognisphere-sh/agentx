@@ -108,7 +108,7 @@ Each event has the fact `agentX-Service: webhooks`. The first three have `source
 - **Only a `POST` is an event**, with a body no larger than [the API server](../runtime.md#the-api-server) takes. A service that sends its events by `GET` must be set to `POST`.
 - **A webhook for a workflow the agent lacks is made, and its requests get 200**, so their caller does not send them again. Each event fails, and the agent is told ([a run](../../agent-runtime/workflows.md#a-run)).
 - **A setting at an outside service holds one URL, so one machine gets its requests.** A laptop's agent that sets its URL there takes them from the server, whose agent is not told.
-- **No request is taken while `agentx serve` is down, or the service is off** ([its URLs answer 404](services.md#how-the-coordinator-runs-a-service)). What its caller does not send again is lost.
+- **No request is taken while `agentx serve` is down, or the service is off** ([its URLs answer 503](services.md#how-the-coordinator-runs-a-service)). What its caller does not send again is lost.
 - **What `main` is told, it is told once.** A reason that comes back, or a URL it was told of before, is not told again. The log has each request that was not delivered.
 - **Nothing prunes the logs.**
 - **Until sandboxes**, an agent can read the tokens and the signing secrets ([services' limits](services.md#limits)), and write another agent's webhooks, as it can any file of its OS user.

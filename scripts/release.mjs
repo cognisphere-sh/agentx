@@ -1,11 +1,7 @@
-// `pnpm run release patch|minor|major`: publishes what CHANGELOG.md lists under Unreleased as the next version. main takes changes only through
-// pull requests that pass the test check, so it opens one that raises version in package.json and moves those lines under the version's heading,
-// in the sections that have any, leaving Unreleased's sections empty; waits for its check to pass, and merges it. CI then publishes the merge to
-// npm, and makes the tag and the GitHub release (.github/workflows/ci.yml).
+// `pnpm run release patch|minor|major`: the pull request that releases what CHANGELOG.md lists under Unreleased, as docs/develop.md says.
 
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { setTimeout as sleep } from "node:timers/promises";
 
 const bump = process.argv[2];
 if (!["patch", "minor", "major"].includes(bump)) fail("usage: pnpm run release patch|minor|major");
@@ -22,7 +18,7 @@ const [unreleased, released] = end === -1 ? [rest, ""] : [rest.slice(0, end), re
 // Its sections that have a line, and the sections it starts with again.
 const notes = unreleased.split(/^(?=### )/m).filter((part) => /^- /m.test(part)).map((part) => part.trim()).join("\n\n");
 if (notes === "") fail("Nothing to release: CHANGELOG.md lists nothing under ## Unreleased.");
-const sections = ["New Features", "Breaking Changes", "Added", "Changed", "Fixed"].map((section) => `### ${section}\n`).join("\n");
+const sections = ["Breaking Changes", "Added", "Changed", "Fixed"].map((section) => `### ${section}\n`).join("\n");
 const [major, minor, patch] = current.split(".").map(Number);
 const version = bump === "major" ? `${major + 1}.0.0` : bump === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 const raised = packageJson.replace(`"version": "${current}"`, `"version": "${version}"`);
@@ -39,23 +35,11 @@ writeFileSync("CHANGELOG.md", `${head}\n## Unreleased\n\n${sections}\n## ${versi
 run("git", ["commit", "--quiet", "--all", "--message", `chore: release ${version}`], true, startAgain);
 run("git", ["push", "--quiet", "--set-upstream", "origin", branch], true, startAgain);
 const url = run("gh", ["pr", "create", "--base", "main", "--head", branch, "--title", `chore: release ${version}`, "--body", notes], true, startAgain);
-console.log(`Opened ${url}, which releases ${version}. Waiting for its test check...`);
-
-// The check shows a few seconds after the pull request opens. Only one that passed lets it merge: gh pr checks takes a cancelled one for done.
-let check = "";
-for (let tries = 0; !check.startsWith("COMPLETED") && tries < 180; tries++) {
-	await sleep(10_000);
-	const view = spawnSync("gh", ["pr", "view", branch, "--json", "statusCheckRollup", "--jq", '[.statusCheckRollup[] | select(.name == "test")] | last | if . == null then "" else "\\(.status) \\(.conclusion)" end'], { encoding: "utf8" });
-	if (view.status === 0) check = view.stdout.trim();
-}
-if (check !== "COMPLETED SUCCESS") {
-	fail(`The test check of ${url} ${check.startsWith("COMPLETED") ? `ended ${check.split(" ")[1]}` : "did not end within 30 minutes"}: nothing is released. Once main is fixed: ${startAgain}`);
-}
-// Without --delete-branch, which switches to main and fails when another worktree has main: GitHub deletes the branch once merged.
-run("gh", ["pr", "merge", branch, "--squash"], true, `See whether ${url} merged. ${startAgain}`);
+// GitHub squashes it into main once its test check passes, as main requires, and deletes its branch.
+run("gh", ["pr", "merge", branch, "--auto", "--squash"], true, `${url} is open, but does not merge by itself. ${startAgain}`);
 run("git", ["switch", "--quiet", start]);
 run("git", ["branch", "--quiet", "-D", branch]);
-console.log(`Merged: CI now publishes ${version} to npm, then tags it and makes its GitHub release. gh run watch follows it.`);
+console.log(`Opened ${url}, which releases ${version}: GitHub merges it once its test check passes, then CI publishes it to npm, tags it and makes its GitHub release. gh pr checks --watch ${branch} follows it.`);
 
 // Runs `command`, with its errors in the terminal; returns its output, `trimmed` or as it is. When it fails, stops with `then` too, if given.
 function run(command, args, trimmed = true, then = "") {

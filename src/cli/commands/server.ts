@@ -45,7 +45,7 @@ export async function server(cwd: string, args: string[]): Promise<void> {
 	// Whether agentx server start wrote the backups' timer.
 	const timed = existsSync(unitFile(timer));
 	if (action === "setup") await setUpServer(agentX);
-	else if (action === "start") await start(agentX, agents, web, backup, timed);
+	else if (action === "start") await start(agentX, agents, web, backup, timer, timed);
 	else if (action === "stop") {
 		const force = rest.includes("--force");
 		console.log(force ? "Stopping the web app and the agents now." : "Stopping the web app, and the agents once their running work is done (up to 10 minutes).");
@@ -82,9 +82,9 @@ async function restore(agentX: string, settings: Backups, name: string | undefin
 	console.log(`Restored backup ${about}.${kept === undefined ? "" : ` The storage it replaced is in ${kept}.`} Start the project with agentx server start.`);
 }
 
-// Builds the web app, writes the units `agents` and `web` when they changed, and starts both, again when they run; and starts the timer of the
-// backups' unit `backup`, or removes it, when it is there as `timed`, when the project has no backups.
-async function start(agentX: string, agents: string, web: string, backup: string, timed: boolean): Promise<void> {
+// Builds the web app, writes the units `agents` and `web` when they changed, and starts both, again when they run; and starts the backups' unit
+// `backup` by its `timer`, or removes both, when the timer is there as `timed` and the project has no backups.
+async function start(agentX: string, agents: string, web: string, backup: string, timer: string, timed: boolean): Promise<void> {
 	const root = dirname(agentX);
 	const ports = projectPorts(agentX);
 	const domain = serverDomain(publicUrl(agentX));
@@ -93,12 +93,11 @@ async function start(agentX: string, agents: string, web: string, backup: string
 	}
 	const settings = backups(agentX);
 	await askSetup(agentX, new Coordinator(agentX));
-	runProjectScript(root, "check", ports);
+	runProjectScript(root, "check");
 	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");
 	// Into web/.next, which the running app serves: its pages may fail until it starts again on the new build.
 	if (spawnSync(nextCli(root), ["build"], { cwd: join(root, "web"), stdio: "inherit" }).status !== 0) throw new Error("The web app's build failed: nothing was started again.");
 	mkdirSync(dirname(unitFile(agents)), { recursive: true });
-	const timer = `${backup}.timer`;
 	const units: [string, string][] = [
 		[`${agents}.service`, agentsUnit(root, process.execPath)],
 		[`${web}.service`, webUnit(root, process.execPath, ports.web)],

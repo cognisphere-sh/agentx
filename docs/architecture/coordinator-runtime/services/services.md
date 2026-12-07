@@ -16,7 +16,7 @@ They start in this order, and each has a doc of its own:
 | [telegram](telegram.md) | A Telegram bot: its chats' messages as events, and the Bot API |
 | [webhooks](webhooks.md) | URLs that outside services call, each request an event |
 | [api](api.md) | Calls to outside APIs that need a secret, which it never holds |
-| [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download or upload one until they expire |
+| [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download one until they expire |
 
 ## The contract
 
@@ -36,7 +36,6 @@ The context is all a service is given:
 | `agents` | The agents the coordinator runs: each one's name, directory and storage folder |
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
 | `publicUrl` | The project's address from outside, when it has one |
-| `apiUrl` | Where the coordinator's API listens, `http://127.0.0.1:<port>`, for a process of the service's own that calls it, such as an app it runs |
 | `stopping()` | Whether `agentx serve` is stopping: the agents drain, and the services still run |
 | `deliver(agent, event, files?, sentAt?)` | Puts an event into an agent's inbox and returns its id ([delivering](../agents.md#delivering-an-event)). The event gets the fact `agentX-Service: <name>`, so no sender can claim a service sent it. Its `key` is the service's own id for what it delivers, so the same thing delivered twice is one event. A file is a path, or a name with its content |
 | `every(ms, work)` | Runs `work` every `ms` until the service stops |
@@ -45,10 +44,9 @@ The relay and the scheduler deliver without `deliver`, to set facts of their own
 
 ## How the coordinator runs a service
 
-- **Start.** Once the API server listens, agentx's services start, in their order, then the project's own, one at a time, before the agents start. Each `onStart` is waited for, so a slow one holds up `agentx serve`. Until every service has started, each of their routes answers 503, so an outside service sends again, where it may take a 404 for gone.
-- **A service that fails to start is off**, alone: the log says why, and the rest go on. It stays off until `agentx serve` starts again.
-  - A call to one of its `agent` routes answers 503 with the reason, so the agent can tell a person, and the agent's list of routes shows it as off.
-  - Its `public` and `private` routes are not served at all, so they answer 404. An outside service that calls a webhook of one that is off takes it for gone, and may not send again.
+- **Start.** agentx's services start in their order, then the project's own, one at a time ([when](../../contract.md#the-coordinator)). Each `onStart` is waited for, so a slow one holds up `agentx serve`.
+- **A service that fails to start is off**, alone: the log says why, and the rest go on. It stays off until `agentx serve` starts again, and the agent's list of routes shows it as off.
+- **Every route of a service that is not on**, while it starts or once it is off, answers 503 with why: an outside service sends again, and an agent can tell a person.
 - **Polling.** `every` never starts a run while the last one goes on. A run that fails is logged, and the next one goes on, so no service can end the coordinator.
 - **Stop.** Once every agent has stopped, the services stop, the last started first: its polling ends, a run in progress is waited for, then `onStop` runs, for a service that is on. Its routes are served until the API server closes, after the last `onStop`.
 
@@ -89,7 +87,7 @@ agentx reaches an S3 store, such as Contabo's Object Storage, through the AWS SD
 - **Checksums only where S3 requires them**, as such stores may refuse the ones the SDK adds by default.
 - **A large file goes up in parts**, so it may be larger than the 5 GB of one request.
 - **A stalled or failed request is tried again**, three times in all, as Contabo's store stalls on some requests and fails others now and then. A try ends when the store sends nothing for a minute, however long a large upload takes. A refusal, such as 403 or 404, is not tried again.
-- **A presigned link** lets anyone GET an object, or PUT one, until it expires: 7 days at most, as S3 allows.
+- **A presigned link** lets anyone GET an object until it expires: 7 days at most, as S3 allows.
 
 ### Secrets a person submits
 

@@ -27,9 +27,9 @@ export function resolved(config: unknown, values: Record<string, string>): unkno
 	return Object.fromEntries(Object.entries(config).map(([key, value]) => [key, resolved(value, values)]).filter(([, value]) => value !== undefined));
 }
 
-/** Each variable that agentx.json, `config`, names in publicUrl, apiToken and the services' config, once, with where, as a dotted path. */
-export function configVariables({ publicUrl, apiToken, agents, services }: ProjectConfig): { name: string; at: string }[] {
-	const all = variablesIn({ publicUrl, apiToken, agents, services }, "");
+/** Each variable that `config`, agentx.json or a part of it, names, once, with where, as a dotted path. */
+export function configVariables(config: Partial<ProjectConfig>): { name: string; at: string }[] {
+	const all = variablesIn(config, "");
 	return all.filter(({ name }, at) => all.findIndex((other) => other.name === name) === at);
 }
 
@@ -50,5 +50,5 @@ function variablesIn(config: unknown, at: string): { name: string; at: string }[
 	return isObject(config) ? Object.entries(config).flatMap(([key, value]) => variablesIn(value, at === "" ? key : `${at}.${key}`)) : [];
 }
 
-/** Whether `value` is an object of agentx.json, not a list or null. */
+/** Whether `value` is a JSON object, not a list or null. */
 export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

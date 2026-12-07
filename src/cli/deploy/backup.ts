@@ -10,7 +10,7 @@ import { envValues, isObject, resolved, variableOf } from "../../coordinator-run
 import { projectConfig } from "../../coordinator-runtime/project/project-config.js";
 import { abortUploads, deleteObject, getFile, list, putFile, type S3Bucket } from "../../coordinator-runtime/services/shared/s3.js";
 
-/** The project's backups: the bucket and its keys, `url` as agentx.json gives it and the folder in the bucket, how often they run, and how many are kept. */
+/** The project's backups: the bucket and its keys, `url`, which is `<endpoint>/<bucket>/<path>`, and the folder in the bucket, how often they run, and how many are kept. */
 export interface Backups extends S3Bucket {
 	url: string;
 	path: string;
@@ -53,17 +53,7 @@ export function backups(agentX: string): Backups | undefined {
 	if (typeof everyHours !== "number" || !(everyHours > 0)) throw new Error("backup.everyHours in agentx.json must be a number of hours above 0, such as 24.");
 	if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1) throw new Error("backup.keep in agentx.json must be a whole number of backups, at least 1, such as 7.");
 	const [, endpoint, bucket, path] = parts;
-	return { url, endpoint, bucket, path, accessKey, secretKey, everyHours, keep };
-}
-
-/** Checks that the bucket of `settings` opens with its keys, as `agentx server setup` does before the first backup. */
-export async function checkBucket(settings: Backups): Promise<void> {
-	try {
-		await list(settings, `${settings.path}/`, 1);
-	} catch (error) {
-		throw new Error(`The backups' bucket at ${settings.url} does not open: ${(error as Error).message}. Check backup.url and the bucket's keys.`);
-	}
-	console.log(`Backups: the bucket at ${settings.url} opens.`);
+	return { url: `${endpoint}/${bucket}/${path}`, endpoint, bucket, path, accessKey, secretKey, everyHours, keep };
 }
 
 /** Backs up agentx/storage/ of the project in `agentX` as a snapshot in the bucket, then deletes all but the last `keep` snapshots there. */
@@ -79,9 +69,9 @@ export async function backUp(agentX: string, settings: Backups): Promise<void> {
 		await pack(agentX, archive, ["storage", relative(agentX, databases)]);
 		// The parts a killed backup left in the bucket, which it keeps, unseen, until they are aborted.
 		await abortUploads(settings, `${settings.path}/`);
-		const key = `${settings.path}/${new Date().toISOString().replaceAll(":", "-")}.tar.gz`;
-		await putFile(settings, key, archive, "application/gzip");
-		console.log(`Backed up agentx/storage to ${settings.url}/${key.slice(settings.path.length + 1)}, ${megabytes(statSync(archive).size)}.`);
+		const name = `${new Date().toISOString().replaceAll(":", "-")}.tar.gz`;
+		await putFile(settings, `${settings.path}/${name}`, archive, "application/gzip");
+		console.log(`Backed up agentx/storage to ${settings.url}/${name}, ${megabytes(statSync(archive).size)}.`);
 		const old = (await listBackups(settings)).slice(0, -settings.keep);
 		for (const { key } of old) await deleteObject(settings, key);
 		if (old.length > 0) console.log(`Deleted ${old.length} older backup${old.length === 1 ? "" : "s"}, keeping the last ${settings.keep}.`);

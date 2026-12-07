@@ -131,6 +131,12 @@ export async function serviceCall(project, service, route, body = {}, thread) {
 	}
 }
 
+/** What the route `route` of the service `service` answers the project's agent for `body`: its JSON, or the route's error. */
+export async function serviceAnswer(project, service, route, body) {
+	const done = await serviceCall(project, service, route, body);
+	return done.status === 0 ? JSON.parse(done.stdout) : done.stderr;
+}
+
 /** Sends `event` from the agent in `agentRoot` through the relay, as its processes do, from `thread` when given, and resolves to its id. */
 export async function sendEvent(agentRoot, event, { to, thread, files } = {}) {
 	return (await callService(agentRoot, "relay", "send", { to, event, files }, { thread })).id;
