@@ -13,6 +13,16 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+### Added
+
+### Changed
+
+### Fixed
+
+## 0.1.6 - 2026-12-08
+
+### Breaking Changes
+
 - No agent may be named `web`, in any case, as `agentx/storage/web/` is the web app's: `agentx init-agent web` refuses, and `agentx serve` does not run an agent of that name and says why. Rename such an agent, its folder in `agentx/agents/` and in `agentx/storage/`, and its entries in `agentx.json`. ([#20](https://github.com/cognisphere-sh/agentx/pull/20))
 - `agentx dev` runs `next dev` at `ports.web`, 3000 by default, and it stops when that port is taken, rather than move to the next free one: set `ports.web` to a free port. ([#18](https://github.com/cognisphere-sh/agentx/pull/18))
 
