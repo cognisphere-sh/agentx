@@ -1,5 +1,6 @@
-// Tests of what agentx server writes and builds, which run on any machine: the domain it takes from publicUrl, Caddy's config, the systemd units, and
-// the backups, against a fake S3. The commands that change the server itself run only on an Ubuntu server.
+// Tests of what agentx server writes and builds, which run on any machine: the domain it takes from publicUrl, the ports in agentx.json, Caddy's config,
+// the systemd units, the deploy scripts' variables, and the backups, against a fake S3. The commands that change the server itself run only on an Ubuntu
+// server.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -10,6 +11,8 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { create, list } from "tar";
 import { backUp, backups, checkBucket, findBackup, listBackups, restoreBackup } from "../dist/cli/deploy/backup.js";
+import { projectPorts } from "../dist/cli/deploy/ports.js";
+import { runProjectScript } from "../dist/cli/deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, caddyfile, serverDomain, unitNames, webUnit } from "../dist/cli/deploy/server-files.js";
 import { startFakeS3 } from "./fake-s3.mjs";
 import { cli, createAgent, editConfig, projectRoot, readConfig } from "./project.mjs";
@@ -25,7 +28,8 @@ test("a server's domain is publicUrl's host, when publicUrl is https with no por
 test("Caddy sends /services/* to agentx serve and the rest to the web app; the units run the pinned agentx serve, draining on a stop, and next start on the named build", () => {
 	const root = "/home/deploy/my project";
 	assert.deepEqual(unitNames(root), { agents: "my-project-agents", web: "my-project-web", backup: "my-project-backup" });
-	const caddy = caddyfile(root, "agents.example.com");
+	const ports = { agents: 3100, web: 3000 };
+	const caddy = caddyfile(root, "agents.example.com", ports);
 	assert.match(caddy, /\nagents\.example\.com \{\n\t# .*\n\thandle \/services\/\* \{\n\t\treverse_proxy 127\.0\.0\.1:3100\n\t\}\n\t# The web app\.\n\thandle \{\n\t\treverse_proxy 127\.0\.0\.1:3000\n/);
 	assert.match(caddy, /acme_ca https:\/\/acme-v02\.api\.letsencrypt\.org\/directory/);
 
@@ -38,10 +42,64 @@ test("Caddy sends /services/* to agentx serve and the rest to the web app; the u
 	assert.match(agents, /^Environment="PATH=\/usr\/bin:/m);
 	assert.match(agents, /^WantedBy=default\.target$/m);
 
-	const web = webUnit(root, "/usr/bin/node");
+	const web = webUnit(root, "/usr/bin/node", 3000);
 	assert.match(web, /^WorkingDirectory=\/home\/deploy\/my project\/web$/m);
 	assert.match(web, /^ExecStart="\/home\/deploy\/my project\/web\/node_modules\/\.bin\/next" start --port 3000 --hostname 127\.0\.0\.1$/m);
 	assert.doesNotMatch(web, /KillMode/);
+});
+
+// A project's agentx/ with `config` as its agentx.json and `env` as its agentx/.env.
+function agentXWith(config, env = "") {
+	const agentX = mkdtempSync(join(tmpdir(), "agentx-ports-"));
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, ...config }));
+	writeFileSync(join(agentX, ".env"), env);
+	return agentX;
+}
+
+test('the ports are 3100 for the agents and 3000 for the web app without "ports" in agentx.json; each a number, or a "$NAME" whose value is one, else its default; a wrong one is refused by its key, and the two must differ', (t) => {
+	assert.deepEqual(projectPorts(agentXWith({})), { agents: 3100, web: 3000 });
+	assert.deepEqual(projectPorts(agentXWith({ ports: {} })), { agents: 3100, web: 3000 });
+	assert.deepEqual(projectPorts(agentXWith({ ports: { agents: 4100, web: 4000 } })), { agents: 4100, web: 4000 });
+	assert.deepEqual(projectPorts(agentXWith({ ports: { web: "4000" } })), { agents: 3100, web: 4000 });
+	// From agentx/.env, or the environment, which wins; one with no value is the default.
+	const named = agentXWith({ ports: { agents: "$TEST_AGENTS_PORT", web: "$TEST_WEB_PORT" } }, "TEST_AGENTS_PORT=4100\nTEST_WEB_PORT=\n");
+	assert.deepEqual(projectPorts(named), { agents: 4100, web: 3000 });
+	process.env.TEST_AGENTS_PORT = "4200";
+	t.after(() => delete process.env.TEST_AGENTS_PORT);
+	assert.deepEqual(projectPorts(named), { agents: 4200, web: 3000 });
+
+	for (const [ports, why, env] of [
+		[[3100, 3000], /^Error: ports in agentx\.json is \[3100,3000\]: it must be an object, such as \{ "agents": 3100, "web": 3000 \}\.$/],
+		[{ agents: 0 }, /^Error: ports\.agents in agentx\.json is 0: it must be a port, a whole number from 1 to 65535, such as 3100\.$/],
+		[{ web: 65536 }, /^Error: ports\.web in agentx\.json is 65536: it must be a port, a whole number from 1 to 65535, such as 3000\.$/],
+		[{ agents: 3100.5 }, /^Error: ports\.agents in agentx\.json is 3100\.5: /],
+		[{ agents: null }, /^Error: ports\.agents in agentx\.json is null: /],
+		[{ web: "1e3" }, /^Error: ports\.web in agentx\.json is "1e3": /],
+		[{ web: "$TEST_WEB" }, /^Error: ports\.web in agentx\.json is "0x10", the value of TEST_WEB: it must be a port, a whole number from 1 to 65535, such as 3000\.$/, "TEST_WEB=0x10\n"],
+		[{ agents: 3000 }, /^Error: ports\.agents and ports\.web in agentx\.json are both 3000: the agents and the web app each need a port of their own\.$/],
+		[{ agents: 4000, web: "$TEST_WEB" }, /^Error: ports\.agents and ports\.web in agentx\.json are both 4000: /, "TEST_WEB=4000\n"],
+	]) {
+		assert.throws(() => projectPorts(agentXWith({ ports }, env)), why);
+	}
+});
+
+test('with "ports" in agentx.json, Caddy sends to them, and the web app\'s unit runs next start on ports.web', () => {
+	const root = "/home/deploy/my project";
+	const ports = projectPorts(agentXWith({ ports: { agents: 4100, web: 4000 } }));
+	const caddy = caddyfile(root, "agents.example.com", ports);
+	assert.match(caddy, /\thandle \/services\/\* \{\n\t\treverse_proxy 127\.0\.0\.1:4100\n\t\}\n\t# The web app\.\n\thandle \{\n\t\treverse_proxy 127\.0\.0\.1:4000\n/);
+	assert.match(webUnit(root, "/usr/bin/node", ports.web), /^ExecStart=".*\/next" start --port 4000 --hostname 127\.0\.0\.1$/m);
+});
+
+test("the project's deploy scripts get its ports as AGENTX_AGENTS_PORT and AGENTX_WEB_PORT; a missing one is skipped, and one that fails stops the command", () => {
+	const root = mkdtempSync(join(tmpdir(), "agentx-scripts-"));
+	runProjectScript(root, "setup", { agents: 4100, web: 4000 });
+	mkdirSync(join(root, "deploy"));
+	writeFileSync(join(root, "deploy", "setup.sh"), 'echo "$AGENTX_AGENTS_PORT $AGENTX_WEB_PORT $PWD" > ports.txt');
+	runProjectScript(root, "setup", { agents: 4100, web: 4000 });
+	assert.match(readFileSync(join(root, "ports.txt"), "utf8"), /^4100 4000 \S+\n$/);
+	writeFileSync(join(root, "deploy", "check.sh"), "exit 3");
+	assert.throws(() => runProjectScript(root, "check", { agents: 3100, web: 3000 }), /^Error: deploy\/check\.sh failed with status 3\.$/);
 });
 
 test("a new project has the deploy scripts' stubs, and runs agentx dev with pnpm dev", () => {

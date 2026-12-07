@@ -39,8 +39,8 @@ Each service owns its routes and what they take, such as the body of the relay's
 The project's one always-running process, started by `agentx serve`, `agentx dev` or `agentx server start` ([CLI](cli.md#running-a-project)).
 
 1. **Start.** It reads `agentx.json` and `agentx/.env`, sets the project's time zone on itself, and takes the agents that `agentx.json` lists and that have a folder.
-2. It starts its services one at a time. One that fails to start is off; the rest go on.
-3. It opens its API on `127.0.0.1`, port 3100 by default.
+2. It opens its API on `127.0.0.1`, at [the agents' port](cli.md#ports) unless `agentx serve --port` says otherwise. A port that is taken stops it here.
+3. It starts its services one at a time. One that fails to start is off; the rest go on.
 4. It writes each agent's `agent.json`, then starts each agent.
 5. **Stop.** On SIGTERM every agent drains; on SIGINT, also during a drain, every agent stops now. Once they have ended, it stops its services, last started first, closes the API, and exits 0.
 

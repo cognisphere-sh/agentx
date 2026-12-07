@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { hasModelLogin, modelProvider, templateProvider } from "../model-login.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
-import { agentsPort } from "../deploy/server-files.js";
+import { defaultPorts, projectPorts } from "../deploy/ports.js";
 
 /**
  * Starts `coordinator` at `port` and says what runs; `stopped` resolves once it has stopped. A SIGTERM, as a service manager's stop, lets
@@ -21,12 +21,17 @@ export async function runCoordinator(coordinator: Coordinator, port: number): Pr
 	return { address, stopped };
 }
 
-/** Runs `agentx serve [--port <port>]`: the coordinator of the project whose root, agentx/ or agentx/agents/ is `cwd`, until it is stopped. */
+/**
+ * Runs `agentx serve [--port <port>]`: the coordinator of the project whose root, agentx/ or agentx/agents/ is `cwd`, until it is stopped, at `--port`,
+ * else at the agents' port in agentx.json.
+ */
 export async function serve(cwd: string, args: string[]): Promise<void> {
-	const { values } = parseArgs({ args, options: { port: { type: "string", default: String(agentsPort) } } });
-	const port = Number(values.port);
-	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`usage: agentx serve [--port <port>], the port of its API (default: ${agentsPort}; 0 for any free one)`);
-	const coordinator = new Coordinator(projectAgentX(cwd));
+	const { values } = parseArgs({ args, options: { port: { type: "string" } } });
+	const flag = values.port === undefined ? undefined : Number(values.port);
+	if (flag !== undefined && !(Number.isInteger(flag) && flag >= 0 && flag <= 65535)) throw new Error(`usage: agentx serve [--port <port>], the port of its API (default: ports.agents in agentx.json, else ${defaultPorts.agents}; 0 for any free one)`);
+	const agentX = projectAgentX(cwd);
+	const port = flag ?? projectPorts(agentX).agents;
+	const coordinator = new Coordinator(agentX);
 	const { stopped } = await runCoordinator(coordinator, port);
 	// The services say why they are off; nothing else says an agent cannot reach its model until it runs. One at a time: they share the project's login.
 	for (const { agent, root } of coordinator.agents) {

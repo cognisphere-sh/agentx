@@ -42,6 +42,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
 | `apiToken` | The token of the [private routes](#the-api-server) |
 | `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
+| `ports` | The ports of the agents and the web app on `127.0.0.1`, which the CLI reads and the coordinator does not: `agentx serve` tells the coordinator its port ([ports](../cli.md#ports)) |
 
 **Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own ([storage](../contract.md#storage)).
 
@@ -56,7 +57,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 
 ## The API server
 
-One HTTP server for the coordinator's own routes and every service's, on `127.0.0.1` at the port of `agentx serve --port`, 3100 by default. Plain HTTP: TLS and the way in from outside are a reverse proxy's ([`agentx server`](../cli.md#agentx-server)).
+One HTTP server for the coordinator's own routes and every service's, on `127.0.0.1` at the port `agentx serve` gives it: `--port`, else [the agents' port](../cli.md#ports). Plain HTTP: TLS and the way in from outside are a reverse proxy's ([`agentx server`](../cli.md#agentx-server)).
 
 Every route is a `Route`: a `method` (`GET` or `POST`), a `path`, where a segment that starts with `:` is a parameter, who may call it, a `summary`, and `handle`. A service's routes are served under `/services/<name>/`.
 

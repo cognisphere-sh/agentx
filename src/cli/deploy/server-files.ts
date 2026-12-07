@@ -3,12 +3,7 @@
 
 import { basename, dirname, join } from "node:path";
 import { installedCli } from "../project.js";
-
-/** Where `agentx serve` listens on 127.0.0.1 unless told otherwise; the tunnel and the server's proxy forward `/services/*` here. */
-export const agentsPort = 3100;
-
-// Where the web app listens on 127.0.0.1 (Next's default); the server's proxy forwards everything else here.
-const webPort = 3000;
+import type { Ports } from "./ports.js";
 
 /** The `next` command of the web app of the project in `root`. */
 export const nextCli = (root: string) => join(root, "web", "node_modules", ".bin", "next");
@@ -39,8 +34,8 @@ export function unitNames(root: string): { agents: string; web: string; backup: 
 /** Whether Caddy's config `config` serves `domain`, as one that `caddyfile` wrote does. */
 export const servesDomain = (config: string, domain: string) => config.includes(`\n${domain} {\n`);
 
-/** Caddy's config for the project in `root` at `domain`: HTTPS with Let's Encrypt, `/services/*` to agentx serve, everything else to the web app. */
-export function caddyfile(root: string, domain: string): string {
+/** Caddy's config for the project in `root` at `domain`: HTTPS with Let's Encrypt, `/services/*` to agentx serve at `ports.agents`, everything else to the web app at `ports.web`. */
+export function caddyfile(root: string, domain: string, { agents, web }: Ports): string {
 	return `${writtenBy(root, "publicUrl in agentx/agentx.json")}
 {
 	# Certificates from Let's Encrypt only; Caddy renews them itself.
@@ -50,11 +45,11 @@ export function caddyfile(root: string, domain: string): string {
 ${domain} {
 	# agentx serve: what outside services send, such as Telegram's messages and the agents' webhooks. Its own routes stay off the internet.
 	handle /services/* {
-		reverse_proxy 127.0.0.1:${agentsPort}
+		reverse_proxy 127.0.0.1:${agents}
 	}
 	# The web app.
 	handle {
-		reverse_proxy 127.0.0.1:${webPort}
+		reverse_proxy 127.0.0.1:${web}
 	}
 }
 `;
@@ -107,9 +102,9 @@ WantedBy=timers.target
 `;
 }
 
-/** The unit of the web app of the project in `root`: next start, on its build in web/.next. */
-export function webUnit(root: string, node: string): string {
-	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${webPort} --hostname 127.0.0.1`, node);
+/** The unit of the web app of the project in `root`: next start at `port`, on its build in web/.next. */
+export function webUnit(root: string, node: string, port: number): string {
+	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${port} --hostname 127.0.0.1`, node);
 }
 
 // A unit that runs `command` in `directory`, with the folder of `node` first on its PATH; one that `lasts` restarts after a crash and starts at boot.

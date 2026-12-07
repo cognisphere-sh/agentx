@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -325,6 +326,15 @@ export async function until(check, ms = 20_000) {
 		if (Date.now() > end) throw new Error(`Timed out waiting for: ${check}`);
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
+}
+
+/** A port that is free on 127.0.0.1 now. */
+export async function freePort() {
+	const server = createServer();
+	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address();
+	await new Promise((resolve) => server.close(resolve));
+	return port;
 }
 
 /** The events on the queue of the agent in `agentRoot`, oldest first, read straight from the file as an operator would. */

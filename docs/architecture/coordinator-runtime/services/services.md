@@ -36,6 +36,7 @@ The context is all a service is given:
 | `agents` | The agents the coordinator runs: each one's name, directory and storage folder |
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
 | `publicUrl` | The project's address from outside, when it has one |
+| `apiUrl` | Where the coordinator's API listens, `http://127.0.0.1:<port>`, for a process of the service's own that calls it, such as an app it runs |
 | `stopping()` | Whether `agentx serve` is stopping: the agents drain, and the services still run |
 | `deliver(agent, event, files?, sentAt?)` | Puts an event into an agent's inbox and returns its id ([delivering](../agents.md#delivering-an-event)). The event gets the fact `agentX-Service: <name>`, so no sender can claim a service sent it. Its `key` is the service's own id for what it delivers, so the same thing delivered twice is one event. A file is a path, or a name with its content |
 | `every(ms, work)` | Runs `work` every `ms` until the service stops |
@@ -44,7 +45,7 @@ The relay and the scheduler deliver without `deliver`, to set facts of their own
 
 ## How the coordinator runs a service
 
-- **Start.** agentx's services start first, in their order, then the project's own, one at a time, before the API server listens and the agents start. Each `onStart` is waited for, so a slow one holds up `agentx serve`.
+- **Start.** Once the API server listens, agentx's services start, in their order, then the project's own, one at a time, before the agents start. Each `onStart` is waited for, so a slow one holds up `agentx serve`. Until every service has started, each of their routes answers 503, so an outside service sends again, where it may take a 404 for gone.
 - **A service that fails to start is off**, alone: the log says why, and the rest go on. It stays off until `agentx serve` starts again.
   - A call to one of its `agent` routes answers 503 with the reason, so the agent can tell a person, and the agent's list of routes shows it as off.
   - Its `public` and `private` routes are not served at all, so they answer 404. An outside service that calls a webhook of one that is off takes it for gone, and may not send again.

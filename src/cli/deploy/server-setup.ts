@@ -10,6 +10,7 @@ import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
 import { backups, backupsOff, checkBucket } from "./backup.js";
+import { type Ports, projectPorts } from "./ports.js";
 import { runProjectScript } from "./project-scripts.js";
 import { caddyfile, serverDomain, writtenByAgentx } from "./server-files.js";
 import { output, run, sudo, writeAsRoot } from "./system.js";
@@ -20,16 +21,17 @@ export const caddyConfig = "/etc/caddy/Caddyfile";
 /** Sets up this server for the project whose `agentx/` directory is `agentX`. */
 export async function setUpServer(agentX: string): Promise<void> {
 	const root = dirname(agentX);
+	const ports = projectPorts(agentX);
 	keepUserServices();
 	const domain = ownDomain(agentX);
-	await serveWithCaddy(root, domain);
+	await serveWithCaddy(root, domain, ports);
 	// The project's install downloads Chrome; its system libraries need apt, so root.
 	if (!run(process.execPath, [fileURLToPath(import.meta.resolve("agent-browser/bin/agent-browser.js")), "install", "--with-deps"], true)) {
 		console.error("Chrome's system libraries are not installed, so the agents' browser does not work; the rest goes on. Run this again to try once more.");
 	}
 	await setUpBackups(agentX);
 	await askSetup(agentX, new Coordinator(agentX));
-	runProjectScript(root, "setup");
+	runProjectScript(root, "setup", ports);
 	console.log(`Set up: https://${domain}/services/* goes to the agents, the rest to the web app. Start them with agentx server start.`);
 }
 
@@ -57,8 +59,9 @@ function ownDomain(agentX: string): string {
 	return domain;
 }
 
-// Caddy as the HTTPS proxy for `domain`, installed from its apt repository, with the firewall open for Let's Encrypt and HTTPS; waits for the certificate.
-async function serveWithCaddy(root: string, domain: string): Promise<void> {
+// Caddy as the HTTPS proxy for `domain` to the project's `ports`, installed from its apt repository, with the firewall open for Let's Encrypt and HTTPS;
+// waits for the certificate.
+async function serveWithCaddy(root: string, domain: string, ports: Ports): Promise<void> {
 	if (output("caddy", ["version"]) === undefined) {
 		console.log("Installing Caddy from its apt repository...");
 		run("bash", [
@@ -73,7 +76,7 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq caddy > /dev/null`,
 		]);
 	}
-	const config = caddyfile(root, domain);
+	const config = caddyfile(root, domain, ports);
 	const draft = mkdtempSync(join(tmpdir(), "agentx-"));
 	writeFileSync(join(draft, "Caddyfile"), config);
 	const valid = run("caddy", ["validate", "--adapter", "caddyfile", "--config", join(draft, "Caddyfile")], true);

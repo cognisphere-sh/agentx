@@ -12,6 +12,7 @@ import { confirmed } from "../confirmed.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
 import { type Backups, backUp, backups, backupsOff, findBackup, listBackups, megabytes, restoreBackup } from "../deploy/backup.js";
+import { projectPorts } from "../deploy/ports.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, nextCli, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
 import { caddyConfig, setUpServer } from "../deploy/server-setup.js";
@@ -85,13 +86,14 @@ async function restore(agentX: string, settings: Backups, name: string | undefin
 // backups' unit `backup`, or removes it, when it is there as `timed`, when the project has no backups.
 async function start(agentX: string, agents: string, web: string, backup: string, timed: boolean): Promise<void> {
 	const root = dirname(agentX);
+	const ports = projectPorts(agentX);
 	const domain = serverDomain(publicUrl(agentX));
 	if (domain === undefined || !(existsSync(caddyConfig) && servesDomain(readFileSync(caddyConfig, "utf8"), domain))) {
 		throw new Error("Caddy does not serve the project's publicUrl: set it to https://<domain>, in agentx/.env as the variable agentx.json's publicUrl names, then run agentx server setup.");
 	}
 	const settings = backups(agentX);
 	await askSetup(agentX, new Coordinator(agentX));
-	runProjectScript(root, "check");
+	runProjectScript(root, "check", ports);
 	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");
 	// Into web/.next, which the running app serves: its pages may fail until it starts again on the new build.
 	if (spawnSync(nextCli(root), ["build"], { cwd: join(root, "web"), stdio: "inherit" }).status !== 0) throw new Error("The web app's build failed: nothing was started again.");
@@ -99,7 +101,7 @@ async function start(agentX: string, agents: string, web: string, backup: string
 	const timer = `${backup}.timer`;
 	const units: [string, string][] = [
 		[`${agents}.service`, agentsUnit(root, process.execPath)],
-		[`${web}.service`, webUnit(root, process.execPath)],
+		[`${web}.service`, webUnit(root, process.execPath, ports.web)],
 	];
 	if (settings !== undefined) units.push([`${backup}.service`, backupUnit(root, process.execPath)], [timer, backupTimer(root, settings.everyHours)]);
 	const removed = settings === undefined && timed;
