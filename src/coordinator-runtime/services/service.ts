@@ -20,6 +20,8 @@ export interface ServiceContext {
 	storage: string;
 	/** The project's public address, `publicUrl` in agentx.json, for a service that tells an external service where to send. */
 	publicUrl?: string;
+	/** Where the coordinator's API listens, `http://127.0.0.1:<port>`, for a process of the service's own that calls it, such as an app it runs. */
+	apiUrl: string;
 	/** Whether the coordinator is stopping: the agents drain, and the services still run. */
 	stopping(): boolean;
 	/**

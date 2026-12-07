@@ -16,12 +16,17 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+- `agentx dev` runs `next dev` at `ports.web`, 3000 by default, and it stops when that port is taken, rather than move to the next free one: set `ports.web` to a free port. ([#18](https://github.com/cognisphere-sh/agentx/pull/18))
+
 ### Added
 
+- `ports` in `agentx.json` sets the ports of the agents and the web app on `127.0.0.1`, each a number or a `"$NAME"`, 3100 and 3000 when left out. `agentx serve` listens on `ports.agents` unless `--port` says otherwise; `agentx dev` opens its tunnel and runs the agents there, and `next dev` on `ports.web`; `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit; and `deploy/check.sh` and `deploy/setup.sh` get them as `AGENTX_AGENTS_PORT` and `AGENTX_WEB_PORT`. A new project has them, and `upgrade-project` adds them. ([#18](https://github.com/cognisphere-sh/agentx/pull/18))
+- A service's context has `apiUrl`, where the coordinator's API listens, `http://127.0.0.1:<port>`, for a process of the service's own that calls it, such as an app it runs. ([#18](https://github.com/cognisphere-sh/agentx/pull/18))
 - A Telegram event says `mentions-bot: true` when the message tags the bot by its `@username`, so an agent's router can tell a message to the bot from people's talk without knowing the bot's name. The service asks Telegram for the bot's username with `getMe` at start. ([#16](https://github.com/cognisphere-sh/agentx/pull/16))
 
 ### Changed
 
+- `agentx serve` opens its API before it starts the services, so a port that is taken stops it before any service starts, such as before Telegram's webhook points at it. Until the services have started, their routes answer 503, so an outside service sends again. ([#18](https://github.com/cognisphere-sh/agentx/pull/18))
 - The `bucket` skill says to use the service to share a file with a person or an outside service, by a link that expires, or to host a file, public at an address of its own. ([#17](https://github.com/cognisphere-sh/agentx/pull/17))
 
 ### Fixed

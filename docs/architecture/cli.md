@@ -12,7 +12,7 @@ Every command but `init-project` runs in the project root, `agentx/` or `agentx/
 | `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), a Composio user id `<name>@<project>` and the variable for its Telegram bot's token, and adds a commented-out line to `agentx/.env` and `agentx/.env.example` for each new variable. |
 | `agentx upgrade-project` | Installs the latest agentx, then lets that copy add what its templates have and the project lacks ([below](#design)). Prints each change. |
 | `agentx login [<provider>] [--api-key] [--no-browser]` | Logs the project in to a model provider with Pi's own login, which every agent uses. With no provider, to each `defaultProvider` the agents name. `--api-key` saves a key instead; `--no-browser` signs in without a browser. |
-| `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1:3100` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
+| `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1` at [the agents' port](#ports), or at `--port` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |
 | `agentx server setup\|start\|stop [--force]\|status\|logs\|backup\|restore [<backup>] [--yes]` | Runs the project on an Ubuntu server, and backs up its storage ([below](#agentx-server)). |
 | `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a thread of an agent: its sessions, and its episodes in the agent's memory. Asks first unless `--yes`. Refuses while the thread runs or has events waiting. |
@@ -66,11 +66,29 @@ A missing service key stops nothing: the coordinator logs it, and that service a
 
 Then they run the project's `deploy/check.sh`; a failure stops them.
 
+### Ports
+
+The agents and the web app listen on `127.0.0.1`, each at a port of its own, which `ports` in `agentx.json` sets. A new project has the defaults, and `upgrade-project` adds them; change them such as for another app on the same server:
+
+```json
+"ports": { "agents": 3100, "web": 3000 }
+```
+
+| Key | Default | The port of |
+|---|---|---|
+| `agents` | 3100 | `agentx serve`'s API, where the tunnel and Caddy send `/services/*` |
+| `web` | 3000, Next's | The web app, where Caddy sends everything else |
+
+- Each is a whole number from 1 to 65535, or a `"$NAME"` whose value is one, from the environment or `agentx/.env` ([values](coordinator-runtime/runtime.md#agentxjson)); on a server, from `agentx/.env`, as the agents' unit gives `agentx serve` no other environment. One left out, as in a project without `ports`, or a `"$NAME"` with no value, is the default. The two must differ. A wrong one stops `agentx serve` without `--port`, `dev`, `server setup` and `server start`, with a message that names it, such as `ports.agents`.
+- `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` opens its tunnel to it, runs the coordinator there and `next dev --port <web>`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
+- `deploy/check.sh` and `deploy/setup.sh` get them as `AGENTX_AGENTS_PORT` and `AGENTX_WEB_PORT`, such as for the address of the agents the web app calls.
+- `next dev` stops when its port is taken, and the agents run on without the web app: change `ports.web`.
+
 ### `agentx dev`
 
 1. Opens an ngrok tunnel to the agents and sets `AGENTX_PUBLIC_URL` to its address for this run. With no tunnel, the run has no public address, and the services that need one are off.
 2. Does the checks above.
-3. Runs the coordinator and `next dev`. If `web/` is not installed, only the agents run.
+3. Runs the coordinator and `next dev`, each at [its port](#ports). If `web/` is not installed, only the agents run.
 
 Ctrl-C stops everything at once ([what that means for running work](agent-runtime/runtime.md#the-agents-process)). A Telegram bot and a Composio project each send to one address, so a laptop's `agentx/.env` needs its own bots and Composio key, never the server's.
 
@@ -165,7 +183,7 @@ Point the domain's DNS A record at the server's IP. Add an AAAA record only once
 In a terminal (`ssh -t deploy@<server ip>`), in the project's root:
 
 ```sh
-pnpm agentx server setup     # once, and again when the domain or the backups' URL changes
+pnpm agentx server setup     # once, and again when the domain, the ports or the backups' URL change
 pnpm agentx server start
 pnpm agentx server status
 ```
@@ -186,15 +204,15 @@ pnpm agentx server start
 
 | Action | Does |
 |---|---|
-| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here; the system libraries of the agents' Chrome; that the [backups'](#backups) bucket opens with its keys; the logins and the token; then `deploy/setup.sh`. |
-| `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services. Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
+| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here, sending to the [ports](#ports); the system libraries of the agents' Chrome; that the [backups'](#backups) bucket opens with its keys; the logins and the token; then `deploy/setup.sh`. |
+| `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services, each at [its port](#ports). Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
 | `stop [--force]` | Stops both and the backups' timer, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
 | `backup` | Backs up `agentx/storage/` now. Refuses while a backup or a restore runs. |
 | `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the backups' timer or a backup run, and asks first unless `--yes`. |
 
-Caddy sends `/services/*` to the agents, on `127.0.0.1:3100`, and everything else to the web app, on `127.0.0.1:3000`. The coordinator's own routes, such as `/agents`, stay off the internet.
+Caddy sends `/services/*` to the agents and everything else to the web app, each on `127.0.0.1` at [its port](#ports). The coordinator's own routes, such as `/agents`, stay off the internet.
 
 ### Backups
 
@@ -229,7 +247,7 @@ Run the two processes as two services of the host, which starts each again after
 | Process | Command, from the project root |
 |---|---|
 | The agents | `node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve`: the pinned agentx, started directly, so no package manager sits in between and `agentx serve` gets the stop signal itself |
-| The web app | `next start` in `web/` |
+| The web app | `next start --port <port>` in `web/`, with [the web app's port](#ports) |
 
 A stop lets running work finish ([the coordinator](contract.md#the-coordinator)) only if the signal reaches `agentx serve` alone, and the host waits long enough:
 
@@ -250,7 +268,7 @@ Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as 
 
 ## Limits
 
-- One project per server: the Caddyfile and the two ports are the project's.
+- One project per server: the Caddyfile is the project's.
 - Only Ubuntu, with apt and systemd.
 - `server start` builds into `web/.next` while the old app serves it, so pages may fail until the app restarts.
 - A failed backup shows only in `status` and `logs`: nothing sends word of it.

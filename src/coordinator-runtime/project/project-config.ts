@@ -35,6 +35,8 @@ export interface ProjectConfig {
 	apiToken?: string;
 	/** Backups of agentx/storage/ on a server, which `agentx server` makes and the coordinator does not read: the bucket, its keys, how often and how many. */
 	backup?: unknown;
+	/** The ports of the agents and the web app on 127.0.0.1, which the CLI reads and the coordinator does not: `agentx serve` tells the coordinator its port. */
+	ports?: unknown;
 }
 
 /** The config file of the project whose `agentx/` directory is `agentX`. */

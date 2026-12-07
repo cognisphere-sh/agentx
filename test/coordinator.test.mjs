@@ -19,7 +19,7 @@ import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/service
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { startFakeS3 } from "./fake-s3.mjs";
-import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
+import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, freePort, inboxEvents, projectRoot, readConfig, relayFor, send, sendEvent, serviceCall, serviceList, until } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -502,6 +502,55 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	assert.ok(said.includes('Service "broken" is off: no token'));
 	assert.ok(said.some((line) => /names service "missing", which neither agentx nor agentx\/services\/ has; it is skipped\.$/.test(line)));
 	assert.ok(said.includes("probe: a failing run"));
+});
+
+test("a service starts with the API's address as apiUrl, also when the coordinator picks a free port, and its routes answer 503 until the services have started; a port that is taken stops the coordinator before any service starts", async (t) => {
+	const agentX = mkdtempSync(join(tmpdir(), "agentx-api-url-"));
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: {} }));
+	const atStart = [];
+	class Where extends Service {
+		routes = [{ method: "GET", path: "hook", access: "public", summary: "A webhook.", handle: () => ({ status: 200, body: {} }) }];
+		async onStart(context) {
+			const hook = await fetch(`${context.apiUrl}/services/where/hook`);
+			atStart.push(context.apiUrl, hook.status, await hook.json());
+		}
+	}
+	const picked = new Coordinator(agentX, { where: Where });
+	t.after(() => picked.stop(true));
+	const address = await picked.start(0);
+	assert.deepEqual(atStart, [address, 503, { error: 'Service "where" is starting: try again.' }]);
+	assert.equal((await fetch(`${address}/services/where/hook`)).status, 200);
+
+	const taken = new Coordinator(agentX, { where: Where });
+	t.after(() => taken.stop(true));
+	await assert.rejects(taken.start(Number(new URL(address).port)), /EADDRINUSE/);
+	assert.equal(atStart.length, 3);
+});
+
+test("agentx serve listens on ports.agents in agentx.json, a \"$NAME\" from agentx/.env, and --port wins; a wrong one stops it before anything starts, unless --port is given", async (t) => {
+	const project = createAgent(model.port);
+	const root = projectRoot(project);
+	const [configured, flagged] = [await freePort(), await freePort()];
+	editConfig(project, (config) => ({ ...config, ports: { agents: "$AGENTS_PORT", web: 3000 } }));
+	writeFileSync(join(root, "agentx", ".env"), `AGENTS_PORT=${configured}\n`);
+	const listening = async (args) => {
+		const server = background(root, project.env, ["serve", ...args]);
+		t.after(() => alive(server.child.pid) && process.kill(-server.child.pid, "SIGKILL"));
+		const address = await until(() => / on (http:\/\/\S+) /.exec(server.output())?.[1], 10_000);
+		process.kill(-server.child.pid, "SIGINT");
+		assert.equal(await server.exited, 0);
+		return address;
+	};
+	assert.equal(await listening([]), `http://127.0.0.1:${configured}`);
+
+	writeFileSync(join(root, "agentx", ".env"), "AGENTS_PORT=3000\n");
+	const refused = background(root, project.env, ["serve"]);
+	t.after(() => alive(refused.child.pid) && process.kill(-refused.child.pid, "SIGKILL"));
+	assert.equal(await refused.exited, 1);
+	assert.match(refused.output(), /ports\.agents and ports\.web in agentx\.json are both 3000: the agents and the web app each need a port of their own\./);
+	assert.doesNotMatch(refused.output(), /Running agent/);
+	// With --port, it does not read them.
+	assert.equal(await listening(["--port", String(flagged)]), `http://127.0.0.1:${flagged}`);
 });
 
 test("a service delivers into an agent's inbox with agentX-Service, once per key, with files given by their content, and not to an agent the project does not have, nor a file whose name holds a folder", async (t) => {

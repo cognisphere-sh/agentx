@@ -25,5 +25,9 @@
 		"secretKey": "$AGENTX_S3_SECRET_KEY",
 		"everyHours": 24,
 		"keep": 7
+	},
+	"ports": {
+		"agents": 3100,
+		"web": 3000
 	}
 }

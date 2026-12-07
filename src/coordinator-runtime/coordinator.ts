@@ -63,7 +63,7 @@ export class Coordinator {
 		if (config.publicUrl !== undefined && typeof config.publicUrl !== "string") console.error(`${configFile(agentX)}: "publicUrl" must be a URL, as text; it is left out.`);
 	}
 
-	/** Starts the services, then the API server, on 127.0.0.1 at `port`, and the agents; resolves to the address it listens on. */
+	/** Opens the API server on 127.0.0.1 at `port`, then starts the services and the agents; resolves to the address it listens on. */
 	async start(port: number): Promise<string> {
 		this.services = await this.chooseServices();
 		const agents = this.serviceAgents();
@@ -71,13 +71,15 @@ export class Coordinator {
 		const values = envValues(this.agentX);
 		const variables = configVariables(this.config);
 		for (const { name, at } of variables) if (!values[name]) console.error(`${at} in agentx.json has no value: ${name} is not set, in the environment or agentx/.env.`);
-		// One at a time, in order.
-		for (const runner of this.services) await runner.start(this.contextFor(runner, values));
-		this.routes = this.routesNow();
 		const token = resolved(this.config.apiToken, values);
 		// A token per agent, new at each start of agentx serve, so an agent's route knows its caller and one agent cannot call as another.
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
+		// Open first, so a port that is taken stops agentx serve before any service starts, and each service starts knowing where the API is.
+		this.routes = this.startingRoutes();
 		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
+		// One at a time, in order.
+		for (const runner of this.services) await runner.start(this.contextFor(runner, values, url));
+		this.api.serve((this.routes = this.routesNow()));
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
 		for (const agent of this.agents) agent.start();
@@ -89,13 +91,14 @@ export class Coordinator {
 		return this.agents.map(({ agent, root }) => ({ name: agent, root, storage: centralStorage(root) }));
 	}
 
-	// What the service of `runner` starts with: its config, with the values in `values` it names, and only those.
-	private contextFor(runner: ServiceRunner, values: Record<string, string>): Omit<ServiceContext, "every"> {
+	// What the service of `runner` starts with: its config, with the values in `values` it names, and only those, and `apiUrl`, where the API listens.
+	private contextFor(runner: ServiceRunner, values: Record<string, string>, apiUrl: string): Omit<ServiceContext, "every"> {
 		return {
 			config: resolved(this.serviceConfig[runner.name] ?? {}, values),
 			agents: this.serviceAgents(),
 			storage: join(this.agentX, "storage"),
 			publicUrl: this.publicUrl,
+			apiUrl,
 			stopping: () => this.stopping !== undefined,
 			deliver: (agent, event, files = [], sentAt) => {
 				const root = agentIn(this.agentX, agent);
@@ -108,13 +111,21 @@ export class Coordinator {
 	// The coordinator's routes and those of the services that are on. An agent's route of a service that is off answers why, so the agent that
 	// calls it can tell a person.
 	private routesNow(): Route[] {
-		const under = (name: string, route: Route) => ({ ...route, path: `services/${name}/${route.path}` });
 		const off = ({ name, service, problem }: ServiceRunner) =>
 			(service.routes ?? [])
 				.filter((route) => route.access === "agent")
 				.map((route) => under(name, { ...route, handle: () => ({ status: 503, body: { error: `Service "${name}" is off: ${problem ?? "it did not start."}` } }) }));
 		const chosen = this.services.flatMap((runner) => (runner.on ? (runner.service.routes ?? []).map((route) => under(runner.name, route)) : off(runner)));
 		return [...this.ownRoutes(), ...chosen];
+	}
+
+	// The coordinator's routes, and every route of the services answering 503 while they start: an outside service sends again, where it may take a
+	// 404 for gone.
+	private startingRoutes(): Route[] {
+		const starting = this.services.flatMap(({ name, service }) =>
+			(service.routes ?? []).map((route) => under(name, { ...route, handle: () => ({ status: 503, body: { error: `Service "${name}" is starting: try again.` } }) })),
+		);
+		return [...this.ownRoutes(), ...starting];
 	}
 
 	// agentx's services, then the project's own that agentx.json lists, each with its config there. A project's service that cannot be loaded is off, alone.
@@ -194,5 +205,8 @@ export class Coordinator {
 	}
 }
 
+// `route` of the service `name`, served under /services/<name>/.
+const under = (name: string, route: Route): Route => ({ ...route, path: `services/${name}/${route.path}` });
+
 // A route as `GET /routes` lists it.
-const describe = ({ method, path, access = "private", summary }: Route) => ({ method, path: `/${path}`, access, summary });
+const describe =({ method, path, access = "private", summary }: Route) => ({ method, path: `/${path}`, access, summary });
