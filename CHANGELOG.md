@@ -22,6 +22,8 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Changed
 
+- The `bucket` skill says to use the service to share a file with a person or an outside service, by a link that expires, or to host a file, public at an address of its own. ([#17](https://github.com/cognisphere-sh/agentx/pull/17))
+
 ### Fixed
 
 - `pnpm install` in a project's root installs `agentx/` and `web/` after a pull that changes only them: pnpm 11 skipped the root's install script when the root itself had not changed, and printed "Already up to date". A project has a `pnpm-workspace.yaml` in its root that turns that check off, and one in `web/`, so pnpm in `web/` does not install the root; `upgrade-project` adds both to a project that lacks them. ([#15](https://github.com/cognisphere-sh/agentx/pull/15))

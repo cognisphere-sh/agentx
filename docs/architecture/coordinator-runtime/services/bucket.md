@@ -1,6 +1,6 @@
 # Bucket service
 
-The `bucket` service keeps the agents' files in the project's S3 bucket, such as one of Contabo's Object Storage, with the project's keys, which no agent holds. Each agent has a folder of its own and reaches no other: it uploads a file there, private or public, gets a link that downloads a file until it expires, lists its files and deletes one.
+The `bucket` service keeps the agents' files in the project's S3 bucket, such as one of Contabo's Object Storage, with the project's keys, which no agent holds. Each agent has a folder of its own and reaches no other: it uploads a file there, private or public, gets a link that downloads a file until it expires, lists its files and deletes one. An agent uses it to share a file with a person or an outside service, or to host one.
 
 The code is `src/coordinator-runtime/services/bucket/`, and the requests go through the [AWS SDK](services.md#the-s3-client). The model's instructions are the [`bucket` skill](../../../../src/agent-runtime/pi/pi-package/skills/bucket/SKILL.md). The model calls a route with its [`service` tool](../../agent-runtime/pi-package.md#services), and a workflow with [`ctx.service`](../../agent-runtime/workflows.md#the-script), such as `ctx.service("bucket", "url", { name: "reports/2026-12.pdf" })`.
 

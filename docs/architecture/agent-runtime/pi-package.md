@@ -273,7 +273,7 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 |---|---|
 | `api` | Calling an outside API that needs a key through the `api` service, and asking a person for the key with a link |
 | `browser` | The agent's [browser](runtime.md#browser): `agent-browser`, its one profile, and when a browser is the right tool |
-| `bucket` | Keeping files in the project's bucket through the `bucket` service: private or public, and links that download or upload one until they expire |
+| `bucket` | Keeping files in the project's bucket through the `bucket` service, to share one with a person or an outside service or to host one: private or public, and links that download one until they expire |
 | `composio` | Composio through the `service` tool: finding a tool, loading its schema, running it, connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
 | `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
