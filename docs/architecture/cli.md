@@ -247,7 +247,7 @@ Run the two processes as two services of the host, which starts each again after
 | Process | Command, from the project root |
 |---|---|
 | The agents | `node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve`: the pinned agentx, started directly, so no package manager sits in between and `agentx serve` gets the stop signal itself |
-| The web app | `next start --port <port>` in `web/`, with [the web app's port](#ports) |
+| The web app | `next start --hostname 127.0.0.1 --port <port>` in `web/`, with [the web app's port](#ports). It listens on the host only, so the reverse proxy is the one way to it: the web app trusts the host the proxy forwards ([sign-in](web-app.md#sign-in)) |
 
 A stop lets running work finish ([the coordinator](contract.md#the-coordinator)) only if the signal reaches `agentx serve` alone, and the host waits long enough:
 
