@@ -1606,7 +1606,8 @@ test("db: an agent runs SQL on the web app's database, on the tables agentx.json
 	assert.equal(await query(" ; -- none"), "Send one SQL statement per call.");
 	assert.equal(web.prepare("SELECT count(*) AS n FROM notes").get().n, 2);
 	assert.deepEqual(web.prepare("SELECT token FROM web_session").all().map(({ token }) => token), ["the-session-token"]);
-	assert.match(await query("SELECT ?", [true]), /cannot be bound/);
+	assert.equal(await query("SELECT ?", [true]), 'A value in "params" is text, a number or null: write true and false as 1 and 0.');
+	assert.equal(await query("SELECT :a", { a: [1] }), 'A value in "params" is text, a number or null: write true and false as 1 and 0.');
 	assert.match(await call("query", { sql: "SELECT * FROM notes" }, b), /access to notes\.id is prohibited\. agentx\.json grants you no table;/);
 
 	// At most 1000 rows, saying there are more; and what another connection wrote since is seen.

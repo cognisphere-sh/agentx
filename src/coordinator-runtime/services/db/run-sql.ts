@@ -58,6 +58,10 @@ function query(db: DatabaseSync): ApiResponse {
 	if (given === undefined || typeof given.sql !== "string") return refused('The body must be JSON: { "sql", "params"? }.');
 	const { params = [] } = given;
 	if (typeof params !== "object" || params === null) return refused('"params" is a list, for each ?, or an object, for each :name.');
+	// Later Node 26 versions bind true and false as 1 and 0, and 26.0 refuses them: the rule is checked here, so it is the same on each.
+	if (!Object.values(params).every((value) => value === null || typeof value === "string" || typeof value === "number")) {
+		return refused('A value in "params" is text, a number or null: write true and false as 1 and 0.');
+	}
 	// Node 26.0 prepares SQL with no statement, and later versions throw: refuse it first, so the answer is the same on each.
 	if (noStatement(given.sql)) return refused("Send one SQL statement per call.");
 	try {
