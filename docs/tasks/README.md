@@ -14,12 +14,12 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | Task | Type | Priority | Status |
 |---|---|---|---|
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
-| [The web app starts with sign-in, an app launcher and a Settings app, on a database the agents share](backlog/web-auth-and-db.md) | feature | medium | in-progress |
 
 ## Done
 
 | Task | Type | Done |
 |---|---|---|
+| [The web app starts with sign-in, an app launcher and a Settings app, on a database the agents share](done/1-web-auth-and-db.md) | feature | 2026-12-08 |
 
 ## A task file
 
