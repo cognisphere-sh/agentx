@@ -57,6 +57,18 @@ export const publicUrlVariable = "AGENTX_PUBLIC_URL";
 /** Writes `config` to the project's agentx.json. */
 export const saveProjectConfig = (agentX: string, config: ProjectConfig) => writeFileSync(configFile(agentX), `${JSON.stringify(config, null, "\t")}\n`);
 
+/** The folder of agentx/storage/ that is the web app's, with its database: no agent may have its name, as its storage would be the same folder. */
+export const webStorage = "web";
+
+/** The web app's files, from agentx/storage/ in `storage`: its storage folder, its database, the files the bucket takes from it, the coordinator's address for it, and the project's web/page-templates/. */
+export function webApp(storage: string): { dir: string; db: string; files: string; api: string; templates: string } {
+	const dir = join(storage, webStorage);
+	return { dir, db: join(dir, ".app.db"), files: join(dir, "files"), api: join(dir, ".api.json"), templates: join(storage, "..", "..", "web", "page-templates") };
+}
+
+/** Whether `name` is `web` in any case: a Mac's file system takes `Web` for `web`, so its storage would be the web app's too. */
+export const isWebName = (name: string) => name.toLowerCase() === webStorage;
+
 /** Whether `dir` is an agent's folder: it holds the agent's checked-in settings. */
 const isAgentFolder = (dir: string) => existsSync(join(dir, ".pi", "settings.json"));
 
@@ -66,10 +78,10 @@ export function agentFolders(agentX: string): string[] {
 	return existsSync(dir) ? readdirSync(dir).filter((name) => isAgentFolder(join(dir, name))).sort() : [];
 }
 
-/** The directory of the agent `name` of the project in `agentX`; undefined when the config does not list it or its folder is missing. Throws when the config cannot be read. */
+/** The directory of the agent `name` of the project in `agentX`; undefined when the config does not list it, its folder is missing, or it is named `web` in any case. Throws when the config cannot be read. */
 export function agentIn(agentX: string, name: string): string | undefined {
 	const dir = join(agentX, "agents", name);
-	return nameRule.test(name) && Object.hasOwn(projectConfig(agentX).agents, name) && isAgentFolder(dir) ? dir : undefined;
+	return nameRule.test(name) && !isWebName(name) && Object.hasOwn(projectConfig(agentX).agents, name) && isAgentFolder(dir) ? dir : undefined;
 }
 
 /**

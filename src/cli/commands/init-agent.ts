@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { nameRule } from "../../contract/event-and-inbox.js";
-import { configFile, type ProjectConfig, projectConfig, saveProjectConfig } from "../../coordinator-runtime/project/project-config.js";
+import { configFile, isWebName, type ProjectConfig, projectConfig, saveProjectConfig, webStorage } from "../../coordinator-runtime/project/project-config.js";
 import { ensureStorage } from "../../coordinator-runtime/agents/central-storage.js";
 import { projectAgentX } from "../project.js";
 import { addConfigVariables, copyTemplate, envFiles } from "../templates.js";
@@ -19,6 +19,7 @@ const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCas
 export function initAgent(cwd: string, [name = ""]: string[]): void {
 	// The name is a folder name, so it cannot point outside agents/.
 	if (!nameRule.test(name)) throw new Error(`"${name}" is not an agent name. Use letters, digits and dashes.`);
+	if (isWebName(name)) throw new Error(`"${name}" is not an agent name: agentx/storage/${webStorage}/ is the web app's storage, with its database. Choose another name.`);
 	const agentX = projectAgentX(cwd);
 	const root = join(agentX, "agents", name);
 	copyTemplate("agent", root);

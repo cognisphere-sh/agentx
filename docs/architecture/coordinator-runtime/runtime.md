@@ -12,9 +12,10 @@ The code is `src/coordinator-runtime/`.
 | `project/` | Reads `agentx.json` and the values it names | [below](#agentxjson) |
 | `agents/` | Keeps the agents running and writes into their storage | [agents](agents.md) |
 | `api-server.ts` | The one HTTP server | [below](#the-api-server) |
-| `services/` | Everything else the coordinator does: the contract of a service, agentx's seven, and the project's own | [services](services/services.md) |
+| `services/` | Everything else the coordinator does: the contract of a service, agentx's nine, and the project's own | [services](services/services.md) |
+| `web-app-api.ts` | Writes `.api.json`, the web app's way in | [below](#the-api-server) |
 
-Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `services/`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
+Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `services/`, then `web-app-api.ts`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
 
 <a id="agentxjson"></a>
 
@@ -32,7 +33,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 | `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
 | `ports` | The ports of the agents and the web app on `127.0.0.1`, which the CLI reads and the coordinator does not: `agentx serve` tells the coordinator its port ([ports](../cli.md#ports)) |
 
-**Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own ([storage](../contract.md#storage)).
+**Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own, or one named `web`, in any case ([storage](../contract.md#storage)).
 
 **Values.** A string that is exactly `"$NAME"` names a variable: what differs from one machine to the next, and every secret, so the checked-in file holds neither.
 
@@ -57,7 +58,9 @@ Every route is a `Route`: a `method` (`GET` or `POST`), a `path`, where a segmen
 | `public` | Anyone | Nothing. A route that must know its caller, such as a webhook, checks a signature or a token itself |
 | `agent` | An agent the coordinator runs | Its own token, which the coordinator makes each time `agentx serve` starts. The handler gets the agent, and the thread and workflow the call names, the thread being `main` when the call names none or one that is no thread id ([a call to the coordinator](../contract.md#a-call-to-the-coordinator)). Without an agent's token, 401: the API token does not pass |
 
-People are never authenticated here. The web app signs them in and calls with the API token.
+People are never authenticated here. The web app signs them in and calls with the API token, such as the [bucket's `web/` routes](services/bucket.md#routes) for its files and the [webhooks' `page`](services/webhooks.md#a-call-from-a-page) for a person's call from a page.
+
+**The web app's way in.** Once the server listens, the coordinator writes its address and the API token to `agentx/storage/web/.api.json`, `{ "url", "token", "bucketPublicUrl"? }`, readable by its owner only, written beside and renamed into place (`web-app-api.ts`). `bucketPublicUrl` is the bucket's `publicUrl` from its [config](services/bucket.md#config), without a `/` last, when it has a value, for [an agent's page](../web-app.md#an-agents-page). With no `apiToken` it removes the file. The [web app](../web-app.md)'s server reads it at each call, as the port may change between starts.
 
 **A request and its answer:**
 

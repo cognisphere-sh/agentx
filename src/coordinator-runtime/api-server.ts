@@ -53,6 +53,12 @@ export interface ApiResponse {
 	type?: string;
 }
 
+/** The answer for a route that is not there; a route gives it too to a caller that must not learn it is there. */
+export const notFound: ApiResponse = { status: 404, body: { error: "Not found." } };
+
+/** The answer to a call a route refuses: 400, with why. */
+export const refused = (error: string): ApiResponse => ({ status: 400, body: { error } });
+
 // The largest request body a route is given.
 const maxBody = 1024 * 1024;
 
@@ -108,7 +114,7 @@ export class ApiServer {
 			const params = match(route.path, segments);
 			return params === undefined ? [] : [{ route, params }];
 		});
-		if (matches.length === 0) return { status: 404, body: { error: "Not found." } };
+		if (matches.length === 0) return notFound;
 		const found = matches.find(({ route }) => route.method === request.method);
 		if (found === undefined) return { status: 405, body: { error: `Only ${matches.map(({ route }) => route.method).join(", ")}.` } };
 		if ((found.route.access ?? "private") === "private") {

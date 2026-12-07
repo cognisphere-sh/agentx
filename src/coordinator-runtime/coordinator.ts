@@ -3,11 +3,11 @@
 // which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with its "$NAME" values (config-values.ts). It
 // owns the API server: its own routes, which say how the agents are, and each service's routes under /services/<name>/. It is
 // the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every
-// agent a token of its own.
+// agent a token of its own, and it gives the web app its address and the API token (web-app-api.ts).
 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { agentFolders, agentIn, configFile, type ProjectConfig, projectConfig } from "./project/project-config.js";
+import { agentFolders, agentIn, configFile, isWebName, type ProjectConfig, projectConfig, webStorage } from "./project/project-config.js";
 import type { ServiceAgent } from "./agents/agent.js";
 import { writeAgentConfig } from "./agents/agent-config.js";
 import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
@@ -19,7 +19,9 @@ import { configVariables, envValues, publicUrl, resolved } from "./project/confi
 import { loadProjectService, projectServices } from "./services/project-services.js";
 import type { ServiceContext } from "./services/service.js";
 import { ServiceRunner } from "./services/service-runner.js";
+import { bucketPublicUrl } from "./services/bucket/bucket.js";
 import { builtInServices, type ServiceClass } from "./services/services.js";
+import { writeWebAppApi } from "./web-app-api.js";
 
 /** Runs the agents and the services of the project's `agentx/` directory, and serves on 127.0.0.1. */
 export class Coordinator {
@@ -49,8 +51,11 @@ export class Coordinator {
 			}
 		}
 		// The agents agentx.json lists, found once, so adding one means starting agentx serve again. A folder it does not list is not run.
-		const listed = Object.keys(config.agents).sort();
-		const folders = agentFolders(agentX);
+		for (const name of Object.keys(config.agents).filter(isWebName)) {
+			console.error(`${configFile(agentX)} lists agent "${name}": agentx/storage/${webStorage}/ is the web app's storage, so no agent may have that name; it is not run.`);
+		}
+		const listed = Object.keys(config.agents).filter((name) => !isWebName(name)).sort();
+		const folders = agentFolders(agentX).filter((name) => !isWebName(name));
 		for (const name of listed) if (!folders.includes(name)) console.error(`${configFile(agentX)} lists agent "${name}", which has no folder in agents/; it is not run.`);
 		for (const name of folders) if (!listed.includes(name)) console.error(`agents/${name} is not listed in ${configFile(agentX)}; it is not run.`);
 		const roots = listed.flatMap((name) => agentIn(agentX, name) ?? []).filter((root) => usesCentralStorage(root));
@@ -77,7 +82,10 @@ export class Coordinator {
 		const tokens = agents.map((agent) => ({ agent, token: randomBytes(32).toString("hex") }));
 		// Open first, so a port that is taken stops agentx serve before any service starts.
 		this.routes = this.routesNow();
-		const url = await this.api.listen(port, this.routes, typeof token === "string" ? token : undefined, tokens);
+		const apiToken = typeof token === "string" ? token : undefined;
+		const url = await this.api.listen(port, this.routes, apiToken, tokens);
+		// The bucket's public address, so the web app lets an agent's page show the bucket's public files.
+		writeWebAppApi(this.agentX, url, apiToken, bucketPublicUrl(resolved(this.serviceConfig.bucket ?? {}, values)));
 		// One at a time, in order.
 		for (const runner of this.services) await runner.start(this.contextFor(runner, values));
 		this.api.serve((this.routes = this.routesNow()));

@@ -1,6 +1,6 @@
 # Services
 
-Everything the coordinator does besides running the agents is a service: delivering what agents send, firing schedules, taking a Telegram message or a webhook, calling an outside API. A service is a class with routes and two hooks. agentx has seven, always on, and a project adds its own.
+Everything the coordinator does besides running the agents is a service: delivering what agents send, firing schedules, taking a Telegram message or a webhook, calling an outside API. A service is a class with routes and two hooks. agentx has nine, always on, and a project adds its own.
 
 The code is `src/coordinator-runtime/services/`.
 
@@ -14,9 +14,11 @@ They start in this order, and each has a doc of its own:
 | [scheduler](scheduler.md) | Events at the times its schedules name |
 | [composio](composio.md) | Composio's tools on its connected accounts, and its triggers' events, with a key it never holds |
 | [telegram](telegram.md) | A Telegram bot: its chats' messages as events, and the Bot API |
-| [webhooks](webhooks.md) | URLs that outside services call, each request an event |
+| [webhooks](webhooks.md) | URLs that outside services call, and its pages call through the web app, each call an event |
 | [api](api.md) | Calls to outside APIs that need a secret, which it never holds |
 | [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download one until they expire |
+| [db](db.md) | SQL on the web app's database, on the tables `agentx.json` grants it, and no schema change |
+| [pages](pages.md) | Web pages it makes from the web app's templates, public or for groups of users, which call its webhooks |
 
 ## The contract
 
@@ -66,7 +68,20 @@ A developer writes one in `agentx/services/<name>/index.ts`, with a class as its
 
 ### A file an agent names
 
-A route that takes a file from an agent, such as one to send or to upload, takes only a file inside the agent's directory or its storage, wherever a link on the way leads (`agent-file.ts`). The coordinator can read every file of the machine, and an agent in a sandbox cannot.
+A route that takes a file from an agent, such as one to send or to upload, takes only a file inside the agent's directory or its storage, wherever a link on the way leads (`agent-file.ts`). The coordinator can read every file of the machine, and an agent in a sandbox cannot. A route of the web app's takes a file of its own folder the same way, `fileIn`, such as the bucket's from `agentx/storage/web/files/`.
+
+### The web app's database
+
+The db and pages services read and write the [web app](../../web-app.md)'s SQLite file the same way (`web-db.ts`), and the coordinator holds no connection to it.
+
+- **A process per call.** Each call runs in a Node process of its own (`child-process.ts`), which opens the file, runs the call and closes it. `node:sqlite` cannot stop a statement once it runs, in the coordinator's process or in a worker thread, so a call that runs over 10 s is killed instead; SQLite rolls back what it had not committed. An agent's SQL runs in the db service's script, `run-sql.ts`, under its grant; a service's own statements, such as the pages service's, in `run-statements.ts`, in one transaction.
+- **The file** is the web app's: a process never makes it, and answers that the web app has not made its database yet, so a person starts the web app once. It opens it with foreign keys on, as the web app does, and a write waits up to 5 s for another, such as the web app's, to end.
+- **One queue.** Every db call, and each write of the pages service (`put`, `activate`, `deactivate`), runs one at a time, in the order they came, so the coordinator holds SQLite's one write lock for one call at most. The pages service's reads (`groups`, `list`) do not wait in it. A writer that waits, such as the web app, only polls for the lock, so after a call that ran 1 s or more the next waits 0.5 s, in which that writer takes it.
+- **The timings hold each other up.** The web app waits 15 s for a write ([its database](../../web-app.md#the-database)), longer than a call may run, 10 s, which is longer than a call waits for the web app's write, 5 s.
+
+### The agents a config names
+
+A service whose config names its agents in `agents`, such as db and pages, reads them the same way (`service-agents.ts`): `agents` of the wrong shape, or an agent the coordinator does not run, leaves the service off and says why.
 
 ### Auth schemes
 
@@ -89,6 +104,10 @@ agentx reaches an S3 store, such as Contabo's Object Storage, through the AWS SD
 - **A stalled or failed request is tried again**, three times in all, as Contabo's store stalls on some requests and fails others now and then. A try ends when the store sends nothing for a minute, however long a large upload takes. A refusal, such as 403 or 404, is not tried again.
 - **A presigned link** lets anyone GET an object until it expires: 7 days at most, as S3 allows.
 
+### A person's text on one line
+
+A service that names a person in an event's content, such as who called a webhook from a page, quotes their text as JSON with every line break escaped (`one-line.ts`), so a name cannot start a line that looks like the service's own.
+
 ### Secrets a person submits
 
 An agent meets services nobody set up for it: an API with a key, a webhook that signs its requests. It asks a person for the secret through the service that will use it, and never holds it (`secret-page.ts`, `secret-store.ts`).
@@ -103,7 +122,7 @@ The store is `agentx/storage/.<service>-secrets.json`, one file per service, rea
 
 ## Limits
 
-- **"The agent never holds it" holds against the agent's calls, not against an agent that sets out to read.** Until sandboxes, an agent runs as the coordinator's OS user, so it can read `agentx/.env` and the stores in `agentx/storage/`, as any file of that user.
+- **What a service keeps from an agent holds against the agent's calls, not against an agent that sets out to read.** Until sandboxes, an agent runs as the coordinator's OS user, so it can read `agentx/.env`, the stores in `agentx/storage/` and the web app's database, as any file of that user.
 - **A project's service runs in the coordinator's process.** Its config limits what the context gives it, not what it can read. An error it throws outside its hooks, its routes and `every`, such as in a timer of its own, ends `agentx serve`.
 - **Whoever has a secret's link can submit a value**, until it is used or a day has passed. The agent has the link too, so nothing proves a person submitted.
-- **A service that names an agent the coordinator does not run does not start**: so it is with Composio, Telegram and the api service, for every agent.
+- **A service that names an agent the coordinator does not run does not start**: so it is with Composio, Telegram, the api, db and pages services, for every agent.

@@ -39,7 +39,8 @@ export async function dev(cwd: string): Promise<void> {
 	if (typeof tunnel !== "string") console.log(`Tunnel: ${tunnel.url} -> ${address}. Telegram's bots, if any, now send here: use bots of their own on this machine, never the server's.`);
 
 	const next = nextCli(root);
-	if (existsSync(next)) children.push(spawn(next, ["dev", "--port", String(ports.web)], { cwd: join(root, "web"), stdio: "inherit" }));
+	// On 127.0.0.1 only, as next start: next dev's default, every address, would open the app to the network.
+	if (existsSync(next)) children.push(spawn(next, ["dev", "--port", String(ports.web), "--hostname", "127.0.0.1"], { cwd: join(root, "web"), stdio: "inherit" }));
 	else console.error("web/ is not installed, so the web app does not run: run pnpm install in the project's root.");
 	await stopped;
 	for (const child of children) child.kill();

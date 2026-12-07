@@ -510,15 +510,18 @@ test("every command but init-project runs the agentx the project installed, and 
 	assert.match(said, /stopped/);
 });
 
-test("init-agent takes only names of letters, digits and dashes, lists the agent with its Telegram bot and a line for its token in agentx/.env and agentx/.env.example, which git keeps, and init-project says when git init fails", async () => {
+test("init-agent takes only names of letters, digits and dashes, and not web in any case, lists the agent with its Telegram bot and a line for its token in agentx/.env and agentx/.env.example, which git keeps, and init-project says when git init fails", async () => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
-	for (const name of ["../escape", "a/b", "under_score"]) {
+	for (const name of ["../escape", "a/b", "under_score", "web", "Web"]) {
 		const result = await agentx({ agent: root, env: project.env }, ["init-agent", name]);
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /is not an agent name/);
 	}
 	assert.equal(existsSync(join(root, "escape")), false);
+	// agentx/storage/web/ is the web app's, and a Mac's file system takes Web for web.
+	assert.deepEqual(readdirSync(join(root, "agentx", "agents")).filter((name) => name.toLowerCase() === "web"), []);
+	assert.match((await agentx({ agent: root, env: project.env }, ["init-agent", "Web"])).stderr, /"Web" is not an agent name: agentx\/storage\/web\/ is the web app's storage/);
 	assert.equal((await agentx({ agent: root, env: project.env }, ["init-agent", "second-agent-2"])).status, 0);
 	// Each agent is listed in the project's agentx.json, with a description to fill in.
 	const config = JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));

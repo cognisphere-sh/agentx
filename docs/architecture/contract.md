@@ -38,7 +38,7 @@ Each service owns its routes and what they take, such as the body of the relay's
 
 The project's one always-running process, started by `agentx serve`, `agentx dev` or `agentx server start` ([CLI](cli.md#running-a-project)).
 
-1. **Start.** It reads `agentx.json` and `agentx/.env`, sets the project's time zone on itself, and takes the agents that `agentx.json` lists and that have a folder.
+1. **Start.** It reads `agentx.json` and `agentx/.env`, sets the project's time zone on itself, and takes the agents that `agentx.json` lists and that have a folder, but one named `web` ([storage](#storage)).
 2. It opens its API on `127.0.0.1`, at [the agents' port](cli.md#ports) unless `agentx serve --port` says otherwise. A port that is taken stops it here.
 3. It starts its services one at a time. One that fails to start is off; the rest go on.
 4. It writes each agent's `agent.json`, then starts each agent.
@@ -89,7 +89,7 @@ An agent never writes an inbox, its own included. Its model's `service` tool, or
 
 ## Storage
 
-An agent's runtime state is `storage/` in its directory. It is a link to the project's central storage, `agentx/storage/<name>/`, which the coordinator reads (`src/coordinator-runtime/agents/central-storage.ts`); in a sandbox it is a mount.
+An agent's runtime state is `storage/` in its directory. It is a link to the project's central storage, `agentx/storage/<name>/`, which the coordinator reads (`src/coordinator-runtime/agents/central-storage.ts`); in a sandbox it is a mount. `agentx/storage/web/` is the [web app](web-app.md)'s, not an agent's, so no agent is named `web`, in any case: a Mac's file system takes `Web` for `web`.
 
 ```
 storage/

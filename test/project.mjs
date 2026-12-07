@@ -131,9 +131,9 @@ export async function serviceCall(project, service, route, body = {}, thread) {
 	}
 }
 
-/** What the route `route` of the service `service` answers the project's agent for `body`: its JSON, or the route's error. */
-export async function serviceAnswer(project, service, route, body) {
-	const done = await serviceCall(project, service, route, body);
+/** What the route `route` of the service `service` answers the project's agent for `body`, from `thread` when given: its JSON, or the route's error. */
+export async function serviceAnswer(project, service, route, body, thread) {
+	const done = await serviceCall(project, service, route, body, thread);
 	return done.status === 0 ? JSON.parse(done.stdout) : done.stderr;
 }
 

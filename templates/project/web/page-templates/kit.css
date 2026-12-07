@@ -1,0 +1,427 @@
+/* The kit every page template gets through its theme placeholder, after app/theme.css's tokens and app/base.css: plain elements
+   styled, and a few classes an agent's page uses. Every colour is a token, so a page follows the app's light and dark. */
+
+/* The frame grows to the page, so the page itself never scrolls. */
+html {
+	overflow: hidden;
+	accent-color: var(--accent);
+}
+body {
+	margin: 0;
+	display: flow-root;
+	background: var(--bg);
+	color: var(--text-2);
+	font: 15px/1.55 var(--font);
+	-webkit-font-smoothing: antialiased;
+	overflow-wrap: anywhere;
+}
+
+/* ---------- text ---------- */
+h1,
+h2,
+h3,
+h4 {
+	margin: 24px 0 10px;
+	color: var(--text);
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	line-height: 1.25;
+}
+h1 {
+	font-size: clamp(24px, 5vw, 30px);
+	letter-spacing: -0.02em;
+}
+h2 {
+	font-size: 19px;
+}
+h3 {
+	font-size: 16px;
+}
+h4 {
+	font-size: 14px;
+}
+p,
+ul,
+ol,
+pre,
+blockquote,
+figure,
+dl {
+	margin: 0 0 12px;
+}
+ul,
+ol {
+	padding-left: 22px;
+}
+li + li {
+	margin-top: 4px;
+}
+a {
+	color: var(--accent-text);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+b,
+strong {
+	color: var(--text);
+	font-weight: 600;
+}
+code {
+	padding: 1px 6px;
+	border-radius: 6px;
+	background: var(--surface-2);
+	font-size: 0.9em;
+}
+pre {
+	padding: 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--surface-2);
+	overflow-x: auto;
+}
+pre code {
+	padding: 0;
+	background: none;
+}
+blockquote {
+	padding-left: 14px;
+	border-left: 3px solid var(--line);
+	color: var(--muted);
+}
+hr {
+	margin: 24px 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+}
+img,
+video,
+svg,
+canvas {
+	max-width: 100%;
+	height: auto;
+}
+img,
+video {
+	border-radius: var(--radius);
+}
+audio {
+	width: 100%;
+}
+figcaption {
+	margin-top: 6px;
+	color: var(--muted);
+	font-size: 13px;
+}
+.muted {
+	color: var(--muted);
+}
+.small {
+	font-size: 13px;
+}
+.eyebrow {
+	margin: 0 0 6px;
+	color: var(--muted);
+	font-size: 12px;
+	font-weight: 650;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+.lead {
+	color: var(--muted);
+	font-size: 17px;
+}
+
+/* ---------- layout ---------- */
+.container {
+	width: 100%;
+	max-width: 920px;
+	margin: 0 auto;
+	padding: 24px 16px 40px;
+}
+@media (min-width: 768px) {
+	.container {
+		padding: 32px 32px 56px;
+	}
+}
+.container > :first-child {
+	margin-top: 0;
+}
+.card {
+	margin: 0 0 16px;
+	padding: 20px 22px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+.card > :first-child {
+	margin-top: 0;
+}
+.card > :last-child {
+	margin-bottom: 0;
+}
+@media (max-width: 640px) {
+	.card {
+		padding: 16px;
+	}
+}
+.section {
+	margin: 0 0 28px;
+}
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+	gap: 14px;
+	margin: 0 0 16px;
+}
+.grid > .card {
+	margin: 0;
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+/* ---------- stats, badges, callouts ---------- */
+.stat {
+	display: grid;
+	gap: 2px;
+}
+.stat b {
+	color: var(--text);
+	font-size: 26px;
+	font-weight: 650;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.2;
+}
+.stat span {
+	color: var(--muted);
+	font-size: 13px;
+}
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 10px;
+	border-radius: 999px;
+	background: var(--neutral-soft);
+	color: var(--neutral);
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.badge.ok {
+	background: var(--ok-soft);
+	color: var(--ok);
+}
+.badge.warn {
+	background: var(--warn-soft);
+	color: var(--warn);
+}
+.badge.danger {
+	background: var(--danger-soft);
+	color: var(--danger);
+}
+.badge.info {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+}
+.callout {
+	margin: 0 0 16px;
+	padding: 12px 16px;
+	border-radius: var(--radius);
+	background: var(--accent-soft);
+	color: var(--text);
+}
+.callout.ok {
+	background: var(--ok-soft);
+}
+.callout.warn {
+	background: var(--warn-soft);
+}
+.callout.danger {
+	background: var(--danger-soft);
+}
+.callout > :last-child {
+	margin-bottom: 0;
+}
+
+/* ---------- tables ---------- */
+table {
+	width: 100%;
+	margin: 0 0 16px;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+th,
+td {
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--line);
+	text-align: left;
+	vertical-align: top;
+	/* Between words only: the body's "anywhere" would let a cell beside wide ones shrink to a letter. */
+	overflow-wrap: break-word;
+}
+th {
+	background: var(--surface-2);
+	color: var(--muted);
+	font-size: 13px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+tbody tr:last-child td {
+	border-bottom: 0;
+}
+td.num,
+th.num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	/* A number never breaks: on a phone the table scrolls sideways instead. */
+	white-space: nowrap;
+}
+/* A table in a bordered box that scrolls sideways when the table is wider than the page. */
+.table {
+	margin: 0 0 16px;
+	overflow-x: auto;
+	border: 1px solid var(--line);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+.table > table {
+	margin: 0;
+}
+
+/* ---------- forms ---------- */
+form {
+	display: grid;
+	gap: 16px;
+	margin: 0 0 16px;
+}
+label,
+legend {
+	color: var(--text);
+	font-size: 14px;
+	font-weight: 600;
+}
+.hint {
+	color: var(--muted);
+	font-size: 13px;
+	font-weight: 400;
+}
+fieldset {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+input,
+select,
+textarea,
+button {
+	font: inherit;
+	color: inherit;
+}
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+select,
+textarea {
+	width: 100%;
+	min-height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	/* 16px keeps iOS from zooming in on focus. */
+	font-size: 16px;
+}
+textarea {
+	min-height: 110px;
+	padding: 10px 12px;
+	resize: vertical;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+	outline-offset: 0;
+	border-color: var(--focus);
+}
+.check {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.check input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+}
+/* Drawn from the tokens, as in the app: a browser's own checkbox is a grey square in dark mode. */
+input[type="checkbox"] {
+	appearance: none;
+	display: inline-grid;
+	place-content: center;
+	width: 18px;
+	height: 18px;
+	border: 1.5px solid var(--field-border);
+	border-radius: 5px;
+	background: var(--surface);
+	cursor: inherit;
+}
+input[type="checkbox"]::before {
+	content: "";
+	width: 10px;
+	height: 10px;
+	background: var(--on-accent);
+	clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+	transform: scale(0);
+}
+button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 0 18px;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-weight: 550;
+	text-decoration: none;
+	cursor: pointer;
+}
+button:hover {
+	background: var(--hover);
+}
+button.primary {
+	border-color: transparent;
+	background: var(--accent);
+	color: var(--on-accent);
+}
+button.primary:hover {
+	background: var(--accent-hover);
+}
+button.danger {
+	border-color: var(--danger);
+	color: var(--danger);
+}
+button:disabled {
+	opacity: 0.6;
+	cursor: progress;
+}
+@media (prefers-reduced-motion: reduce) {
+	* {
+		transition-duration: 0.01ms !important;
+		animation: none !important;
+	}
+}

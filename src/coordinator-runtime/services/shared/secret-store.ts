@@ -4,8 +4,8 @@
 // kept with the use the person saw, and the service gives it only for that use.
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** A secret an agent asked for, which waits for a person. */
 export interface SecretRequest<Use> {
@@ -127,8 +127,14 @@ export function readPrivate<Value extends object>(file: string, changing = false
 	}
 }
 
-/** Writes `value` to the private file `file`: beside it, then moved over it, so a stop midway leaves the old one; readable by the coordinator's user alone. */
+/**
+ * Writes `value` to the private file `file`, making its folder: beside it, then moved over it, so a stop midway leaves the old one, and a reader never
+ * sees it half written; readable by the coordinator's user alone.
+ */
 export function writePrivate(file: string, value: unknown): void {
+	mkdirSync(dirname(file), { recursive: true });
+	// A leftover of a stop midway is removed first, as a mode is set only when a file is made.
+	rmSync(`${file}.new`, { force: true });
 	writeFileSync(`${file}.new`, JSON.stringify(value, null, "\t"), { mode: 0o600 });
 	renameSync(`${file}.new`, file);
 }

@@ -17,6 +17,12 @@
 			"accessKey": "$AGENTX_S3_ACCESS_KEY",
 			"secretKey": "$AGENTX_S3_SECRET_KEY",
 			"publicUrl": "$AGENTX_BUCKET_PUBLIC_URL"
+		},
+		"db": {
+			"agents": {}
+		},
+		"pages": {
+			"agents": {}
 		}
 	},
 	"backup": {

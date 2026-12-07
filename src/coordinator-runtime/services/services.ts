@@ -5,6 +5,8 @@ import type { Service } from "./service.js";
 import { ApiService } from "./api/api.js";
 import { BucketService } from "./bucket/bucket.js";
 import { ComposioService } from "./composio/composio.js";
+import { DbService } from "./db/db.js";
+import { PagesService } from "./pages/pages.js";
 import { RelayService } from "./relay/relay.js";
 import { SchedulerService } from "./scheduler/scheduler.js";
 import { TelegramService } from "./telegram/telegram.js";
@@ -22,4 +24,6 @@ export const builtInServices: Record<string, ServiceClass> = {
 	webhooks: WebhooksService,
 	api: ApiService,
 	bucket: BucketService,
+	db: DbService,
+	pages: PagesService,
 };

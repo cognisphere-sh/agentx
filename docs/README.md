@@ -11,6 +11,7 @@ pnpm add -g @cognisphere-sh/agentx      # once: the agentx command
 agentx init-project my-project
 cd my-project
 pnpm install                            # installs agentx/ and web/, and the agents' Chrome
+pnpm create-admin                       # the web app's first admin
 agentx init-agent main
 agentx login                            # the model login, for all agents, to the provider they name
 pnpm dev                                # the agents, and the app on http://localhost:3000
@@ -44,8 +45,8 @@ flowchart LR
   AGENT --> WF["workflows, one process per run"]
 ```
 
-- **A project** holds `web/`, the Next.js app, and `agentx/`, the agents ([the project](architecture/cli.md#the-project)).
-- **The coordinator**, `agentx serve`, is the one always-running process. It runs the services (the relay, the scheduler, Composio, Telegram, webhooks, outside APIs, the bucket) and a process per agent ([the contract](architecture/contract.md)).
+- **A project** holds `web/`, the Next.js [web app](architecture/web-app.md), and `agentx/`, the agents ([the project](architecture/cli.md#the-project)).
+- **The coordinator**, `agentx serve`, is the one always-running process. It runs the services (the relay, the scheduler, Composio, Telegram, webhooks, outside APIs, the bucket, the web app's database, agents' pages) and a process per agent ([the contract](architecture/contract.md)).
 - **An agent's process** routes the agent's events, runs a Pi process for each thread with events, and runs workflows ([agent runtime](architecture/agent-runtime/runtime.md)).
 - **An event** is the only thing that reaches an agent: the coordinator puts it in the inbox, the router picks its thread, and Pi or a workflow handles it.
 - **Sending** is a call to the coordinator's relay, which delivers the event or says why not ([a send](architecture/contract.md#a-send-from-an-agent)).
@@ -57,10 +58,11 @@ One file per module, each fact in one file. The rules for code and docs are in [
 | Doc | Covers |
 |---|---|
 | [CLI](architecture/cli.md) | The developer's commands: create, upgrade and run a project |
+| [Web app](architecture/web-app.md) | The Next.js app a project starts with: sign-in, the app launcher, Settings, and its database |
 | [The contract](architecture/contract.md) | What passes between the coordinator and an agent; read it before either runtime |
 | [Coordinator runtime](architecture/coordinator-runtime/runtime.md) | `agentx serve`: its parts, `agentx.json`, the API server |
 | [Agents](architecture/coordinator-runtime/agents.md) | The coordinator's side: keeping the agents running, how each is, delivering events |
-| [Services](architecture/coordinator-runtime/services/services.md) | What a service is, what services share, and agentx's seven, each with a doc of its own |
+| [Services](architecture/coordinator-runtime/services/services.md) | What a service is, what services share, and agentx's nine, each with a doc of its own |
 | [Agent runtime](architecture/agent-runtime/runtime.md) | What runs one agent: its process, its time, its browser |
 | [Events](architecture/agent-runtime/events.md) | An agent's inbox, its queue and its router |
 | [Workflows](architecture/agent-runtime/workflows.md) | Events handled by a script, with no model |

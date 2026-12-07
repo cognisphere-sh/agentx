@@ -1,7 +1,7 @@
 {
 	"compilerOptions": {
 		"target": "ES2022",
-		"lib": ["dom", "dom.iterable", "esnext"],
+		"lib": ["dom", "dom.iterable", "dom.asynciterable", "esnext"],
 		"strict": true,
 		"noEmit": true,
 		"module": "esnext",
@@ -13,7 +13,8 @@
 		"plugins": [{ "name": "next" }],
 		"allowJs": true,
 		"incremental": true,
-		"esModuleInterop": true
+		"esModuleInterop": true,
+		"allowImportingTsExtensions": true
 	},
 	"include": [
 		"next-env.d.ts",
