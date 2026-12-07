@@ -1603,6 +1603,7 @@ test("db: an agent runs SQL on the web app's database, on the tables agentx.json
 	assert.equal(await query("SELECT 1; DELETE FROM notes"), "Send one SQL statement per call.");
 	assert.equal(await query("INSERT INTO notes (body) VALUES ('a;b'); /* */ DELETE FROM notes"), "Send one SQL statement per call.");
 	assert.equal(await query(""), "Send one SQL statement per call.");
+	assert.equal(await query(" ; -- none"), "Send one SQL statement per call.");
 	assert.equal(web.prepare("SELECT count(*) AS n FROM notes").get().n, 2);
 	assert.deepEqual(web.prepare("SELECT token FROM web_session").all().map(({ token }) => token), ["the-session-token"]);
 	assert.match(await query("SELECT ?", [true]), /cannot be bound/);

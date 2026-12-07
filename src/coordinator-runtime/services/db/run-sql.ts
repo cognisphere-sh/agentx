@@ -58,6 +58,8 @@ function query(db: DatabaseSync): ApiResponse {
 	if (given === undefined || typeof given.sql !== "string") return refused('The body must be JSON: { "sql", "params"? }.');
 	const { params = [] } = given;
 	if (typeof params !== "object" || params === null) return refused('"params" is a list, for each ?, or an object, for each :name.');
+	// Node 26.0 prepares SQL with no statement, and later versions throw: refuse it first, so the answer is the same on each.
+	if (noStatement(given.sql)) return refused("Send one SQL statement per call.");
 	try {
 		const statement = db.prepare(given.sql);
 		if (!oneStatement(given.sql, statement)) return refused("Send one SQL statement per call.");
@@ -92,7 +94,7 @@ function hint(): string {
 }
 
 // Whether `sql` is the one statement `statement` compiled: SQLite compiles the first and leaves the rest, which the authorizer never saw, so what
-// follows it may hold only spaces, comments and semicolons. An empty `sql` compiles none.
+// follows it may hold only spaces, comments and semicolons.
 function oneStatement(sql: string, statement: StatementSync): boolean {
 	let first: string;
 	try {
@@ -102,9 +104,11 @@ function oneStatement(sql: string, statement: StatementSync): boolean {
 	}
 	const at = sql.indexOf(first);
 	if (at < 0) return false;
-	const rest = sql.slice(at + first.length);
-	return rest.replace(/\s+|;|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, "") === "";
+	return noStatement(sql.slice(at + first.length));
 }
+
+// Whether `sql` holds only spaces, semicolons and comments.
+const noStatement = (sql: string) => sql.replace(/\s+|;|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, "") === "";
 
 // A value of SQLite as JSON: a whole number past what JSON keeps exactly as its digits, and a blob as base64.
 function jsonValue(value: unknown): unknown {
