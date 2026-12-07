@@ -23,15 +23,15 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 ### Changed
 
 - `agentx serve` opens its API before it starts the services, so a port that is taken stops it before any service starts, such as before Telegram's webhook points at it. Until the services have started, their routes answer 503, so an outside service sends again. ([#18](https://github.com/cognisphere-sh/agentx/pull/18))
-- A service that failed to start answers 503 with why on its `public` and `private` routes too, as while it starts, where they answered 404, so an outside service, such as Telegram for a bot's webhook, sends again. ([#PR](https://github.com/cognisphere-sh/agentx/pull/PR))
+- A service that failed to start answers 503 with why on its `public` and `private` routes too, as while it starts, where they answered 404, so an outside service, such as Telegram for a bot's webhook, sends again. ([#19](https://github.com/cognisphere-sh/agentx/pull/19))
 - The `bucket` skill says to use the service to share a file with a person or an outside service, by a link that expires, or to host a file, public at an address of its own. ([#17](https://github.com/cognisphere-sh/agentx/pull/17))
-- The `bucket` service's routes, in every agent's prompt, give only each one's body and answer; its skill says the rest. ([#PR](https://github.com/cognisphere-sh/agentx/pull/PR))
-- `agentx server setup` says how many backups the bucket holds; a bucket that does not open stops it with the store's answer. ([#PR](https://github.com/cognisphere-sh/agentx/pull/PR))
+- The `bucket` service's routes, in every agent's prompt, give only each one's body and answer; its skill says the rest. ([#19](https://github.com/cognisphere-sh/agentx/pull/19))
+- `agentx server setup` says how many backups the bucket holds; a bucket that does not open stops it with the store's answer. ([#19](https://github.com/cognisphere-sh/agentx/pull/19))
 
 ### Fixed
 
-- `.env.example` and `.env` get a line for each `"$NAME"` in `backup` and `ports` too, such as a 0.1.4 project's own backup keys, which `upgrade-project` left out. ([#PR](https://github.com/cognisphere-sh/agentx/pull/PR))
-- A backup's log names the snapshot without a doubled `/` when `backup.url` ends in one. ([#PR](https://github.com/cognisphere-sh/agentx/pull/PR))
+- `.env.example` and `.env` get a line for each `"$NAME"` in `backup` and `ports` too, such as a 0.1.4 project's own backup keys, which `upgrade-project` left out. ([#19](https://github.com/cognisphere-sh/agentx/pull/19))
+- A backup's log names the snapshot without a doubled `/` when `backup.url` ends in one. ([#19](https://github.com/cognisphere-sh/agentx/pull/19))
 - `pnpm install` in a project's root installs `agentx/` and `web/` after a pull that changes only them: pnpm 11 skipped the root's install script when the root itself had not changed, and printed "Already up to date". A project has a `pnpm-workspace.yaml` in its root that turns that check off, and one in `web/`, so pnpm in `web/` does not install the root; `upgrade-project` adds both to a project that lacks them. ([#15](https://github.com/cognisphere-sh/agentx/pull/15))
 
 ## 0.1.5 - 2026-12-03
