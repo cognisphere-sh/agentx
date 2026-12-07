@@ -1,9 +1,6 @@
-# The values agentx.json names with "$NAME": what differs from one deployment to the next, such as the project's address, and the secrets of the
-# coordinator (agentx serve) and its services. agentx.json is the same everywhere; each machine, a laptop with agentx dev, a test server or the
-# production server, has its own agentx/.env, gitignored. agentx/.env.example, checked in, has the same lines with no values: on a new machine, such
-# as a server, copy it to agentx/.env. Only agentx serve reads agentx/.env; no agent does, and each calls the services through agentx serve. A
-# variable already in the environment wins. Uncomment a line and set its value; a value left empty is none. agentx serve logs each value that is
-# missing when it starts. init-agent adds the lines of each new agent to both files, such as its Telegram bot's token, from @BotFather.
+# This machine's values of the "$NAME"s in agentx.json, which is the same everywhere: gitignored, and read by agentx serve alone, never by an agent.
+# agentx/.env.example, checked in, has the same lines with no values: a new machine copies it to agentx/.env. Uncomment a line and set its value; an
+# empty one is none, and one in the environment wins. agentx serve logs each value that is missing when it starts.
 
 # Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and
 # people open the links an agent gives them to submit a secret. agentx dev sets it to its ngrok tunnel's address for its run.
@@ -30,8 +27,7 @@
 
 # The bucket service: the agents' files, each agent in a folder of its own in the bucket at the URL, https://<endpoint>/<bucket>, with a path in it
 # if you like, such as https://eu2.contabostorage.com/agentx-data, and not the backups' bucket, which the agents could then read. Without it, the
-# service is off. The public URL is where anyone reads an agent's
-# public file: on Contabo, https://eu2.contabostorage.com/<tenant id>:<bucket>, the address of the bucket's public sharing link. Without it, every
-# file is private.
+# service is off. The public URL is where anyone reads an agent's public file: on Contabo, https://eu2.contabostorage.com/<tenant id>:<bucket>, the
+# address of the bucket's public sharing link. Without it, every file is private.
 # AGENTX_BUCKET_URL=
 # AGENTX_BUCKET_PUBLIC_URL=

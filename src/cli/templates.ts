@@ -5,7 +5,7 @@ import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ProjectConfig } from "../coordinator-runtime/project/project-config.js";
-import { configVariables } from "../coordinator-runtime/project/config-values.js";
+import { configVariables, isObject } from "../coordinator-runtime/project/config-values.js";
 
 /** The harness's package root: dist/cli/templates.js -> two levels up. */
 export const harnessRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -48,13 +48,9 @@ export function printChanges(cwd: string, changes: Change[]): void {
 	for (const [file, change] of changes) console.log(`${relative(cwd, file)}: ${change}`);
 }
 
-type JsonObject = Record<string, unknown>;
-
-const isObject = (value: unknown): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** Adds to `target` each key of `template` it lacks, also inside objects both have, and returns the dotted paths it added. A value already there, a list too, stays. */
 export function addMissingKeys(target: object, template: object, prefix = ""): string[] {
-	const into = target as JsonObject;
+	const into = target as Record<string, unknown>;
 	const paths: string[] = [];
 	for (const [key, value] of Object.entries(template)) {
 		if (!Object.hasOwn(into, key)) {

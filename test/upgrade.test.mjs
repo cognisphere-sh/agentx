@@ -37,7 +37,9 @@ test("upgrade-project adds what the templates have and the project and its agent
 	// An agentx.json of an older agentx: no Composio or API token.
 	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["x"] } } };
 	const services = { telegram: { agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } }, api: { shop } };
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main: { description: "" } }, services, publicUrl: "https://agents.example.com" }));
+	// And a backup of 0.1.4, whose key is a variable the env template does not have.
+	const backup = { url: "$AGENTX_BACKUP_URL", accessKey: "$AGENTX_BACKUP_ACCESS_KEY" };
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main: { description: "" } }, services, publicUrl: "https://agents.example.com", backup }));
 	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.pi/git/\n", "");
 	writeFileSync(join(root, ".gitignore"), oldGitignore);
 	// A project from before the pnpm-workspace.yaml files.
@@ -69,7 +71,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
 	// The example is made from the template, with the same lines and no value.
 	const example = readFileSync(join(agentX, ".env.example"), "utf8");
-	for (const name of ["AGENTX_API_TOKEN", "AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(example.split(`# ${name}=\n`).length, 2, name);
+	for (const name of ["AGENTX_API_TOKEN", "AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP", "AGENTX_BACKUP_ACCESS_KEY"]) assert.equal(example.split(`# ${name}=\n`).length, 2, name);
 	assert.ok(!example.includes("the-token"));
 	assert.match(first.stdout, /^agentx\/\.env\.example: added API_SECRET_SHOP$/m);
 	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), `${oldGitignore}agentx/agents/*/.pi/git/\n`);

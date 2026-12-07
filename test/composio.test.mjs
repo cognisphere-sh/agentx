@@ -13,7 +13,7 @@ import { composioAgents } from "../dist/coordinator-runtime/services/composio/co
 import { ComposioSessions } from "../dist/coordinator-runtime/services/composio/composio-sessions.js";
 import { subscribe } from "../dist/coordinator-runtime/services/composio/composio-subscription.js";
 import { trimSearch } from "../dist/coordinator-runtime/services/composio/trim-search.js";
-import { addAgent, createAgent, editConfig, events, onlySession, readAgentConfig, readConfig, runner, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
+import { addAgent, createAgent, editConfig, events, onlySession, readAgentConfig, readConfig, runner, serviceAnswer, serviceCall, servicesFor, sessions, until, work } from "./project.mjs";
 
 // agentx's default policy, and the toolkits a new agent's settings enable: copies, so a test pins exactly what goes to Composio.
 const defaults = {
@@ -373,10 +373,7 @@ test("an agent makes, lists and deletes Composio triggers for its own user id wi
 		return config;
 	});
 	await servicesFor(t, [project.agent, b], composio);
-	const call = async (agent, route, body) => {
-		const answered = await serviceCall({ ...project, agent }, "composio", `triggers/${route}`, body);
-		return answered.status === 0 ? JSON.parse(answered.stdout) : answered.stderr;
-	};
+	const call = (agent, route, body) => serviceAnswer({ ...project, agent }, "composio", `triggers/${route}`, body);
 
 	// A toolkit's types, each with its config's schema, without Composio's long instructions and payload.
 	const config = { type: "object", properties: { labelIds: { type: "string", default: "INBOX" } } };

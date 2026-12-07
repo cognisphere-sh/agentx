@@ -45,11 +45,10 @@ export async function startFakeS3(accessKey) {
 		}
 		if (request.method === "GET" && key === "") {
 			const prefix = url.searchParams.get("prefix") ?? "";
-			const max = Number(url.searchParams.get("max-keys") ?? 1000);
 			// In the order of their keys, as S3 lists them.
-			const found = [...objects].filter(([name]) => name.startsWith(`${bucket}/${prefix}`)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, max);
+			const found = [...objects].filter(([name]) => name.startsWith(`${bucket}/${prefix}`)).sort(([a], [b]) => (a < b ? -1 : 1));
 			const contents = found.map(([name, { body, modified }]) => `<Contents><Key>${name.slice(bucket.length + 1)}</Key><LastModified>${modified.toISOString()}</LastModified><ETag>"x"</ETag><Size>${body.length}</Size></Contents>`);
-			return xml(200, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${bucket}</Name><Prefix>${prefix}</Prefix><KeyCount>${found.length}</KeyCount><MaxKeys>${max}</MaxKeys><IsTruncated>false</IsTruncated>${contents.join("")}</ListBucketResult>`);
+			return xml(200, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${bucket}</Name><Prefix>${prefix}</Prefix><KeyCount>${found.length}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${contents.join("")}</ListBucketResult>`);
 		}
 		const object = objects.get(`${bucket}/${key}`);
 		if (request.method === "PUT") {

@@ -33,7 +33,7 @@ export async function dev(cwd: string): Promise<void> {
 
 	const coordinator = new Coordinator(agentX);
 	await askSetup(agentX, coordinator);
-	runProjectScript(root, "check", ports);
+	runProjectScript(root, "check");
 
 	const { address, stopped } = await runCoordinator(coordinator, ports.agents);
 	if (typeof tunnel !== "string") console.log(`Tunnel: ${tunnel.url} -> ${address}. Telegram's bots, if any, now send here: use bots of their own on this machine, never the server's.`);

@@ -74,13 +74,13 @@ git push -u origin feat/<name>
 gh pr create                      # fills in .github/pull_request_template.md
 ```
 
-- The template asks what changes and why, how it was tested, whether the docs match, and for its lines under Unreleased in [CHANGELOG.md](../CHANGELOG.md), whose top says how to write them. The title becomes the one commit the pull request is squashed into on `main`, so it says what changes: `feat: …`, `fix: …`, `docs: …`, `chore: …`.
-- CI, [`ci.yml`](../.github/workflows/ci.yml), runs `pnpm run check` and `pnpm test` on Ubuntu with Node 26, for every pull request and every push to `main`. `main` takes a pull request only squashed, once its `test` check passes.
+- The [template](../.github/pull_request_template.md) asks what changes and why, how it was tested, whether the docs match, and for its lines under Unreleased in [CHANGELOG.md](../CHANGELOG.md), and says what the title holds.
+- CI, [`ci.yml`](../.github/workflows/ci.yml), runs `pnpm run check` and `pnpm test` on Ubuntu with Node 26, for every pull request and every push to `main`. `main` takes a pull request only squashed, once its `test` check passes; the repo allows auto-merge, which a release uses.
 
 **A release** is `pnpm run release patch|minor|major`, once the pull requests it releases are merged, in a checkout with no changes. It works from `origin/main`, whatever is checked out, and stops when Unreleased lists nothing.
 
 1. It opens a pull request, `release/<version>`, that raises `version` in `package.json` and moves the lines under Unreleased to `## <version> - <date>`, in the sections that have any.
-2. It waits up to 30 minutes for that pull request's `test` check, and merges it once the check passes. Otherwise nothing is released, and it says how to start again.
+2. It turns on auto-merge, so GitHub squashes it into `main` once its `test` check passes. When the check fails, nothing is released: close the pull request, delete its branch and start again.
 3. On that push to `main`, CI tests it again, builds `dist/` from nothing, publishes it to npm, and makes the tag `v<version>` and a GitHub release whose notes are the version's lines in `CHANGELOG.md`.
 
 CI releases a push to `main` only when its `version` has no tag yet, so no other pull request raises `version`.
