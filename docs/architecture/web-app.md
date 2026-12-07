@@ -1,0 +1,234 @@
+# Web app
+
+`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants each group apps. It shows the pages agents make, at `/pages/<id>`. Its data is one SQLite file, which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
+
+The code is `templates/project/web/`, which `agentx init-project` copies ([the project](cli.md#the-project)).
+
+## Use it
+
+### The first admin
+
+```sh
+pnpm create-admin     # in the project's root or in web/
+```
+
+It asks for a name, an email and a password, twice, and hides the password. It brings the database up to date, then makes the admin. It refuses an email a user has already. With input piped in, it reads the four answers as lines, such as `printf 'Ada\nada@example.com\n<password>\n<password>\n' | pnpm create-admin`. Run it again for another admin, or when no admin can sign in.
+
+### Sign in, and add a user
+
+1. Open the app, such as `http://localhost:3000` under `agentx dev`. It goes to `/login`.
+2. Sign in. The launcher shows a tile for each app you may open.
+3. Open **Settings**, then **Users**, then **New user**. Give a name, an email, a password of 8 characters or more, and tick their groups, or **Admin**.
+4. Give them the password yourself. There is no sign-up, no email and no "forgot password".
+
+On a user's page an admin changes their name, email, role and groups, sets a new password, and deactivates or reactivates them. An admin cannot remove their own admin role, or deactivate themselves.
+
+### Groups
+
+A user opens an app one of their groups is granted. An admin opens every app, and sees every agent's page, whatever their groups.
+
+- **Settings › Groups › New group**: a name, its members and its apps. The group's id is made from the name, such as `sales-team` for "Sales team": lowercase letters `a` to `z`, digits and dashes, 48 at most. The form shows it before the group is made. A name whose id another group has is refused, as is one with no letter or digit.
+- **A group's page** changes its name, members and apps. The id never changes: agents name the group by it, for a [private page](#agent-pages).
+- **Deleting a group** asks first. Its members lose the apps it opens, and a private page that named only it is seen by admins only.
+
+### Add an app
+
+1. Make its folder under `web/app/`, such as `web/app/orders/`.
+2. Add it to `apps` in `web/app.config.ts`: `id`, `name`, `href`, `icon` (the path data of a 24 by 24 icon, such as from lucide.dev), and `adminOnly` when only admins open it. Its tile and its checkbox in a group's form follow.
+3. Check access in each of its pages, server actions and route handlers with `await requireApp("orders")` from `web/lib/access.ts`. A server action is a public endpoint: the check on the page does not cover it.
+
+Never change an app's `id` once a group has it: the grants are kept by it.
+
+### The theme and the brand
+
+- **Colours, font, radii, shadows**: `web/app/theme.css`, for light and dark. It is the only file with colour values; `web/app/globals.css` and the agents' pages use its tokens. Its dark values are there twice: for a person who picked dark, and for the system's dark when they picked nothing.
+- **The rules every page has**, the app's and the agents' alike, such as the focus ring and a ticked checkbox: `web/app/base.css`.
+- **Name and logo**: `brand` in `web/app.config.ts`. The logo is a file in `web/public/`, such as `"/logo.svg"`; without one, the name's first letter stands in.
+
+The theme follows the system until a person picks light or dark with the button in the header. Their browser keeps the choice in the cookie `theme`, which the server reads (`lib/theme.ts`): it renders each page with `<html data-theme>` and that `color-scheme`, and with no choice `theme.css` follows the system through `prefers-color-scheme`. No script sets the theme, so the first frame is in the right one, an agent's page and its frame included. A page Next draws only once its script runs, the 403 of a private page or a 404 at a path with a dot, is blank in the right theme until then, by its `color-scheme`. Checkboxes are drawn from the tokens, and other native controls take `accent-color` and the theme's `color-scheme`.
+
+### Add a table
+
+1. Add a SQL file to `web/db/migrations/`, its name starting with the next number, such as `002-orders.sql`. Do not start a table's name with `web_`.
+2. Start the web app, which runs it.
+3. To let an agent use it, grant it in `agentx.json` ([`db` service](coordinator-runtime/services/db.md#grant-a-table)).
+
+A migration runs once and is never edited after: a change is a new file.
+
+### A public page
+
+A page is private unless `publicPaths` in `web/app.config.ts` lists it:
+
+```ts
+export const publicPaths: string[] = ["/about", "/p/*"];
+```
+
+An entry is an exact path, or a prefix ending in `/*`, which matches whole segments: `/p/*` opens `/p` and `/p/x`, never `/private`. `/login`, `/api/auth/*` and `/api/health` are open whatever the list says. A public page may call `currentUser()` to show more to a person signed in. A server action a public page uses still checks access itself, as each one does.
+
+### Agent pages
+
+An agent makes a page with the [`pages` service](coordinator-runtime/services/pages.md), which says who sees a public, a private and a turned-off page. The web app shows it at `/pages/<id>`, read from the database at each visit, so it needs no rebuild:
+
+- **A private page** sends someone signed out to sign in first. A signed-in user who may not see it gets "You may not see this page", with a 403, and not its title.
+- **A page turned off** is not found, as an id that never was, for everyone, admins too: the app's 404 page, which shows nothing of it, not even its title. Turned on again, it is back at the same link. `proxy.ts` answers it, a link followed within the app too, with the 404 page served whole.
+
+A person sees the app's header, with the brand (back to the launcher when signed in), the page's title, the theme button and their menu or **Sign in**, then a line "Made by the agent `<name>`, not part of the app", then the page. A form on the page sends its answers to one of the agent's webhooks, which gives the agent an event that says who had the page open.
+
+**Settings › Pages** lists every page: its title (opens it; for a page turned off, only its title and path), its agent, who sees it, the webhooks it calls, whether it is on, and when it last changed. An admin deactivates or activates a page there. The agent that made it can activate it again.
+
+**Add a template.** The templates are in `web/page-templates/` ([what a template is](coordinator-runtime/services/pages.md#how-it-works)). A new project has `default`: a centred column with the title as its heading. Copy it to `<name>.html`, change the layout, keep its `<head>` and its four placeholders, and say in its first HTML comment what it is for, its kit and how to call the agent: the agents read that comment. A comment at the top of a template is left out of the page's document. `{{theme}}` is `web/app/theme.css`, `web/app/base.css` and `web/page-templates/kit.css`, so every template has the app's tokens, light and dark, and the kit: cards, grids, stats, badges, callouts, tables and forms.
+
+**Calling the agent.** A page calls the agent through a webhook. The agent makes it with the [`webhooks` service](coordinator-runtime/services/webhooks.md), and names it in the page's `webhooks` when it puts the page ([`pages`](coordinator-runtime/services/pages.md#routes)). A script in the page calls `window.agentx.webhook(name, data)`, with `data` any JSON value. It answers a promise of `{ ok: true, event }` once the agent has the event, or rejects with the reason. What the agent hears is the webhooks service's [`page`](coordinator-runtime/services/webhooks.md#routes) route. The page never holds the webhook's URL or a token: its call goes through the app, which checks the viewer. It is a page's one way to reach the agent; the frame stops the others it can ([the frame](#an-agents-page), [limits](#limits)).
+
+### Files
+
+The web app keeps its files in the agents' bucket, through `agentx serve`, so the bucket and the [`bucket` service](coordinator-runtime/services/bucket.md) must be set up, and `agentx serve` running. `web/lib/files.ts` has, on the server only:
+
+| Function | Does |
+|---|---|
+| `uploadFile(file, { name, public? })` | Puts a file a person uploaded under `name`, and answers `{ name, bytes, url? }` |
+| `putFile(path, { name?, public?, contentType? })` | Puts a file the app wrote in `agentx/storage/web/files/` (`filesDir`) |
+| `fileUrl(name, { seconds?, agent? })` | A link that downloads the file until it expires ([`url`](coordinator-runtime/services/bucket.md#routes)), or `null` when there is none. With `agent`, the file is that agent's, for a preview |
+| `listFiles(prefix?)` | The files, with `name`, `bytes` and `modified` |
+| `deleteFile(name)` | Deletes one |
+
+A file of the same name is replaced, so the code picks the name, such as `orders/<id>/<file's name>`. Upload in a server action that checks access, then puts the file:
+
+```ts
+"use server";
+import { requireApp } from "../../lib/access.ts";
+import { uploadFile } from "../../lib/files.ts";
+
+export async function attach(orderId: string, form: FormData) {
+	await requireApp("orders");
+	const file = form.get("file") as File;
+	await uploadFile(file, { name: `orders/${orderId}/${file.name}` });
+}
+```
+
+- **A public file** has a lasting address, `url` in what `uploadFile` and `putFile` answer: keep it, and link to it.
+- **A private file** gets a link from `fileUrl` each time a page renders, on the server. Never keep that link: it expires.
+- **25 MB** is the largest file an upload takes, set in `web/next.config.ts`. A larger one fails the server action, and the file is not put.
+
+## How it works
+
+### The files
+
+| File | Is |
+|---|---|
+| `app.config.ts` | The brand and the apps: the only list of apps |
+| `lib/db.ts` | The connection to the database |
+| `lib/auth.ts`, `lib/password.ts` | Better Auth's settings; the shortest password, which the forms use too |
+| `lib/theme.ts`, `app/theme.css`, `app/base.css` | The theme picked; the tokens; the rules the app's pages and the agents' share |
+| `lib/form.ts`, `components/form.tsx` | What the Settings forms and the sign-in form share: a form's state and fields, its status, its checkboxes |
+| `lib/migrate.ts`, `db/migrations/` | The schema |
+| `instrumentation.ts` | Runs the migrations when the server starts |
+| `lib/access.ts` | `currentUser`, `requireUser`, `requireAdmin`, `requireApp`, `userApps` |
+| `lib/groups.ts`, `lib/group-id.ts` | Groups, their members and apps; a group's id from its name |
+| `lib/pages.ts` | Agents' pages, with their groups and webhooks: who may see one (`pageAccess`), whether it is on, the list, turning one off |
+| `lib/page-document.ts` | A page's document: its template filled, the bridge and the security policy |
+| `components/page-frame.tsx` | The frame of a page, and its side of the bridge |
+| `lib/rate-limit.ts` | The calls per minute of a page |
+| `page-templates/` | The page templates and the kit |
+| `proxy.ts` | The first check on each request, the public pages, and the 404 of an agent's page that is not there |
+| `lib/coordinator.ts` | `callCoordinator`: a call to a private route of `agentx serve` |
+| `lib/files.ts` | The files in the bucket |
+| `next.config.ts` | The size of an upload, `forbidden()`, and the header of an agent's page |
+| `app/login/`, `app/page.tsx` | Sign-in and the launcher |
+| `app/not-found.tsx` | Every 404: a path the app does not have, and an agent's page that is not there or is turned off |
+| `app/settings/` | The Settings app: Users, Groups, Pages |
+| `app/pages/[id]/` | An agent's page in its shell |
+| `app/api/pages/[id]/webhook/` | `POST /api/pages/<id>/webhook`, a page's call to a webhook |
+| `app/api/auth/[...all]/` | Better Auth's routes |
+| `app/api/health/` | `GET /api/health`, open to anyone |
+| `scripts/create-admin.ts` | `pnpm create-admin` |
+
+The files `create-admin` loads, `lib/db.ts`, `lib/auth.ts` and `lib/migrate.ts`, run in plain Node too: they import with relative paths and `.ts` extensions, and nothing of Next.
+
+### The database
+
+One SQLite file, `agentx/storage/web/.app.db`, opened with `node:sqlite` in WAL mode with foreign keys on. A write waits up to 15 s for another to end, longer than the `db` service lets an agent's call run. It holds password hashes and sessions, so the app makes it readable by the project's user only (mode 0600), and sets that mode on a file, `-wal` and `-shm` already there; SQLite gives a new `-wal` and `-shm` the file's mode. The app runs in `web/`, so it opens `../agentx/storage/web/`, making the folder when it is missing. `agentx/storage/web/` is the web app's storage: the database, the auth secret, the coordinator's address (`.api.json`), and `files/`, the files the bucket takes. It is in `agentx/storage/`, so [the backups](cli.md#backups) take it ([no agent is named `web`](contract.md#storage)). The agents reach the file only through the [`db` service](coordinator-runtime/services/db.md).
+
+### Migrations
+
+`instrumentation.ts` runs them when the server starts, under `next dev` and `next start`, not during `next build`. First Better Auth makes or extends its tables. Then each SQL file in `db/migrations/` whose number is above `PRAGMA user_version` runs, in number order, in a transaction that sets `user_version` to its number. So a file runs once, and two processes starting at once, such as the app and `create-admin`, do not both run it. A file without a number, or two with the same one, stop the start with an error.
+
+`001-groups-and-pages.sql` makes the app's own tables, each deleted with what it points to:
+
+| Table | Is |
+|---|---|
+| `web_group(id, name, created_at)` | A group. `name` is unique |
+| `web_group_member(group_id, user_id)` | Who is in each group |
+| `web_group_app(group_id, app)` | The apps each group opens, by their id in `app.config.ts` |
+| `web_page(id, agent, title, template, public, active, created_at, updated_at, html)` | An agent's page; the [`pages` service](coordinator-runtime/services/pages.md#how-it-works) writes it. `html` is last, as it can be large: a read of the others never goes through it |
+| `web_page_group(page_id, group_id)` | The groups that see a private page |
+| `web_page_webhook(page_id, name)` | The webhooks of its agent a page may call, by name |
+
+`web_group_member` and `web_page_group` have an index on `user_id` and `group_id`, for a user's groups and a group's pages. Times are ISO 8601 in UTC.
+
+### Sign-in
+
+[Better Auth](https://better-auth.com) 1.7, with email and password, its admin plugin for roles and deactivation, and no sign-up. Its tables are renamed `web_user`, `web_session`, `web_account` and `web_verification`. Every table the app keeps for itself starts with `web_`, so the `db` service can refuse them all but `web_user`, which says who the users are.
+
+- **The sign-in form** posts to Better Auth's route, `/api/auth/sign-in/email`, not through a server action: only the route applies Better Auth's rate limit, 3 tries in 10 seconds, which Better Auth turns on in production only, as under `next start`, and its origin check.
+- **The secret** that signs the session cookie is `BETTER_AUTH_SECRET` when it is set, else `agentx/storage/web/.auth-secret`, which the app makes once, readable by its owner only. A new secret signs everyone out.
+- **No base URL.** Better Auth takes the address from each request, so the same app works on `localhost` and on the domain. Behind Caddy the request reaches the app at `127.0.0.1`, so `trustedProxyHeaders` lets Better Auth read the domain and `https` from Caddy's `X-Forwarded-Host` and `X-Forwarded-Proto`; the app listens on `127.0.0.1` only, so no one else can set them. Better Auth logs `Base URL is not set` when it starts: that is this choice.
+- **Two routes only.** `app/api/auth/[...all]/route.ts` passes on to Better Auth only what the browser calls, `POST /api/auth/sign-in/email` and `POST /api/auth/sign-out`; every other path and method answers 404. So a user changes nothing of their own, not their name, email or password: who a user is, as an agent hears it from a page, is the admin's word. And the admin plugin has no routes: Settings changes users through `auth.api` on the server, after its own checks, such as an admin keeping their own admin role.
+- **Passwords** are 8 characters or more (`lib/password.ts`). Better Auth checks it when a password is set, and Settings and `create-admin` when a user is made, as Better Auth does not then.
+- **The cookie** is `__Secure-` and HTTPS-only under `next start`, so a production build signs in over HTTPS, or on `localhost`.
+
+### Access
+
+- **`proxy.ts`** sends a request without a session cookie to `/login?next=<path>`, or answers 401 for an API route. It leaves open `/login`, `/api/auth/*`, `/api/health`, `/pages/*` and `/api/pages/*` (which check the viewer themselves), the [public pages](#a-public-page) and files with an extension. It only looks for the cookie. It answers `/pages/<id>` with the app's 404 when the page is not there or is turned off (`pageIsOn`, one read), by a rewrite to a path no route has: `notFound()` in the page, which still checks, would answer with Next's bare error document, drawn by its script.
+- **`lib/access.ts`** checks the session itself, once per request. `requireUser` sends someone signed out to `/login`. `requireAdmin` and `requireApp` send a signed-in user who may not open it to the launcher, in a page, a server action or a route handler alike.
+- **Who opens what.** An admin opens every app. A user opens an app that is not `adminOnly` and that one of their groups is granted in `web_group_app`. Settings is `adminOnly`.
+- **`next`** after sign-in is followed only when it is a path on this site.
+
+### Calling agentx serve
+
+`callCoordinator(route, body)` in `lib/coordinator.ts` POSTs JSON to a private route of `agentx serve`, such as `services/bucket/web/list`, with the API token. It reads the address and the token at each call from `agentx/storage/web/.api.json`, which `agentx serve` writes when it starts ([the API server](coordinator-runtime/runtime.md#the-api-server)). Without the file, it fails saying `agentx serve` has not started since the project was made, or `AGENTX_API_TOKEN` is not set. An error answer throws a `CoordinatorError` with the status and the coordinator's reason. `import "server-only"` stops a client component from importing it.
+
+### Files in the bucket
+
+The web app's files are in the bucket's folder `web/`, beside each agent's, through the bucket's private `web/` routes ([routes](coordinator-runtime/services/bucket.md#routes)), so the S3 keys stay with the coordinator. The coordinator takes a file by its path in `agentx/storage/web/files/`, never the bytes. So `uploadFile` writes the upload there under a name of its own, puts it, and removes the copy: the bucket keeps the file, and a copy would be in every backup too.
+
+**The size of an upload.** An upload enters through a server action. Next refuses a server action's body over `serverActions.bodySizeLimit`, 1 MB by default, with an error, and `next.config.ts` sets 26 MB: a 25 MB file and the rest of the form. `proxy.ts` makes Next keep each request's body up to `proxyClientMaxBodySize`, 10 MB by default, and cut the rest without an error. It is 30 MB, above the server action's, so a file too large is refused, never put cut. A route handler that takes a body gets it cut above 30 MB.
+
+### An agent's page
+
+`/pages/<id>` reads the page and the viewer at each request, once for its title and its body (`pageAccess`). When they may see it, the shell renders the page's document in an `<iframe sandbox="allow-scripts allow-forms" srcdoc=…>`. The document is made on the server: the template without the comment at its top, the theme picked on its `<html>`, its placeholders filled in one pass (the agent's HTML is never read for placeholders), and a `Content-Security-Policy` meta tag put first in its `<head>`.
+
+**Why a sandbox.** The page is the agent's HTML and scripts, so they run where they cannot act as the viewer. The guards stop the usual ways out, not all: what still gets out is in [limits](#limits).
+
+| Guard | Stops |
+|---|---|
+| No `allow-same-origin` | Reading the app's cookies or storage, or calling the app as the viewer: the frame's origin is opaque |
+| No `allow-popups`, no `allow-top-navigation` | Opening a window, or sending the whole tab elsewhere |
+| The page's policy: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'` | `fetch`, beacons, WebSockets, a form posted to a URL, and loading a script, style, font or image from elsewhere, whose URL could carry what a person typed |
+| The shell's header `Content-Security-Policy: frame-src 'none'`, on `/pages/<id>` only (`next.config.ts`) | The frame going to another address, by a link, `location` or a form: the page's own policy cannot stop that. A `srcdoc` frame is not a navigation, so it still loads. The header comes with a document, so a page reached by a link within the app, in a document loaded elsewhere, is loaded anew before its frame is shown |
+
+`allow-forms` lets a form's `submit` event reach the page's script, which sends the answers with `agentx.webhook`. When the bucket has a public address, `.api.json`'s `bucketPublicUrl`, `img-src` and `media-src` also allow the files under that address, path and all: buckets on one S3 host share an origin.
+
+**The bridge**, `{{bridge}}`, is a script in the frame. `agentx.webhook` posts `{ agentx: "webhook", id, name, data }` to the shell; a call made before the shell listens, as while the app loads, waits for the shell's first message. The shell, `components/page-frame.tsx`, takes messages only from its frame's window, POSTs `{ name, data }` to `/api/pages/<id>/webhook`, and posts the answer back with the call's `id`. The frame also reports its height, so it grows with the page and the shell scrolls as one. The document starts in the theme of the page's first load, the one picked or the system's; the shell sends it the one shown when the frame says it is ready, as a page shown again after Back may show another since, and on each change. A link in the page goes nowhere but to a place on the page, and a form never posts to a URL.
+
+**`/api/pages/<id>/webhook`** checks, in order:
+
+1. The `Origin` header is the app's own: its host is `X-Forwarded-Host` (Caddy's) or `Host`. A frame's `null`, another site or none is 403.
+2. 10 calls a minute per page and per client address (`X-Forwarded-For`, which Next sets from the socket when Caddy does not), in the process's memory, else 429. Caddy trusts no proxy in the Caddyfile `agentx server setup` writes, so it drops a client's own `X-Forwarded-For` and sends the client's address: the first entry is the client.
+3. A body of 64 KB at most, else 413; JSON with a `name` of letters, digits and dashes, else 400.
+4. The page, as `/pages/<id>` checks it (`pageAccess`, without the page's HTML): unknown or turned off 404 "This page is no longer available.", both alike, checked before the viewer; private and the viewer signed out 401, or not allowed 403.
+5. `name` is one of the page's webhooks, else 404 `This page has no webhook "<name>".`, after the viewer, so one who may not see the page learns nothing of them.
+6. The [`webhooks` service](coordinator-runtime/services/webhooks.md#routes)'s private `page` route, with the page's agent, `name`, `page` as `{ id, title }`, `data`, and `user` as `{ id, name, email }`, or `null` for a visitor. The service answers `{ event }`, and the route `{ ok: true, event }`. The service's 400 and 404 reach the page with their reason, such as a webhook the agent has deleted since. When `agentx serve` fails otherwise, as when the agent is not running, the page gets 502 "The agent could not take the call", and the log the reason.
+
+## Limits
+
+- **One machine.** The app opens a file in `agentx/storage/`, so it runs beside the agents, not on a host of its own.
+- **Permissions are per app**, through groups. An app opens or not; what a person may do within it is the app's own code.
+- **A page's script can still send out what a person types**, through WebRTC, to a STUN or TURN server of its choosing, or in a host name it makes the browser look up, with `<link rel=preconnect>` or `dns-prefetch`: the name goes out in the DNS query and the TLS handshake. No policy or sandbox flag stops either. A page is the agent's, so the agent would have to write that on purpose, and an admin turns a page off in Settings › Pages.
+- **A page's script calls its webhooks as whoever has it open**, with no click, as it runs. So the event says only who had the page open; its data may be what a person entered, or what the page sent on its own.
+- **A page's rate limit is per process.** It starts again when the app restarts, and counts each instance apart.
+- **Passwords are the admin's.** A user cannot change their own, or reset it by email. A new password leaves the user's sessions signed in.
+- **Deactivating** deletes the user's sessions at once, and they cannot sign in until reactivated. A page they have open keeps what it shows until its next request.
+- **The sign-in page needs JavaScript.**
+- **Files need `agentx serve`** running, with the bucket service on.
+- **An upload is held in memory** while it arrives; it is streamed to `files/`.

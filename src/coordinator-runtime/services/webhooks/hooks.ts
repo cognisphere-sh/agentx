@@ -63,6 +63,16 @@ export function usableHook(hooks: Hooks, name: string): HookSettings | undefined
 	return typeof hook === "object" && hook !== null && !Array.isArray(hook) ? (hook as HookSettings) : undefined;
 }
 
+/**
+ * The hook `name` of `hooks` when a page may call it; else why not: `missing`, or `verify`, as a hook that checks a signing secret takes an outside
+ * service's signed calls, whose events a page must never be able to make.
+ */
+export function pageHook(hooks: Hooks, name: string): HookSettings | "missing" | "verify" {
+	const hook = usableHook(hooks, name);
+	if (hook === undefined) return "missing";
+	return hook.verify === undefined ? hook : "verify";
+}
+
 /** The token of the hook `name` of `agent` on this machine, when it has one. */
 export const hookToken = (storage: string, agent: string, name: string): string | undefined => readPrivate<Tokens>(tokensFile(storage))[agent]?.[name]?.token;
 

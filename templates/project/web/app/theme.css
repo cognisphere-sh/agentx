@@ -1,0 +1,108 @@
+/* The theme: every colour, the font, the radii, the shadows and the focus ring, for light and dark.
+   The only file with raw colour values: change the look here, and globals.css and the agents' pages (page-templates/kit.css) follow.
+   Dark is the theme a person picked, on <html data-theme>, or the system's when they picked none: its values are here twice. */
+:root {
+	color-scheme: light;
+	--font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+	--bg: #f4f6fa;
+	--surface: #ffffff;
+	--surface-2: #f8fafc;
+	--hover: #eef1f6;
+	--text: #0b1020;
+	--text-2: #3d4660;
+	--muted: #5b6478;
+	--line: #e2e6ee;
+	--field-border: #8b94a7;
+
+	--accent: #2563eb;
+	--accent-hover: #1d4ed8;
+	--on-accent: #ffffff;
+	--accent-text: #1d4ed8;
+	--accent-soft: #e8efff;
+	--tile: linear-gradient(150deg, #2563eb, #1d4ed8);
+	--on-tile: #ffffff;
+
+	--danger: #b42318;
+	--danger-soft: #fee4e2;
+	--ok: #166534;
+	--ok-soft: #dcfce7;
+	--warn: #854d0e;
+	--warn-soft: #fef3c7;
+	--neutral: #3d4660;
+	--neutral-soft: #eceff5;
+
+	--focus: #2563eb;
+	--shadow: 0 1px 2px rgb(11 16 32 / 0.06), 0 1px 1px rgb(11 16 32 / 0.04);
+	--lift: 0 10px 24px -8px rgb(11 16 32 / 0.18), 0 2px 4px rgb(11 16 32 / 0.06);
+
+	--radius-sm: 10px;
+	--radius: 12px;
+	--radius-lg: 16px;
+	--radius-tile: 22px;
+	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-theme="dark"] {
+	color-scheme: dark;
+
+	--bg: #070a12;
+	--surface: #0f1523;
+	--surface-2: #131a2b;
+	--hover: #1a2236;
+	--text: #eef1f7;
+	--text-2: #c3cad9;
+	--muted: #98a2b8;
+	--line: #222b40;
+	--field-border: #5d6880;
+
+	--accent-text: #8ab0ff;
+	--accent-soft: #16224a;
+	--tile: linear-gradient(150deg, #2563eb, #1e40af);
+
+	--danger: #fda29b;
+	--danger-soft: #3a1210;
+	--ok: #86efac;
+	--ok-soft: #0b2e1a;
+	--warn: #fcd34d;
+	--warn-soft: #3a2a05;
+	--neutral: #c3cad9;
+	--neutral-soft: #1a2236;
+
+	--focus: #8ab0ff;
+	--shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+	--lift: 0 12px 28px -8px rgb(0 0 0 / 0.75);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]) {
+		color-scheme: dark;
+
+		--bg: #070a12;
+		--surface: #0f1523;
+		--surface-2: #131a2b;
+		--hover: #1a2236;
+		--text: #eef1f7;
+		--text-2: #c3cad9;
+		--muted: #98a2b8;
+		--line: #222b40;
+		--field-border: #5d6880;
+
+		--accent-text: #8ab0ff;
+		--accent-soft: #16224a;
+		--tile: linear-gradient(150deg, #2563eb, #1e40af);
+
+		--danger: #fda29b;
+		--danger-soft: #3a1210;
+		--ok: #86efac;
+		--ok-soft: #0b2e1a;
+		--warn: #fcd34d;
+		--warn-soft: #3a2a05;
+		--neutral: #c3cad9;
+		--neutral-soft: #1a2236;
+
+		--focus: #8ab0ff;
+		--shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+		--lift: 0 12px 28px -8px rgb(0 0 0 / 0.75);
+	}
+}

@@ -55,6 +55,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 	const config = JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8"));
 	assert.deepEqual(config.services.telegram, services.telegram);
 	assert.deepEqual(config.services.composio, JSON.parse(template("project/agentx/agentx.json")).services.composio);
+	assert.deepEqual(config.services.db, { agents: {} });
+	assert.deepEqual(config.services.pages, { agents: {} });
 	assert.equal(config.apiToken, "$AGENTX_API_TOKEN");
 	assert.equal(config.publicUrl, "https://agents.example.com");
 

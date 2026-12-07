@@ -28,7 +28,7 @@ const usage = `usage, on the server, in the project's root, agentx/ or agentx/ag
                            follow the logs, such as with --since today
   agentx server backup     back up agentx/storage now, as the backups do every backup.everyHours
   agentx server restore [<backup>] [--yes]
-                           list the backups, or replace agentx/storage with one while the agents are stopped; asks first, unless --yes`;
+                           list the backups, or replace agentx/storage with one while the agents and the web app are stopped; asks first, unless --yes`;
 
 /** Runs `agentx server <action> ...` for the project whose root, agentx/ or agentx/agents/ is `cwd`. */
 export async function server(cwd: string, args: string[]): Promise<void> {
@@ -57,21 +57,23 @@ export async function server(cwd: string, args: string[]): Promise<void> {
 		const settings = backups(agentX);
 		if (settings === undefined) throw new Error(backupsOff);
 		if (action === "backup") await backUp(agentX, settings);
-		else await restore(agentX, settings, words[0], rest.includes("--yes"), agents, timer);
+		else await restore(agentX, settings, words[0], rest.includes("--yes"), [agents, web], timer);
 	} else run("journalctl", ["--user", `--unit=${web}`, `--unit=${agents}`, `--unit=${backup}`, "--follow", "--lines=100", ...rest]);
 }
 
-// Lists the backups, or replaces agentx/storage/ with the backup `name`, once the agents and the backups' `timer` have stopped; asks first, unless `yes`.
-async function restore(agentX: string, settings: Backups, name: string | undefined, yes: boolean, agents: string, timer: string): Promise<void> {
+// Lists the backups, or replaces agentx/storage/ with the backup `name`, once the `units`, the agents and the web app, and the backups' `timer` have
+// stopped; asks first, unless `yes`.
+async function restore(agentX: string, settings: Backups, name: string | undefined, yes: boolean, units: string[], timer: string): Promise<void> {
 	if (name === undefined) {
 		const snapshots = await listBackups(settings);
 		if (snapshots.length === 0) return console.log(`No backup at ${settings.url} yet.`);
 		for (const { name, size } of snapshots) console.log(`${name}  ${megabytes(size)}`);
-		return console.log("Restore one with agentx server restore <backup>, or latest, once the agents are stopped with agentx server stop.");
+		return console.log("Restore one with agentx server restore <backup>, or latest, once the agents and the web app are stopped with agentx server stop.");
 	}
-	// The agents would go on writing the storage the restore moves away, and the timer's backup would fail on the restore's lock.
-	for (const unit of [`${agents}.service`, timer]) {
-		if (runs(unit)) throw new Error(`${unit} runs: stop the agents and the backups with agentx server stop, then restore, then start them again with agentx server start.`);
+	// The agents, and the web app with its database, would go on writing the storage the restore moves away, and the timer's backup would fail on the
+	// restore's lock.
+	for (const unit of [...units.map((name) => `${name}.service`), timer]) {
+		if (runs(unit)) throw new Error(`${unit} runs: stop the agents, the web app and the backups with agentx server stop, then restore, then start them again with agentx server start.`);
 	}
 	// Found once, so the backup restored is the one asked about, though a backup is made in between.
 	const snapshot = await findBackup(settings, name);

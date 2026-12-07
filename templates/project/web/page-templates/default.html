@@ -1,0 +1,52 @@
+<!doctype html>
+<!--
+default: a clean page on the web app's theme, light and dark, for a report, a dashboard or a form. The page's title is its heading,
+so the html you give starts with what comes after it. Your html is the body of a centred column, inside the app's shell.
+
+Kit (plain elements are styled too: headings, p, lists, a, code, pre, blockquote, hr, img, table, form, input, select, textarea, button):
+- <div class="card">…</div>: a box. <div class="section">…</div>: a block with space below. <div class="grid">…</div>: cards side by side, one per row on a phone. <div class="row">…</div>: items in a line that wraps.
+- <div class="card stat"><b>1,204</b><span>Orders this week</span></div>: a number and its label; put several in a grid.
+- <span class="badge">…</span>, with ok, warn, danger or info: a short status. <div class="callout">…</div>, with ok, warn or danger: a note that stands out.
+- <div class="table"><table>…</table></div>: a table in a box that scrolls sideways when wide. <td class="num">: a number, right-aligned.
+- Forms: <form>, each input in <div class="field"><label for="x">…</label><input id="x" name="x"><span class="hint">…</span></div>; <label class="check"><input type="checkbox"> …</label>; <div class="actions"><button class="primary">Send</button></div>.
+- Text: <p class="eyebrow">, <p class="lead">, class="muted", class="small".
+
+Calling the agent: a script in your html calls window.agentx.webhook(name, data). name is a webhook you made with the webhooks service
+and named in webhooks when you put the page, such as "feedback"; data is any JSON value, 64 KB at most. It answers a promise of
+{ ok: true, event } once the agent has the event, or rejects with the reason, such as too many calls. The event goes where the webhook
+routes it, and says which page called it and who had it open, or that it was a visitor who is not signed in. A form:
+
+<form id="feedback">…<button class="primary">Send</button></form>
+<script>
+document.getElementById("feedback").addEventListener("submit", async (event) => {
+	event.preventDefault();
+	const form = event.currentTarget;
+	const data = Object.fromEntries(new FormData(form));
+	try {
+		await agentx.webhook("feedback", data);
+		form.outerHTML = '<div class="callout ok">Thank you: it is sent.</div>';
+	} catch (error) {
+		form.insertAdjacentHTML("beforeend", '<div class="callout danger">' + error.message + "</div>");
+	}
+});
+</script>
+
+Limits: the page runs in a sandbox. Its scripts and styles are inline only. It cannot reach the network (no fetch, no form posted to a URL,
+no links to other pages, no fonts or images from elsewhere): every call goes through agentx.webhook. Images are data: URLs, or the bucket's
+public files when it has a public address.
+-->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{{title}}</title>
+		{{theme}}
+		{{bridge}}
+	</head>
+	<body>
+		<main class="container">
+			<h1>{{title}}</h1>
+			{{body}}
+		</main>
+	</body>
+</html>

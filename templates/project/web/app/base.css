@@ -1,0 +1,26 @@
+/* What the app's pages (globals.css) and the agents' pages (page-templates/kit.css) share, rule for rule: after theme.css, before either. */
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+.field {
+	display: grid;
+	gap: 6px;
+}
+input[type="checkbox"]:checked {
+	border-color: var(--accent);
+	background: var(--accent);
+}
+input[type="checkbox"]:checked::before {
+	transform: scale(1);
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}

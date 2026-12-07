@@ -68,10 +68,10 @@ test("agentx dev opens a tunnel, makes the API token, runs the project's check, 
 	assert.doesNotMatch(output, /has no \w+ login/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
 	assert.match(output, /services\.telegram\.agents\.b\.botToken in agentx\.json has no value: TELEGRAM_BOT_TOKEN_B is not set/);
-	assert.match(output, new RegExp(`Agents b, main on http://127\\.0\\.0\\.1:${agents} with services relay, scheduler, composio, telegram, webhooks, api\\.`));
+	assert.match(output, new RegExp(`Agents b, main on http://127\\.0\\.0\\.1:${agents} with services relay, scheduler, composio, telegram, webhooks, api, db, pages\\.`));
 	assert.equal((await fetch(`http://127.0.0.1:${agents}/health`)).status, 200);
 	assert.equal(readFileSync(join(bin, "ngrok.args"), "utf8"), `http ${agents} --log=stdout\n`);
-	assert.equal(readFileSync(join(root, "next.args"), "utf8"), `dev --port ${web}\n`);
+	assert.equal(readFileSync(join(root, "next.args"), "utf8"), `dev --port ${web} --hostname 127.0.0.1\n`);
 
 	// As a terminal's Ctrl-C does: the whole group.
 	process.kill(-dev.child.pid, "SIGINT");

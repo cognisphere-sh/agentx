@@ -12,6 +12,7 @@ Each module's doc is the only place its facts are written. This table only point
 |---|---|---|
 | `src/cli/` | The developer's commands | [cli.md](docs/architecture/cli.md) |
 | `templates/` | The project and the agent that the CLI creates | [cli.md](docs/architecture/cli.md#the-project) |
+| `templates/project/web/` | The web app a project starts with: sign-in, the app launcher, Settings | [web-app.md](docs/architecture/web-app.md) |
 | `src/contract/` | What the coordinator and an agent agree on: the files in an agent's storage, and an event with its inbox. Both runtimes import it; they import nothing of each other. Read it first | [contract.md](docs/architecture/contract.md) |
 | `src/agent-runtime/` | What runs one agent | [runtime.md](docs/architecture/agent-runtime/runtime.md) |
 | `src/agent-runtime/events/` | The inbox, the queue, the router loop | [events.md](docs/architecture/agent-runtime/events.md) |
@@ -20,7 +21,7 @@ Each module's doc is the only place its facts are written. This table only point
 | `src/agent-runtime/pi/pi-package/` | What Pi loads into every agent: the prompt, extensions and skills | [pi-package.md](docs/architecture/agent-runtime/pi-package.md) |
 | `src/coordinator-runtime/` | `agentx serve`: the agents, the API server, the services | [runtime.md](docs/architecture/coordinator-runtime/runtime.md) |
 | `src/coordinator-runtime/agents/` | Keeps the agents running and writes into their storage | [agents.md](docs/architecture/coordinator-runtime/agents.md) |
-| `src/coordinator-runtime/services/` | A service's contract, what services share, and agentx's seven | [services.md](docs/architecture/coordinator-runtime/services/services.md), and a file for each service beside it |
+| `src/coordinator-runtime/services/` | A service's contract, what services share, and agentx's nine | [services.md](docs/architecture/coordinator-runtime/services/services.md), and a file for each service beside it |
 | `test/` | Tests, against the built `dist/`, with a fake model | [develop.md](docs/develop.md#tests) |
 
 ### Documentation

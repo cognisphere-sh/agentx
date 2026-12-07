@@ -9,7 +9,7 @@ Every command but `init-project` runs in the project root, `agentx/` or `agentx/
 | Command | Does |
 |---|---|
 | `agentx init-project [name]` | Creates `<name>/` from the project template, or fills the current directory if it is empty. Pins agentx at its own version and runs `git init`, so Pi loads no skills from the folders above ([Pi reference](agent-runtime/pi-reference.md#skills-discovery)). |
-| `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), a Composio user id `<name>@<project>` and the variable for its Telegram bot's token, and adds a commented-out line to `agentx/.env` and `agentx/.env.example` for each new variable. |
+| `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes; not `web` in any case, whose storage is the web app's) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), a Composio user id `<name>@<project>` and the variable for its Telegram bot's token, and adds a commented-out line to `agentx/.env` and `agentx/.env.example` for each new variable. |
 | `agentx upgrade-project` | Installs the latest agentx, then lets that copy add what its templates have and the project lacks ([below](#design)). Prints each change. |
 | `agentx login [<provider>] [--api-key] [--no-browser]` | Logs the project in to a model provider with Pi's own login, which every agent uses. With no provider, to each `defaultProvider` the agents name. `--api-key` saves a key instead; `--no-browser` signs in without a browser. |
 | `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1` at [the agents' port](#ports), or at `--port` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
@@ -23,11 +23,11 @@ What `init-project` creates from `templates/project/`:
 
 ```
 my-project/
-  package.json          scripts: install (both packages and the agents' Chrome), dev, build, agentx
+  package.json          scripts: install (both packages and the agents' Chrome), dev, build, create-admin (the web app's first admin), agentx
   pnpm-workspace.yaml   pnpm's settings for the root
   .gitignore
   deploy/               check.sh and setup.sh, the project's own steps
-  web/                  the Next.js app, with GET /api/health; its own package
+  web/                  the Next.js app: sign-in, the app launcher and Settings; its own package
   agentx/               the agents; its own package, which pins agentx
     agentx.json         the project's config, the same on every machine
     .env                this machine's values for the "$NAME"s in agentx.json, each commented out with what it is for; gitignored
@@ -36,6 +36,7 @@ my-project/
     agents/<name>/      one folder per agent
     services/           the project's own coordinator services
     storage/<name>/     each agent's runtime state; gitignored
+    storage/web/        the web app's storage: its database, .app.db, and its other files
     .backup/            what backups use on a server; gitignored
 ```
 
@@ -49,7 +50,7 @@ agents/<name>/
   storage               a link to agentx/storage/<name>/
 ```
 
-The agent's storage is in [the contract](contract.md#storage). `web/` and `agentx/` are separate packages, neither in the root's workspace: they deploy apart, and the app must not pull in Pi. Each has a `pnpm-workspace.yaml` of its own, so pnpm in it stops there and does not install the root; `agentx/`'s lists the install scripts pnpm skips. The root's turns off pnpm's quick check, which looks at the root alone and would skip the install script after a pull that changes only `agentx/` or `web/`.
+The agent's storage is in [the contract](contract.md#storage), and the web app's in [its doc](web-app.md). `web/` and `agentx/` are separate packages, neither in the root's workspace: they deploy apart, and the app must not pull in Pi. Each has a `pnpm-workspace.yaml` of its own, so pnpm in it stops there and does not install the root; `agentx/`'s lists the install scripts pnpm skips. The root's turns off pnpm's quick check, which looks at the root alone and would skip the install script after a pull that changes only `agentx/` or `web/`.
 
 ## Running a project
 
@@ -60,7 +61,7 @@ A project is two processes: the agents (`agentx serve`) and the web app (`next`)
 Before they start the project, both check:
 
 - **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`. The login is the project's, in `agentx/.pi/auth.json`, checked and made with Pi's own `auth check` and `auth login`. A missing one runs Pi's login (with `--no-browser` over SSH). While it is still missing, or with no terminal to log in, nothing starts. An agent that names no provider runs on any login ([Pi reference](agent-runtime/pi-reference.md#config-locations)), so the project must have at least one. With none, the login is to the provider the agent template names.
-- **The API token.** They make it in `agentx/.env` when it is missing. Give it to the web app's server yourself: neither command does.
+- **The API token.** They make it in `agentx/.env` when it is missing. The coordinator gives it to the web app's server, with its address, in [`agentx/storage/web/.api.json`](coordinator-runtime/runtime.md#the-api-server).
 
 A missing service key stops nothing: the coordinator logs it, and that service alone is off.
 
@@ -80,7 +81,7 @@ The agents and the web app listen on `127.0.0.1`, each at a port of its own, whi
 | `web` | 3000, Next's | The web app, where Caddy sends everything else |
 
 - Each is a whole number from 1 to 65535, or a `"$NAME"` whose value is one, from the environment or `agentx/.env` ([values](coordinator-runtime/runtime.md#agentxjson)); on a server, from `agentx/.env`, as the agents' unit gives `agentx serve` no other environment. One left out, as in a project without `ports`, or a `"$NAME"` with no value, is the default. The two must differ. A wrong one stops `agentx serve` without `--port`, `dev`, `server setup` and `server start`, with a message that names it, such as `ports.agents`.
-- `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` opens its tunnel to it, runs the coordinator there and `next dev --port <web>`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
+- `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` opens its tunnel to it, runs the coordinator there and `next dev --port <web> --hostname 127.0.0.1`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
 - `next dev` stops when its port is taken, and the agents run on without the web app: change `ports.web`.
 
 ### `agentx dev`
@@ -209,7 +210,7 @@ pnpm agentx server start
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
 | `backup` | Backs up `agentx/storage/` now. |
-| `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the backups' timer or a backup run, and asks first unless `--yes`. |
+| `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the web app, the backups' timer or a backup run, as the web app holds its database open in the storage, and asks first unless `--yes`. |
 
 Caddy sends `/services/*` to the agents and everything else to the web app, each on `127.0.0.1` at [its port](#ports). The coordinator's own routes, such as `/agents`, stay off the internet.
 
@@ -235,7 +236,7 @@ A server backs up `agentx/storage/`, every agent's state, to an S3 bucket, such 
 | `keep` | 7 | How many backups `url` keeps; each backup deletes the older ones |
 
 - **When it runs.** The timer `start` writes, `<project>-backup`, runs `agentx server backup` when the timer starts or changes, then every `everyHours`, and 15 minutes after each boot. A backup that runs 6 hours fails, so the next one can run. One backup or restore runs at a time, by a lock in `agentx/.backup/` that a killed one does not leave behind.
-- **What a backup holds.** All of `agentx/storage/`, which must be a folder, not a link, but the caches of the agents' Chrome, such as `Cache` and `Code Cache`. The agents write their SQLite files, such as the queue, while it runs, so a copy of a file could be torn: each `*.db` file is taken whole with SQLite's backup into `agentx/.backup/databases/`, and the live `.db`, `-wal`, `-shm` and `-journal` files are left out. Any other file, such as the SQLite files of the browser's profile, is taken as it is when it is read. One that goes before it is read is left out, which the log says; one that grows, shrinks or goes while it is read makes the snapshot start again, three times at most. A link is kept as a link, wherever it leads. A snapshot holds `storage/` and `.backup/databases/` as relative paths, so it restores on another server, at another path.
+- **What a backup holds.** All of `agentx/storage/`, which must be a folder, not a link, so the API token too, in `storage/web/.api.json`, but the caches of the agents' Chrome, such as `Cache` and `Code Cache`. The agents write their SQLite files, such as the queue, while it runs, so a copy of a file could be torn: each `*.db` file is taken whole with SQLite's backup into `agentx/.backup/databases/`, and the live `.db`, `-wal`, `-shm` and `-journal` files are left out. Any other file, such as the SQLite files of the browser's profile, is taken as it is when it is read. One that goes before it is read is left out, which the log says; one that grows, shrinks or goes while it is read makes the snapshot start again, three times at most. A link is kept as a link, wherever it leads. A snapshot holds `storage/` and `.backup/databases/` as relative paths, so it restores on another server, at another path.
 - **How it is made.** The snapshot is written to `agentx/.backup/snapshot.tar.gz`, uploaded through the [AWS SDK](coordinator-runtime/services/services.md#the-s3-client), then deleted. Before the upload, a backup aborts the parts of an upload that a killed one left in the bucket.
 - **A restore.** `agentx server stop`, then `agentx server restore` to list the backups, `agentx server restore <time>`, and `agentx server start`. It downloads the snapshot, unpacks it into `agentx/.backup/restoring/`, puts each database in its place, then moves the storage it replaces to `agentx/.backup/storage-<time>/`, which it never deletes. On a new server: clone, `pnpm install`, set the backup's values in `agentx/.env`, `agentx server setup`, then restore and start.
 
