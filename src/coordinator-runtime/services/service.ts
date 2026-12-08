@@ -10,8 +10,8 @@ import type { Route } from "../api-server.js";
 /** What a service is given at start. */
 export interface ServiceContext {
 	/**
-	 * Its config, `services.<name>` in agentx.json, `{}` when there is none, with the value of each "$NAME" in it: from the coordinator's environment,
-	 * or `agentx/.env`. One without a value is left out. The service checks it.
+	 * Its config, `services.<name>` in agentx.json with `agents`, each agent's block for it, `agents.<agent>.services.<name>`; `{}` when `services` does
+	 * not list it. Each "$NAME" in it has its value: from the coordinator's environment, or `agentx/.env`. One without a value is left out. The service checks it.
 	 */
 	config: unknown;
 	/** The agents the coordinator runs. */

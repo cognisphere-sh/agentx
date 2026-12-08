@@ -244,9 +244,10 @@ export class PagesService extends Service {
 	}
 }
 
-// The agents `config`, services.pages in agentx.json, lets make pages. Throws what is wrong with it; `running` is the agents agentx serve runs.
+// The agents `config`, the pages service's, lets make pages: those with a block for it, agents.<agent>.services.pages. Throws what is wrong with
+// it; `running` is the agents agentx serve runs.
 function pageAgents(config: unknown, running: string[]): Set<string> {
-	const entries = agentEntries("pages", config, running, "{}");
+	const entries = agentEntries("pages", config, running);
 	for (const { entry, where } of entries) if (!isObject(entry)) throw new Error(`${where} is {}.`);
 	return new Set(entries.map(({ agent }) => agent));
 }

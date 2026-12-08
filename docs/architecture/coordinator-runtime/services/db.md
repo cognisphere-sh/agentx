@@ -7,30 +7,31 @@ The code is `src/coordinator-runtime/services/db/`. The model's instructions are
 ## Grant a table
 
 1. Make the table in a migration of the web app, in `web/db/migrations/` ([web app](../../web-app.md)), and start the web app, which runs it.
-2. Name it for the agent under `services.db.agents` in `agentx.json`, in `read` or in `write` ([config](#config)).
+2. Name it in the agent's block for the service in `agentx.json`, `agents.<agent>.services.db`, in `read` or in `write` ([config](#config)).
 3. Start `agentx serve` again. When a grant is wrong, it logs `Service "db" is off` and why. On Postgres, the URL's user needs `CREATEROLE`, as Supabase's `postgres` has, to make the agents' roles ([on Postgres](#on-postgres)).
 
 ## Config
 
-`services.db` in [`agentx.json`](../runtime.md#agentxjson):
+Each agent's grant is [its block](services.md#an-agents-blocks) for the service in [`agentx.json`](../runtime.md#agentxjson):
 
 ```json
-"db": {
-	"agents": {
-		"main": { "read": ["web_user", "customers"], "write": ["tasks"] }
-	}
+"agents": {
+	"main": { "services": { "db": { "read": ["web_user", "customers"], "write": ["tasks"] } } }
+},
+"services": {
+	"db": {}
 }
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `agents` | `{}` | The agents that use the database, by name. A new project has none, and `agentx init-agent` adds none |
-| `agents.<agent>.read` | `[]` | The tables the agent may read, each by its plain name: letters, digits and `_`, starting with a letter or `_`, with no quotes or spaces. No pattern. On Postgres, a name is a table of the web app's schema, `agentx`, and another schema's is `schema.table`, such as `public.orders` |
-| `agents.<agent>.write` | `[]` | The tables it may read, insert into, update and delete from |
+| `agents.<agent>.services.db` | none | The agent's grant. An agent without one uses no table, and `agentx init-agent` writes none |
+| `agents.<agent>.services.db.read` | `[]` | The tables the agent may read, each by its plain name: letters, digits and `_`, starting with a letter or `_`, with no quotes or spaces. No pattern. On Postgres, a name is a table of the web app's schema, `agentx`, and another schema's is `schema.table`, such as `public.orders` |
+| `agents.<agent>.services.db.write` | `[]` | The tables it may read, insert into, update and delete from |
 
 - **A name matches in any case**, as SQLite does, and Postgres for a name made without quotes: `Tasks` is `tasks`.
 - **A table granted that is not there yet** is listed as missing by `tables`, and refused by `query`, until a migration makes it.
-- **A wrong grant leaves the service off** for every agent ([a service that is off](services.md#how-the-coordinator-runs-a-service)): a name that is not plain; a table of the web app's whose name starts with `web_`, but `web_user` in `read`; one whose name starts with `sqlite_`; one of Postgres's own schemas, `pg_` or `information_schema`; a list of the wrong shape; or an agent the coordinator does not run. The web app's `web_` tables hold its sessions, password hashes, groups and pages, so no agent reads them or writes them through this service; `web_user` says who the users are. On Postgres, the service checks the table Postgres finds by the name too, and logs and leaves out one of these, which `tables` then does not list. An agent makes pages through the [pages service](pages.md).
+- **A wrong grant leaves the service off** for every agent ([a service that is off](services.md#how-the-coordinator-runs-a-service)): a name that is not plain; a table of the web app's whose name starts with `web_`, but `web_user` in `read`; one whose name starts with `sqlite_`; one of Postgres's own schemas, `pg_` or `information_schema`; a list of the wrong shape; or a grant of an agent the coordinator does not run. The web app's `web_` tables hold its sessions, password hashes, groups and pages, so no agent reads them or writes them through this service; `web_user` says who the users are. On Postgres, the service checks the table Postgres finds by the name too, and logs and leaves out one of these, which `tables` then does not list. An agent makes pages through the [pages service](pages.md).
 
 ## Routes
 
@@ -69,7 +70,7 @@ Everything else is refused: a schema change (`CREATE`, `ALTER`, `DROP`, an index
 
 ### On Postgres
 
-**A role per agent.** At each start of `agentx serve`, the service, as the URL's user, gives each agent in `agents` a login role of its own (`pg-roles.ts`), and drops those of agents no longer there. A role's name is `agentx_<a hash of the database's name>_<agent>`, so two projects on one server keep theirs apart; one longer than Postgres's 63 bytes is cut, with a hash of the agent's name. The service makes the role when it is missing, or takes back all it had, its privileges and what it made (`DROP OWNED BY`, which Postgres lets only a member of the role run, so the URL's user becomes one). Then it gives the role a new random password, which only the coordinator's memory holds, sent as SCRAM's verifier, so no log of the server's has it, and grants it:
+**A role per agent.** At each start of `agentx serve`, the service, as the URL's user, gives each agent with a grant a login role of its own (`pg-roles.ts`), and drops those of agents no longer there. A role's name is `agentx_<a hash of the database's name>_<agent>`, so two projects on one server keep theirs apart; one longer than Postgres's 63 bytes is cut, with a hash of the agent's name. The service makes the role when it is missing, or takes back all it had, its privileges and what it made (`DROP OWNED BY`, which Postgres lets only a member of the role run, so the URL's user becomes one). Then it gives the role a new random password, which only the coordinator's memory holds, sent as SCRAM's verifier, so no log of the server's has it, and grants it:
 
 | What | Which |
 |---|---|
@@ -118,4 +119,4 @@ On Postgres:
 - **A table the URL's user may not grant**, as it neither owns it nor has it `WITH GRANT OPTION`, is left out of the grant, and the service logs it.
 - **One `agentx serve` per database.** Each start gives the roles new passwords, and drops those of agents it does not run, so a second coordinator on the same database, such as `agentx dev` against the server's, fails the first's calls until the first starts again.
 - **A direct connection.** The service needs one: the roles log in at the URL's host, and were not checked through a pooler, such as Supabase's session pooler, which names a user `<role>.<project>`.
-- **With no agent in `agents`** the service does not connect, so the roles of agents granted before stay, with their grants, and a password no coordinator holds, until a start that grants one.
+- **With no agent's grant**, as in a new project, the service does not connect, so the roles of agents granted before stay, with their grants, and a password no coordinator holds, until a start that grants one.

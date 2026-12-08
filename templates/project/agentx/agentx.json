@@ -6,12 +6,9 @@
 	"agents": {},
 	"services": {
 		"composio": {
-			"apiKey": "$COMPOSIO_API_KEY",
-			"agents": {}
+			"apiKey": "$COMPOSIO_API_KEY"
 		},
-		"telegram": {
-			"agents": {}
-		},
+		"telegram": {},
 		"api": {},
 		"bucket": {
 			"url": "$AGENTX_BUCKET_URL",
@@ -19,12 +16,8 @@
 			"secretKey": "$AGENTX_S3_SECRET_KEY",
 			"publicUrl": "$AGENTX_BUCKET_PUBLIC_URL"
 		},
-		"db": {
-			"agents": {}
-		},
-		"pages": {
-			"agents": {}
-		}
+		"db": {},
+		"pages": {}
 	},
 	"backup": {
 		"url": "$AGENTX_BACKUP_URL",

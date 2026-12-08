@@ -1,4 +1,4 @@
-// Each agent's entry in the Composio service's config, `services.composio.agents.<agent>` in agentx.json, which only the project's developer writes:
+// Each agent's block for the Composio service, `agents.<agent>.services.composio` in agentx.json, which only the project's developer writes:
 // the agent's Composio user id, whether it may make triggers, and its sessions' policy. Never what an agent says: a user id is all that keeps one
 // agent's connected accounts from another's.
 
@@ -19,10 +19,9 @@ export interface ComposioAgent {
 
 /** The entries of `agents`, the config's `agents`, each for one of the agents `running`. Throws what is wrong. */
 export function composioAgents(agents: unknown, running: ServiceAgent[]): Map<string, ComposioAgent> {
-	if (typeof agents !== "object" || agents === null || Array.isArray(agents)) throw new Error('services.composio needs "agents": { "<agent>": { "userId", "triggers"?, "session"? } }.');
 	const entries = new Map<string, ComposioAgent>();
-	for (const [agent, entry] of Object.entries(agents)) {
-		const where = `services.composio.agents.${agent}`;
+	for (const [agent, entry] of Object.entries(fields(agents))) {
+		const where = `agents.${agent}.services.composio`;
 		const served = running.find((candidate) => candidate.name === agent);
 		if (served === undefined) throw new Error(`${where} names an agent that agentx serve does not run.`);
 		const { userId, triggers = true, session = {} } = fields(entry);

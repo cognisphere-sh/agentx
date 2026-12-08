@@ -145,7 +145,7 @@ export class ComposioService extends Service {
 	// Runs `work` with the calling agent's Composio user id and its JSON body, unless its developer turned triggers off for it.
 	private triggered({ agent, body }: AgentRequest, work: (key: string, userId: string, given: Record<string, unknown>) => Promise<unknown>) {
 		const entry = this.agents.get(agent.name);
-		if (!entry?.triggers) return { status: 403, body: { error: `Composio triggers are off for you: the project's developer turns them on with "triggers": true in services.composio.agents.${agent.name} in agentx.json.` } };
+		if (!entry?.triggers) return { status: 403, body: { error: `Composio triggers are off for you: the project's developer turns them on with "triggers": true in agents.${agent.name}.services.composio in agentx.json.` } };
 		return this.answer(this.key, (key) => work(key, entry.userId, jsonBody(body) ?? {}));
 	}
 

@@ -1,9 +1,9 @@
 // Coordinator: the one always-running process of a project, which `agentx serve` starts. It runs every agent with an AgentManager, and the services:
 // agentx's, such as the relay that delivers between agents and the scheduler, always on (services/), and the project's own in agentx/services/,
-// which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with its "$NAME" values (config-values.ts). It
-// owns the API server: its own routes, which say how the agents are, and each service's routes under /services/<name>/. It is
-// the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it makes every
-// agent a token of its own, and it gives the web app its address and the API token (web-app-api.ts).
+// which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with each agent's block for it (service-config.ts),
+// and its "$NAME" values (config-values.ts). It owns the API server: its own routes, which say how the agents are, and each service's routes under
+// /services/<name>/. It is the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it
+// makes every agent a token of its own, and it gives the web app its address and the API token (web-app-api.ts).
 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import { deliverEvent } from "./agents/deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
 import { nameRule } from "../contract/event-and-inbox.js";
 import { configVariables, databaseUrl, envValues, publicUrl, resolved } from "./project/config-values.js";
+import { blocksNotRead, serviceConfig } from "./project/service-config.js";
 import { loadProjectService, projectServices } from "./services/project-services.js";
 import type { ServiceContext } from "./services/service.js";
 import { ServiceRunner } from "./services/service-runner.js";
@@ -64,6 +65,7 @@ export class Coordinator {
 		const { services = {} } = config;
 		this.serviceConfig = typeof services === "object" && services !== null && !Array.isArray(services) ? services : {};
 		if (this.serviceConfig !== services) console.error(`${configFile(agentX)}: "services" must be an object; the services start without their config.`);
+		for (const why of blocksNotRead(config)) console.error(why);
 		this.publicUrl = publicUrl(agentX);
 		if (config.publicUrl !== undefined && typeof config.publicUrl !== "string") console.error(`${configFile(agentX)}: "publicUrl" must be a URL, as text; it is left out.`);
 	}
@@ -88,7 +90,7 @@ export class Coordinator {
 		writeWebAppApi(this.agentX, url, apiToken, bucketPublicUrl(resolved(this.serviceConfig.bucket ?? {}, values)));
 		const database = databaseUrl(this.agentX, values);
 		// One at a time, in order.
-		for (const runner of this.services) await runner.start(this.contextFor(runner, values, database));
+		for (const runner of this.services) await runner.start(() => this.contextFor(runner, values, database));
 		this.api.serve((this.routes = this.routesNow()));
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
@@ -101,10 +103,11 @@ export class Coordinator {
 		return this.agents.map(({ agent, root }) => ({ name: agent, root, storage: centralStorage(root) }));
 	}
 
-	// What the service of `runner` starts with: its config, with the values in `values` it names, and only those; the web app's `database` if agentx's.
+	// What the service of `runner` starts with: its config, with the agents' blocks for it and the values in `values` it names, and only those; the
+	// web app's `database` if agentx's. Throws, so the service is off, when agentx.json lists its agents under "services".
 	private contextFor(runner: ServiceRunner, values: Record<string, string>, database: string | undefined): Omit<ServiceContext, "every"> {
 		return {
-			config: resolved(this.serviceConfig[runner.name] ?? {}, values),
+			config: resolved(serviceConfig(this.config, runner.name), values),
 			agents: this.serviceAgents(),
 			database: Object.hasOwn(this.builtIn, runner.name) ? database : undefined,
 			storage: join(this.agentX, "storage"),

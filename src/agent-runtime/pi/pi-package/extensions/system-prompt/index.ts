@@ -44,7 +44,7 @@ function developer(): string {
 
 // The values the developer set in the agent's promptVars, which its notes may name, each on one line; nothing when there are none.
 function vars(agent: string): string {
-	const lines = Object.entries(readAgentConfig(agent).promptVars ?? {}).map(([name, value]) => `- \`${oneLine(name)}\`: ${oneLine(String(value))}`);
+	const lines = Object.entries(readAgentConfig(agent).promptVars).map(([name, value]) => `- \`${oneLine(name)}\`: ${oneLine(String(value))}`);
 	if (lines.length === 0) return "";
 	return ["# Values", "", "Values your developer set in agentx.json, which your notes may name:", "", ...lines].join("\n");
 }

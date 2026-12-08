@@ -1,8 +1,9 @@
 // The api service: outside APIs that need a secret, which agents call without holding it; an open API the agent calls itself. Two kinds: those
-// agentx.json names under services.api, each with its base URL, how it authenticates, its secret as "$NAME" and the paths and methods each agent may
-// call; and an agent's own, whose secret a person submits through a link the agent asks for, kept with the base URL, paths, methods and authentication
-// the person saw, in agentx/storage/.api-secrets.json. An agent's processes call the service's route with a path, a JSON body and files; the service
-// checks the call against the API's scope, adds the authentication, makes the request and answers with the API's status and body.
+// agentx.json names under services.api, each with its base URL, how it authenticates and its secret as "$NAME", and with the paths and methods each
+// agent may call in the agent's block, agents.<agent>.services.api.<api>; and an agent's own, whose secret a person submits through a link the agent
+// asks for, kept with the base URL, paths, methods and authentication the person saw, in agentx/storage/.api-secrets.json. An agent's processes call
+// the service's route with a path, a JSON body and files; the service checks the call against the API's scope, adds the authentication, makes the
+// request and answers with the API's status and body.
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
@@ -76,7 +77,7 @@ export class ApiService extends Service {
 			path: ":api",
 			access: "agent",
 			summary:
-				'Calls an outside API with its authentication added: { path, method?, body?, files? }. The API is one agentx.json names under services.api for you, or one of your own whose secret a person submitted; "path", below its base URL, with its query, and "method" must be in its scope ("list"). "body" is sent as JSON; with "files", { "<field>": "<path>" } from your directory or storage, the request is a form with each file and each field of "body". The method is POST with a body or files, and GET without, unless "method" says otherwise. Answers { status, body } as the API answered.',
+				'Calls an outside API with its authentication added: { path, method?, body?, files? }. The API is one agentx.json lists for you, or one of your own whose secret a person submitted; "path", below its base URL, with its query, and "method" must be in its scope ("list"). "body" is sent as JSON; with "files", { "<field>": "<path>" } from your directory or storage, the request is a form with each file and each field of "body". The method is POST with a body or files, and GET without, unless "method" says otherwise. Answers { status, body } as the API answered.',
 			handle: (request) => this.call(request),
 		},
 	];
@@ -89,7 +90,7 @@ export class ApiService extends Service {
 		this.context = context;
 		this.secrets = new SecretStore(context.storage, "api");
 		const config = context.config;
-		if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error('services.api needs "<api>": { "baseUrl", "auth", "agents" } for each API, or none.');
+		if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error('services.api needs "<api>": { "baseUrl", "auth" } for each API, or none.');
 		for (const [name, entry] of Object.entries(config)) {
 			const { baseUrl, auth, agents } = fields(entry);
 			const where = `services.api: "${name}"`;
@@ -102,14 +103,13 @@ export class ApiService extends Service {
 				throw new Error(`${where}: for "auth", ${(error as Error).message}`);
 			}
 			const secret = fields(auth).secret;
-			if (typeof agents !== "object" || agents === null || Array.isArray(agents)) throw new Error(`${where} needs "agents": { "<agent>": { "paths"?, "methods"? } }.`);
 			const scopes: Record<string, Scope> = {};
-			for (const [agent, scope] of Object.entries(agents)) {
-				if (!context.agents.some((running) => running.name === agent)) throw new Error(`${where} names agent "${agent}", which agentx serve does not run.`);
+			for (const [agent, scope] of Object.entries(fields(agents))) {
+				if (!context.agents.some((running) => running.name === agent)) throw new Error(`agents.${agent}.services.api.${name} in agentx.json names an agent agentx serve does not run.`);
 				try {
 					scopes[agent] = scopeOf(fields(scope));
 				} catch (error) {
-					throw new Error(`${where}: for agent "${agent}", ${(error as Error).message}`);
+					throw new Error(`agents.${agent}.services.api.${name} in agentx.json: ${(error as Error).message}`);
 				}
 			}
 			this.listed.set(name, { baseUrl: baseUrl.replace(/\/+$/, ""), auth: scheme, secret: typeof secret === "string" ? secret : undefined, agents: scopes });
@@ -155,7 +155,7 @@ export class ApiService extends Service {
 		const api = this.apiOf(agent.name, params.api);
 		const refused = (why: string): ApiResponse => ({ status: 400, body: { error: `API "${params.api}" was not called: ${why}` } });
 		// The same answer for an API there is not and one the agent may not call, so an agent learns of no other's.
-		if (api === undefined) return { status: 404, body: { error: `You have no API "${params.api}": services.api in agentx.json gives you none of that name, and no secret of that name was submitted for an API of yours.` } };
+		if (api === undefined) return { status: 404, body: { error: `You have no API "${params.api}": agentx.json lists none of that name for you, and no secret of that name was submitted for an API of yours.` } };
 		if (api.secret === undefined) return refused(`its secret, services.api.${params.api}.auth.secret in agentx.json, has no value: the project's developer sets it in agentx/.env.`);
 		const given = jsonBody(body);
 		if (given === undefined) return { status: 400, body: { error: 'The body must be JSON: { "path", "method"?, "body"?, "files"? }.' } };

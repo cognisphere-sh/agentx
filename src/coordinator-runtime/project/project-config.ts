@@ -22,12 +22,14 @@ export interface AgentEntry {
 	promptVars?: Record<string, string | number>;
 	/** The limits of its process, which depend on its tools: Pi threads at once (4), and the seconds a Pi process may write nothing before it is stopped (600). */
 	runner?: Partial<RunnerLimits>;
+	/** Its block for each service, by the service's name, which that service gets in the "agents" of its config; the api service's is by API. */
+	services?: Record<string, unknown>;
 }
 
 /** The project's agentx config. */
 export interface ProjectConfig {
 	agents: Record<string, AgentEntry>;
-	/** Each coordinator service's config, by its name: agentx's services are always on, and one of the project's own is on when it is listed. */
+	/** Each coordinator service's config, by its name, what is the project's: agentx's services are always on, and one of the project's own is on when it is listed. */
 	services?: Record<string, unknown>;
 	/** The web app's database, a postgres:// URL, which the db and pages services share; "$AGENTX_DATABASE_URL" in a new project, and none for the SQLite file. */
 	database?: string;

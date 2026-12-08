@@ -12,29 +12,33 @@ The code is `src/coordinator-runtime/services/composio/`. The model's instructio
 
 ## Config
 
-`services.composio` in [`agentx.json`](../runtime.md#agentxjson), as `agentx init-project` and `agentx init-agent main` write it in a project `my-project`:
+In [`agentx.json`](../runtime.md#agentxjson), the project's key in `services.composio` and each agent's account in [its block](services.md#an-agents-blocks), as `agentx init-project` and `agentx init-agent main` write them in a project `my-project`:
 
 ```json
-"composio": {
-	"apiKey": "$COMPOSIO_API_KEY",
-	"agents": {
-		"main": {
-			"userId": "main@my-project",
-			"triggers": true,
-			"session": { "toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] } }
+"agents": {
+	"main": {
+		"services": {
+			"composio": {
+				"userId": "main@my-project",
+				"triggers": true,
+				"session": { "toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] } }
+			}
 		}
 	}
+},
+"services": {
+	"composio": { "apiKey": "$COMPOSIO_API_KEY" }
 }
 ```
 
 | Key | Default | Means |
 |---|---|---|
-| `apiKey` | none | The Composio project's API key, named as a `"$NAME"` |
-| `agents.<agent>.userId` | required | Who the agent is in Composio: its connected accounts and its triggers are kept under it. No two agents may share one |
-| `agents.<agent>.triggers` | `true` | Whether the agent may make, list and delete triggers |
-| `agents.<agent>.session` | `{}` | The policy of the agent's sessions: fields of the request that makes a Composio session, in Composio's names, over agentx's defaults |
+| `services.composio.apiKey` | none | The Composio project's API key, named as a `"$NAME"` |
+| `agents.<agent>.services.composio.userId` | required | Who the agent is in Composio: its connected accounts and its triggers are kept under it. No two agents may share one |
+| `agents.<agent>.services.composio.triggers` | `true` | Whether the agent may make, list and delete triggers |
+| `agents.<agent>.services.composio.session` | `{}` | The policy of the agent's sessions: fields of the request that makes a Composio session, in Composio's names, over agentx's defaults |
 
-agentx's defaults for `session`. A key in the entry replaces one, and inside these two objects key by key:
+agentx's defaults for `session`. A key in the block replaces one, and inside these two objects key by key:
 
 | Key | Default | So |
 |---|---|---|
@@ -49,9 +53,9 @@ What works when something is missing:
 |---|---|
 | The key | The service is on. `execute` answers 503, `Composio is not available: the project has no Composio API key: …`, and so do the trigger routes of an agent that may call them. The webhook answers 404 |
 | `publicUrl` | Tools and the trigger routes work. No trigger's event arrives: the webhook answers 404, and `triggers/create` says so in a `warning` |
-| An agent's entry | That agent has no Composio: `execute` answers 400, and the trigger routes 403 |
+| An agent's block | That agent has no Composio: `execute` answers 400, and the trigger routes 403 |
 
-A wrong `agents` leaves the service [off](services.md#how-the-coordinator-runs-a-service), for every agent: `agents` that is not an object, an entry for an agent `agentx serve` does not run, one with no `userId`, two with the same `userId`, `triggers` that is not `true` or `false`, or a `session` that is not an object. A `session` that Composio refuses shows only at the agent's first call, as `Composio is not available: Composio answered 400: …`.
+A wrong block leaves the service [off](services.md#how-the-coordinator-runs-a-service), for every agent: a block for an agent `agentx serve` does not run, one with no `userId`, two with the same `userId`, `triggers` that is not `true` or `false`, or a `session` that is not an object. A `session` that Composio refuses shows only at the agent's first call, as `Composio is not available: Composio answered 400: …`.
 
 `COMPOSIO_BASE_URL`, in the coordinator's own environment, sends the service's calls to another address than `https://backend.composio.dev`, as the tests do.
 
@@ -72,7 +76,7 @@ An agent's call that is refused answers `{ error }`: 403 from a trigger route wh
 
 ### A tool
 
-1. **The session.** Each thread of an agent has a Composio session of its own, which only the service makes, for the `userId` and the policy of the agent's entry. A call cannot name a session or another agent. A workflow calls as its babysitter thread, so its tools run in that thread's session.
+1. **The session.** Each thread of an agent has a Composio session of its own, which only the service makes, for the `userId` and the policy of the agent's block. A call cannot name a session or another agent. A workflow calls as its babysitter thread, so its tools run in that thread's session.
 2. **Kept.** `agentx/storage/.composio-sessions.json` holds each session's id and the request that made it, by agent and thread. The kept one is used while the same request would make it and Composio still has it. Otherwise the thread gets a new one, as after its policy changed. Composio is asked whether it has a session once after each start of `agentx serve`, and again when a run answers 404. Making or finding one gives up after 10 s.
 3. **The run.** The tool runs in the session. Only a result Composio calls `completed` is a success.
 4. **A search is trimmed.** From the answer of `COMPOSIO_SEARCH_TOOLS` the service takes out what the model does not need (`trim-search.ts`): Composio's orders to follow its plan and to pass a session id, the ids of its cache of plans, its time in UTC, the schema stubs of tools other than the primary ones, and, when every toolkit is connected, the connections' details and next steps. A field it does not name stays.
@@ -82,14 +86,14 @@ A refusal's first words tell the model what to do:
 | Starts with | When |
 |---|---|
 | `Composio tool <slug> …` | The tool ran and did not complete, or Composio refused the call itself, such as a slug it does not know or an account to connect. The model mends its call |
-| `Composio is not available: …` | No key, no entry for the agent, a key Composio refuses, a session Composio will not make, or Composio failing or out of reach |
+| `Composio is not available: …` | No key, no block for the agent, a key Composio refuses, a session Composio will not make, or Composio failing or out of reach |
 | `The call needs { "tool", "arguments"? }.` | The body has no `tool`, or its `arguments` is not an object |
 
 ### Triggers
 
-The trigger routes are for every agent with an entry, unless the entry has `"triggers": false`.
+The trigger routes are for every agent with a block, unless the block has `"triggers": false`.
 
-- **Only the agent's own.** The key reaches every user id of the Composio project, so the service makes, lists and deletes triggers only for the user id of the calling agent's entry. Of the agent's call the service uses a toolkit, a type's slug, a config and a trigger's id, and nothing else: no user id, no account, no address for the events.
+- **Only the agent's own.** The key reaches every user id of the Composio project, so the service makes, lists and deletes triggers only for the user id of the calling agent's block. Of the agent's call the service uses a toolkit, a type's slug, a config and a trigger's id, and nothing else: no user id, no account, no address for the events.
 - **A toolkit, a slug and an id are words**: letters, digits, `_` and `-`, so none leads the call to another of Composio's routes.
 - **`create` makes or finds.** The same slug and config again is the same trigger, turned back on. It watches the account the agent connected for the trigger's toolkit.
 - **`list` gives the triggers whose user id is the agent's**, those that are off too: Composio turns one off when its account's login expires. `delete` deletes only a trigger that this list has.

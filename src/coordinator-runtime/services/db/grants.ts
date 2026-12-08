@@ -1,4 +1,4 @@
-// The tables each agent may use in the web app's database, as services.db in agentx.json grants them, and SQLite's authorizer that holds an agent's
+// The tables each agent may use in the web app's database, as agentx.json grants them, and SQLite's authorizer that holds an agent's
 // statement to them: it reads only the tables it may read, writes only those it may write, and changes no schema. On Postgres, the agent's role
 // holds it to them (pg-roles.ts).
 
@@ -17,16 +17,16 @@ export interface Grant {
 // who sees what.
 const readableWeb = "web_user";
 
-// An agent's entry in services.db.agents.
+// An agent's block, agents.<agent>.services.db.
 const entryShape = '{ "read"?: [tables], "write"?: [tables] }';
 
 // Table-valued functions, which read only the value they are given, such as a list passed as one parameter.
 const functionTables = new Set(["json_each", "json_tree"]);
 
-/** The grant of each agent `config`, services.db in agentx.json, names, by agent. Throws what is wrong with it; `running` is the agents agentx serve runs. */
+/** The grant of each agent `config`, the db service's, names, by agent. Throws what is wrong with it; `running` is the agents agentx serve runs. */
 export function grantsOf(config: unknown, running: string[]): Map<string, Grant> {
 	const grants = new Map<string, Grant>();
-	for (const { agent, entry, where } of agentEntries("db", config, running, entryShape)) {
+	for (const { agent, entry, where } of agentEntries("db", config, running)) {
 		const { read = [], write = [] } = isObject(entry) ? entry : {};
 		if (!isObject(entry) || !tableList(read) || !tableList(write)) throw new Error(`${where} is ${entryShape}, each table by its name.`);
 		const grant = { read: new Set(read.map(lower)), write: new Set(write.map(lower)) };

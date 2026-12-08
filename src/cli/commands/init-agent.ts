@@ -30,14 +30,18 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	ensureStorage(root);
 	// Listed with an empty description, which the developer fills in: the agents that may send to it see it. An entry already there is kept.
 	const config: ProjectConfig = existsSync(configFile(agentX)) ? projectConfig(agentX) : { agents: {} };
-	config.agents[name] ??= { description: "", env: { TELEGRAM_DEVELOPER_CHAT_ID: developerChat }, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } };
-	const services = (config.services ??= {}) as Record<string, { agents?: Record<string, unknown> }>;
+	const entry = (config.agents[name] ??= { description: "", env: { TELEGRAM_DEVELOPER_CHAT_ID: developerChat }, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
+	const blocks = (entry.services ??= {});
 	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
 	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one.
 	const project = basename(dirname(agentX)).replace(/[^a-zA-Z0-9-]/g, "-");
-	((services.composio ??= {}).agents ??= {})[name] ??= { userId: `${name}@${project}`, triggers: true, session: { toolkits: { enable: toolkits } } };
+	blocks.composio ??= { userId: `${name}@${project}`, triggers: true, session: { toolkits: { enable: toolkits } } };
 	// Its Telegram bot, by a token of its own that agentx/.env holds, which hears the developer's chat: it has none until the token is set.
-	((services.telegram ??= {}).agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [developerChat] };
+	blocks.telegram ??= { botToken: telegramToken(name), chats: [developerChat] };
+	// Listed under "services", so that the services get the agent's blocks.
+	const services = (config.services ??= {});
+	services.composio ??= {};
+	services.telegram ??= {};
 	saveProjectConfig(agentX, config);
 	for (const file of envFiles(agentX)) addConfigVariables(file, config);
 	console.log(`Created ${root}

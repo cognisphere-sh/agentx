@@ -14,6 +14,7 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | Task | Type | Priority | Status |
 |---|---|---|---|
 | [The web app and the services that share its database run on SQLite or on Postgres, and grant apps and pages to users as well as groups](backlog/postgres.md) | feature | medium | in-progress |
+| [Each agent's settings for each service sit in the agent's own block of agentx.json](backlog/agent-service-blocks.md) | feature | medium | in-progress |
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
 
 ## Done

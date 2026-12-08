@@ -19,6 +19,7 @@ import { ApiServer } from "../dist/coordinator-runtime/api-server.js";
 import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.js";
 import { ComposioService } from "../dist/coordinator-runtime/services/composio/composio.js";
 import { RelayService } from "../dist/coordinator-runtime/services/relay/relay.js";
+import { serviceConfig } from "../dist/coordinator-runtime/project/service-config.js";
 
 /** The CLI under test. Tests run after `tsc`, so dist/ is current. */
 /** Writes an agent's agent.json, as the coordinator does. */
@@ -94,6 +95,21 @@ const configFile = (project) => join(projectRoot(project), "agentx", "agentx.jso
 
 /** The project's agentx/agentx.json. */
 export const readConfig = (project) => JSON.parse(readFileSync(configFile(project), "utf8"));
+
+/**
+ * `config`, a project's agentx.json, with `services`, each service's config that is the project's, and `blocks`, each agent's blocks for the services,
+ * `{ "<agent>": { "<service>": <block> } }`, in place of all those it had. An agent `blocks` names that `config` does not list is listed, with no folder.
+ */
+export function withServices(config, services, blocks = {}) {
+	const names = [...new Set([...Object.keys(config.agents), ...Object.keys(blocks)])];
+	const agents = Object.fromEntries(
+		names.map((name) => {
+			const { services: _, ...entry } = config.agents[name] ?? {};
+			return [name, blocks[name] === undefined ? entry : { ...entry, services: blocks[name] }];
+		}),
+	);
+	return { ...config, agents, services };
+}
 
 /** Changes the project's agentx/agentx.json: `change` gets it and returns the new one. */
 export function editConfig(project, change) {
@@ -172,7 +188,7 @@ export const relayFor = (t, ...roots) => servicesFor(t, roots);
 
 /**
  * Serves the relay's routes and the Composio service's for the agents in `roots`, as agentx serve does at its start, until the test `t` ends, with
- * those agents' entries in the project's services.composio. With `composio`, a fake Composio, the service has its key and reaches it; without, the
+ * those agents' blocks for Composio in the project's agentx.json. With `composio`, a fake Composio, the service has its key and reaches it; without, the
  * service has no key. Returns the address. For a test that runs an agent without agentx serve.
  */
 export async function servicesFor(t, roots, composio) {
@@ -180,7 +196,7 @@ export async function servicesFor(t, roots, composio) {
 	const services = { relay: new RelayService(), composio: new ComposioService() };
 	// The service reads Composio's address from the coordinator's environment, which here is this process's.
 	if (composio) process.env.COMPOSIO_BASE_URL = composio.url;
-	const entries = readConfig({ agent: roots[0] }).services.composio.agents;
+	const entries = serviceConfig(readConfig({ agent: roots[0] }), "composio").agents;
 	const config = { agents: Object.fromEntries(agents.map(({ name }) => [name, entries[name]])), ...(composio ? { apiKey: composio.env.COMPOSIO_API_KEY } : {}) };
 	// Its line about a missing secret is not what a test reads.
 	const error = console.error;

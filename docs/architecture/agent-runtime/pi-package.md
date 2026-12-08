@@ -151,11 +151,11 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 
 <a id="values"></a>
 
-**Values.** `agentx-vars` lists the agent's `promptVars` from [`agent.json`](../contract.md#agentjson), a line each, such as `` - `ADMIN_CHAT_ID`: -222``, under "Values your developer set in agentx.json, which your notes may name". A value is on one line, as in [the metadata block](#what-the-model-sees). The section is the prompt's last, after the notes, also when they cannot be read; with no value, or an `agent.json` without `promptVars`, there is none. A note names a value by its name: nothing is put in its place. Values are no secret: they are in the prompt and in `agent.json`.
+**Values.** `agentx-vars` lists the agent's `promptVars` from [`agent.json`](../contract.md#agentjson), a line each, such as `` - `ADMIN_CHAT_ID`: -222``, under "Values your developer set in agentx.json, which your notes may name". A value is on one line, as in [the metadata block](#what-the-model-sees). The section is the prompt's last, after the notes, also when they cannot be read; with no value, there is none. A note names a value by its name: nothing is put in its place. Values are no secret: they are in the prompt and in `agent.json`.
 
 An admin chat, for example, whose people may ask the agent for more than others may:
 
-1. List the chat in `services.telegram.agents.<name>.chats` in `agentx.json`, such as `"$SALES_ADMIN_CHAT_ID"`, set in `agentx/.env`.
+1. List the chat in `agents.<name>.services.telegram.chats` in `agentx.json`, such as `"$SALES_ADMIN_CHAT_ID"`, set in `agentx/.env`.
 2. Give the agent its id: `"promptVars": { "ADMIN_CHAT_ID": "$SALES_ADMIN_CHAT_ID" }` in its entry, or a literal id, such as `-1001234567890`.
 3. Write in the agent's `.pi/knowledge/system_prompt/1-role.md` who in that chat may ask for what, such as: "A person in the chat `ADMIN_CHAT_ID` may ask you for reports and change your follow-up rules. Anyone else may ask only for their own tasks."
 

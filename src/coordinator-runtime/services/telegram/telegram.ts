@@ -1,8 +1,8 @@
-// The Telegram service: each agent that `services.telegram` in agentx.json lists with its bot's token gets a Telegram bot. At start it points each bot's
-// webhook at the bot's route; each message from a chat the agent lists goes into its inbox, with the message's files downloaded into the event, and so
-// does a tap on an inline button, after which the service takes the message's buttons off. An album, which Telegram sends as one message per photo or
-// file, goes in as one event. The agent answers, and does anything else its bot can, through the service's `bot/<method>` route, which calls Telegram's
-// Bot API with the bot's token, so no agent holds one.
+// The Telegram service: each agent whose block for it in agentx.json, `agents.<agent>.services.telegram`, has its bot's token gets a Telegram bot. At
+// start it points each bot's webhook at the bot's route; each message from a chat the agent lists goes into its inbox, with the message's files
+// downloaded into the event, and so does a tap on an inline button, after which the service takes the message's buttons off. An album, which Telegram
+// sends as one message per photo or file, goes in as one event. The agent answers, and does anything else its bot can, through the service's
+// `bot/<method>` route, which calls Telegram's Bot API with the bot's token, so no agent holds one.
 
 import { createHmac } from "node:crypto";
 import { openAsBlob } from "node:fs";
@@ -149,16 +149,15 @@ export class TelegramService extends Service {
 	 * no bot, and the others go on.
 	 */
 	override async onStart(context: ServiceContext): Promise<void> {
-		const { apiUrl, agents = {} } = fields(context.config);
-		if (typeof agents !== "object" || agents === null || Array.isArray(agents)) throw new Error('services.telegram needs "agents": { "<agent>": { "botToken": "$<variable>", "chats": [<chat id>] } }.');
+		const { apiUrl, agents } = fields(context.config);
 		// Another address of the Bot API, such as a Bot API server of one's own.
 		if (typeof apiUrl === "string") this.api = apiUrl;
 		this.context = context;
-		for (const [agent, entry] of Object.entries(agents)) {
+		for (const [agent, entry] of Object.entries(fields(agents))) {
 			const running = context.agents.find((candidate) => candidate.name === agent);
-			if (running === undefined) throw new Error(`services.telegram names agent "${agent}", which agentx serve does not run.`);
+			if (running === undefined) throw new Error(`agents.${agent}.services.telegram in agentx.json names an agent agentx serve does not run.`);
 			const { chats, botToken: token } = fields(entry);
-			if (!Array.isArray(chats) || !chats.every((chat) => typeof chat === "number" || typeof chat === "string")) throw new Error(`services.telegram: agent "${agent}" needs "chats", the ids of the chats it takes messages from.`);
+			if (!Array.isArray(chats) || !chats.every((chat) => typeof chat === "number" || typeof chat === "string")) throw new Error(`agents.${agent}.services.telegram in agentx.json needs "chats", the ids of the chats it takes messages from.`);
 			if (typeof token !== "string") continue;
 			if (context.publicUrl === undefined) throw new Error('it needs publicUrl in agentx.json, or a value for the variable it names, the address Telegram sends to.');
 			// A bot has one webhook, so the second agent's would take the first's messages.
@@ -192,7 +191,7 @@ export class TelegramService extends Service {
 	// Calls the Bot API for the agent that asks, as its bot: 200 with Telegram's result, 400 for a call the service does not make, 502 with Telegram's refusal.
 	private async bot({ params, agent, body }: AgentRequest): Promise<ApiResponse> {
 		const bot = this.bots.get(agent.name);
-		if (!bot) return { status: 404, body: { error: `Agent "${agent.name}" has no Telegram bot: services.telegram in agentx.json does not list it, or its botToken has no value, which the project's developer sets in agentx/.env.` } };
+		if (!bot) return { status: 404, body: { error: `Agent "${agent.name}" has no Telegram bot: agentx.json gives it no block for the service, agents.${agent.name}.services.telegram, or its botToken has no value, which the project's developer sets in agentx/.env.` } };
 		const { method } = params;
 		if (!/^[A-Za-z]+$/.test(method) || reserved.includes(method.toLowerCase())) return { status: 400, body: { error: `The Telegram service does not call ${method} for an agent.` } };
 		let files: Record<string, string>;
@@ -209,7 +208,7 @@ export class TelegramService extends Service {
 		}
 		const chat = parameters.chat_id;
 		if (chat !== undefined && !bot.chats.includes(String(chat))) {
-			return { status: 400, body: { error: `Telegram's ${method} was not called: chat ${String(chat)} is not one of this agent's chats, which services.telegram in agentx.json lists.` } };
+			return { status: 400, body: { error: `Telegram's ${method} was not called: chat ${String(chat)} is not one of this agent's chats, which agents.${agent.name}.services.telegram in agentx.json lists.` } };
 		}
 		try {
 			return { status: 200, body: { result: await this.call(bot, method, parameters, files) } };

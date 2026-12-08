@@ -70,7 +70,7 @@ export class ComposioSessions {
 
 	private async find(agent: string, thread: string): Promise<KeptSession> {
 		const entry = this.agents.get(agent);
-		if (entry === undefined) throw new Error(`the agent has no Composio user id: services.composio.agents.${agent}.userId in agentx.json.`);
+		if (entry === undefined) throw new Error(`the agent has no Composio user id: agents.${agent}.services.composio.userId in agentx.json.`);
 		const body = { ...policy(entry.session), user_id: entry.userId };
 		const request = JSON.stringify(body);
 		const { file } = this;

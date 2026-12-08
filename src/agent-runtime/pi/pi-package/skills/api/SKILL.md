@@ -2,7 +2,7 @@
 name: api
 description: How to call an outside API that needs a key, which you never see, through the api service, and how to ask a person for that key. Read it before you call an outside API that needs a key, or set one up, and when a person offers you a key.
 metadata:
-  version: 2
+  version: 3
 ---
 
 # Outside APIs with a key
@@ -16,7 +16,7 @@ The `api` service calls an outside API for you and adds its key, so you never se
 
 Route `list` names them, never with a key:
 
-- `listed`: the APIs the project's `agentx.json` gives you under `services.api`, each with its base URL and the paths and methods you may call. The developer sets these up, and their keys.
+- `listed`: the APIs the project's `agentx.json` gives you, each with its base URL and the paths and methods you may call. The developer sets these up, and their keys.
 - `own`: the APIs you asked a person for, each with its scope and whether the key is `submitted` or `waits for a person`.
 
 ## Ask for a key

@@ -19,10 +19,10 @@ export class ServiceRunner {
 		readonly service: ServiceDefinition,
 	) {}
 
-	/** Starts the service with `context`, to which the runner adds `every`. */
-	async start(context: Omit<ServiceContext, "every">): Promise<void> {
+	/** Starts the service with the context `context` makes, to which the runner adds `every`. A throw of either leaves it off. */
+	async start(context: () => Omit<ServiceContext, "every">): Promise<void> {
 		try {
-			await this.service.onStart?.({ ...context, every: (ms, work) => this.every(ms, work) });
+			await this.service.onStart?.({ ...context(), every: (ms, work) => this.every(ms, work) });
 			this.on = true;
 			this.problem = undefined;
 		} catch (error) {

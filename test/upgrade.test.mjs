@@ -35,11 +35,12 @@ test("upgrade-project adds what the templates have and the project and its agent
 	// A project from before .env.example.
 	rmSync(join(agentX, ".env.example"));
 	// An agentx.json of an older agentx: no Composio, API token or database.
-	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["x"] } } };
-	const services = { telegram: { agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } }, api: { shop } };
+	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "$API_SECRET_SHOP" } };
+	const services = { telegram: {}, api: { shop } };
+	const main = { description: "", services: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] }, api: { shop: { paths: ["x"] } } } };
 	// And a backup of 0.1.4, whose key is a variable the env template does not have.
 	const backup = { url: "$AGENTX_BACKUP_URL", accessKey: "$AGENTX_BACKUP_ACCESS_KEY" };
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main: { description: "" } }, services, publicUrl: "https://agents.example.com", backup }));
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: { main }, services, publicUrl: "https://agents.example.com", backup }));
 	const oldGitignore = template("project/gitignore").replace("agentx/agents/*/.pi/git/\n", "");
 	writeFileSync(join(root, ".gitignore"), oldGitignore);
 	// A project from before the pnpm-workspace.yaml files.
@@ -53,10 +54,9 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
 
 	const config = JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8"));
-	assert.deepEqual(config.services.telegram, services.telegram);
+	assert.deepEqual([config.agents.main, config.services.telegram, config.services.api], [main, services.telegram, services.api]);
 	assert.deepEqual(config.services.composio, JSON.parse(template("project/agentx/agentx.json")).services.composio);
-	assert.deepEqual(config.services.db, { agents: {} });
-	assert.deepEqual(config.services.pages, { agents: {} });
+	assert.deepEqual([config.services.db, config.services.pages], [{}, {}]);
 	assert.equal(config.apiToken, "$AGENTX_API_TOKEN");
 	assert.equal(config.database, "$AGENTX_DATABASE_URL");
 	assert.equal(config.publicUrl, "https://agents.example.com");
@@ -71,6 +71,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# The web app's database: .*\n(# .*\n)*# AGENTX_DATABASE_URL=\n\n# Deployment: the project's address from outside/);
 	for (const name of ["AGENTX_DATABASE_URL", "AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
 	assert.match(env, /\n# The value of services\.api\.shop\.auth\.secret in agentx\.json\.\n# API_SECRET_SHOP=\n/);
+	assert.match(env, /\n# The value of agents\.main\.services\.telegram\.botToken in agentx\.json\.\n# TELEGRAM_BOT_TOKEN_MAIN=\n/);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
 	// The example is made from the template, with the same lines and no value.
 	const example = readFileSync(join(agentX, ".env.example"), "utf8");
