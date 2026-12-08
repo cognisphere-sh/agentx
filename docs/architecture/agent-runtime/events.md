@@ -23,7 +23,7 @@ What a sender gives to the relay's `send` route, or a coordinator service to `de
 |---|---|
 | `content` | Markdown for the agent. Large data goes in a file. |
 | `threadId` | Optional. A Pi thread, `workflow.<name>` or `pass`: letters, digits, `.`, `_` and `-`, starting and ending with a letter or digit, 200 characters at most. Without it, the router picks. |
-| `metadata` | Optional facts for the model, one per line. A name may not start with `agentX-` or hold `:` or a line break. |
+| `metadata` | Optional facts for the model, one per line. A name is printable ASCII with no space and no `:`, and does not start with `agentX` in any case or spelling: past any leading characters that are not letters or digits, `agent`, any such characters, then `x`, so `agentX`, `agentX_Service` and `_agentX-Service` are refused. |
 | `key` | Optional. Sending again with the same key adds nothing. |
 | `isSilent` | Optional. Starts no run; goes along with the next event that does. For what a thread should know but need not act on. |
 | `doNotSteer` | Optional. Never enters a run in progress; waits for the thread's next run. For errors and reports, so they do not cut into a thread's work. The harness's own reports use it. |

@@ -8,7 +8,7 @@ The code is `src/coordinator-runtime/services/telegram/`. The model's instructio
 
 1. Make a bot with [@BotFather](https://t.me/BotFather) for the agent, and put its token in `agentx/.env` under the variable its `botToken` names, such as `TELEGRAM_BOT_TOKEN_MAIN=...` for `main`.
 2. Start `agentx serve` again. It needs the project's `publicUrl`, with `/services/telegram/` forwarded to it from the internet, as `agentx server` and `agentx dev` do. When it cannot set the bot up, it logs `Service "telegram" is off` and why.
-3. Write to the bot from each chat the agent should hear. The log gives the id of each chat it dropped: list it in the agent's `chats` ([config](#config)), and start `agentx serve` again. A private chat's id is the person's Telegram user id; a group's is negative.
+3. Write to the bot from each chat the agent should hear, such as the developer's chat. The log gives the id of each chat it dropped: set it in `agentx/.env` under the variable the agent's `chats` names, such as `TELEGRAM_DEVELOPER_CHAT_ID`, or list it in `chats` ([config](#config)), and start `agentx serve` again. A private chat's id is the person's Telegram user id; a group's is negative.
 
 In a group, the bot gets only commands and replies to it, unless you turn its privacy mode off with @BotFather's `/setprivacy`.
 
@@ -36,7 +36,7 @@ In [`agentx.json`](../runtime.md#agentxjson):
 
 The project's `publicUrl` is where Telegram sends. The service needs it once a token has a value.
 
-`agentx init-agent` lists each new agent with `"botToken": "$TELEGRAM_BOT_TOKEN_<AGENT>"`, its name in capitals with `_` for `-`, and `"chats": []`. So a new agent has no bot until its token has a value, and hears no chat until one is listed.
+`agentx init-agent` lists each new agent with `"botToken": "$TELEGRAM_BOT_TOKEN_<AGENT>"`, its name in capitals with `_` for `-`, and `"chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"]`, the developer's chat, one for the project. Its `env` has `"TELEGRAM_DEVELOPER_CHAT_ID": "$TELEGRAM_DEVELOPER_CHAT_ID"`, so [its prompt](../../agent-runtime/pi-package.md#your-developer) names the chat. A new agent has no bot until its token has a value, and hears no chat until the developer's has a value or another is listed.
 
 - **A chat's id** is in the log. A message from a chat the agent does not list is dropped with `telegram: a message to agent main from chat 222, which it does not list, is dropped.`
 - **An agent without a bot**, one that is not listed or whose token has no value, is left out alone. The other bots work, and its calls answer 404 with why.

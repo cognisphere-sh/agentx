@@ -1,5 +1,5 @@
 // `agentx init-agent <name>`: creates an agent in the project's agentx/agents/ directory and lists it in agentx/agentx.json, with its Composio user id
-// and its Telegram bot, whose token agentx/.env has a place for.
+// and its Telegram bot, which hears the developer's chat; agentx/.env has a place for the bot's token and the chat's id.
 
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -15,6 +15,9 @@ const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "goo
 // The value of the agent `agent`'s bot token in agentx.json: TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent, as "$NAME".
 const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCase().replaceAll("-", "_")}`;
 
+// The developer's Telegram chat, one for the whole project, which the agent's system prompt names.
+const developerChat = "$TELEGRAM_DEVELOPER_CHAT_ID";
+
 /** Runs `agentx init-agent <name>`: creates `agentx/agents/<name>` from templates/agent and lists it in agentx.json. `cwd` is the project root, its agentx/ or agentx/agents/. */
 export function initAgent(cwd: string, [name = ""]: string[]): void {
 	// The name is a folder name, so it cannot point outside agents/.
@@ -27,20 +30,20 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	ensureStorage(root);
 	// Listed with an empty description, which the developer fills in: the agents that may send to it see it. An entry already there is kept.
 	const config: ProjectConfig = existsSync(configFile(agentX)) ? projectConfig(agentX) : { agents: {} };
-	config.agents[name] ??= { description: "", env: {}, runner: { maxThreads: 4, stallSeconds: 600 } };
+	config.agents[name] ??= { description: "", env: { TELEGRAM_DEVELOPER_CHAT_ID: developerChat }, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } };
 	const services = (config.services ??= {}) as Record<string, { agents?: Record<string, unknown> }>;
 	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
 	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one.
 	const project = basename(dirname(agentX)).replace(/[^a-zA-Z0-9-]/g, "-");
 	((services.composio ??= {}).agents ??= {})[name] ??= { userId: `${name}@${project}`, triggers: true, session: { toolkits: { enable: toolkits } } };
-	// Its Telegram bot, by a token of its own that agentx/.env holds: it has none until the token is set and a chat is listed.
-	((services.telegram ??= {}).agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [] };
+	// Its Telegram bot, by a token of its own that agentx/.env holds, which hears the developer's chat: it has none until the token is set.
+	((services.telegram ??= {}).agents ??= {})[name] ??= { botToken: telegramToken(name), chats: [developerChat] };
 	saveProjectConfig(agentX, config);
 	for (const file of envFiles(agentX)) addConfigVariables(file, config);
 	console.log(`Created ${root}
 
 Next:
   describe it in ${configFile(agentX)}, for the other agents
-  set its values in ${join(agentX, ".env")}, such as its Telegram bot's token
+  set its values in ${join(agentX, ".env")}, such as its Telegram bot's token and the developer's chat
   agentx dev    # runs it with the project's other agents and the web app`);
 }

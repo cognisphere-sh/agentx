@@ -19,6 +19,8 @@ export interface AgentConfig {
 	canSendTo: { name: string; description: string }[];
 	/** The variables of its processes. */
 	env: Record<string, string>;
+	/** The values its developer set for its system prompt, after its notes, by name; none in an agent.json from an older coordinator. */
+	promptVars?: Record<string, string>;
 	runner: RunnerLimits;
 }
 

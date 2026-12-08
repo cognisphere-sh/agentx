@@ -2,7 +2,7 @@
 name: composio
 description: How to use Composio, which acts in outside services through your own connected accounts (find a tool, load its schema, run it, connect an account), and how to hear of what happens in an outside service through a Composio trigger, such as a new email. Read it before your first Composio call, unless you only run a tool whose slug and arguments you know; when a Composio call says it needs a connection or fails with [Session Restriction]; when you are asked to tell or act when something happens in an outside service; before you make, list or delete a trigger; and when an event with agentX-Service composio reaches you.
 metadata:
-  version: 2
+  version: 3
 ---
 
 # Composio
@@ -50,9 +50,9 @@ For several tools that do not depend on each other, make several calls, or one w
 ```
 
 - Send the link to the person on the event's channel, the way you answer them, and go on once they say it is done.
-- When the call is refused, you cannot connect accounts: tell the person which service is needed and to ask the developer who set you up to add it.
+- When the call is refused, you cannot connect accounts: tell the person which service is needed, and tell your developer (see `agentx-core-developer`), who can add it.
 - When several services can do the task, such as Gmail and Outlook for an email, and one is connected, use it. When none is, do not pick one yourself: offer the person those services, with a line or two on the one you would pick and why, and connect the one they choose.
-- A service you may not use fails with `[Session Restriction]`. Only the developer who set you up can allow it: tell the person so.
+- A service you may not use fails with `[Session Restriction]`. Only your developer can allow it: tell the person so, and tell your developer (see `agentx-core-developer`).
 
 ## Triggers
 
@@ -62,7 +62,7 @@ A trigger makes Composio send you an event when something happens in a connected
 2. `triggers/types` with the toolkit, such as `gmail`, lists its triggers, each with its config's schema.
 3. `triggers/create` with the slug and config makes the trigger. The same slug and config again is the same trigger, turned back on.
    - A `warning` in the answer means no event reaches you yet: tell a person what it says.
-   - Refused because triggers are off for you: only the developer can turn them on. Tell a person.
+   - Refused because triggers are off for you: only your developer can turn them on. Tell them (see `agentx-core-developer`).
 4. Route its events (below).
 
 `triggers/list` gives your triggers. One with `on: false` was turned off by Composio when the account's login expired: connect the account again, then create the trigger again. `triggers/delete` removes one.

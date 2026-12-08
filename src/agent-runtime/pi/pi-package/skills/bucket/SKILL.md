@@ -2,7 +2,7 @@
 name: bucket
 description: How to keep files in the project's bucket through the bucket service, private or public, and how to give a link that downloads one until it expires. Read it before you store a file for later, share a file with a person or an outside service, or host a file, such as an image for a page.
 metadata:
-  version: 3
+  version: 4
 ---
 
 # Files in the bucket
@@ -16,4 +16,4 @@ Use it to share a file with a person or an outside service, by a link that expir
 - **A link that downloads** a file: route `url`, `{"name": "reports/2026-12.pdf", "seconds": 86400}`. Anyone with the link downloads the file until `expiresAt`: an hour when you give no `seconds`, 7 days at most. A name with no file is refused. Give the shortest time the task needs, and tell the person when it expires.
 - **Read a file back** with a short link from `url`, which you download yourself, such as `curl -fsSo storage/workspace/report.pdf '<url>'`.
 - **List** your files with route `list`, `{"prefix": "reports/"}` for those whose names start so; **delete** one with route `delete`, `{"name": "reports/2026-12.pdf"}`.
-- When a call says the service is off, tell a person: the project's developer sets the bucket up.
+- When a call says the service is off, tell your developer (see `agentx-core-developer`), who sets the bucket up.

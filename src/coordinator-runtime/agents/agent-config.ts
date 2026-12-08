@@ -1,13 +1,13 @@
 // Writes an agent's agent.json into its storage, which the agent's process reads at each start (contract/agent-config.ts): where and with which
-// token it calls the coordinator, the agents it may send to, the limits of its process, and its environment, which the agent's process sets on
-// itself, so Pi, the router, the workflows and every command inherit it.
+// token it calls the coordinator, the agents it may send to, the limits of its process, the values for its system prompt, and its
+// environment, which the agent's process sets on itself, so Pi, the router, the workflows and every command inherit it.
 
 import { createHash } from "node:crypto";
 import { chmodSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AgentConfig, agentConfigFile, type RunnerLimits, storageOf } from "../../contract/agent-config.js";
-import { resolved } from "../project/config-values.js";
+import { isObject, resolved } from "../project/config-values.js";
 import { type AgentEntry, agentXOf, canSendTo, configFile } from "../project/project-config.js";
 import type { ServiceAgent } from "./agent.js";
 
@@ -16,11 +16,11 @@ const pinnedCommands = fileURLToPath(new URL("../../../node_modules/.bin", impor
 
 /**
  * Writes the agent.json of `agent`, readable by the coordinator's user alone: the coordinator's address `url`, the agent's own `token`, and from
- * `entry`, the agent's in agentx.json, its `env`, with the "$NAME" values in `values`, and its `runner` limits.
+ * `entry`, the agent's in agentx.json, its `env` and `promptVars`, with the "$NAME" values in `values`, and its `runner` limits.
  */
 export function writeAgentConfig(agent: ServiceAgent, url: string, token: string, entry: AgentEntry | undefined, values: Record<string, string>): void {
 	const env = agentEnv(agent.root, resolved(entry?.env ?? {}, values) as Record<string, string>);
-	const config: AgentConfig = { url, token, canSendTo: canSendTo(agent.root), env, runner: runnerLimits(agent, entry) };
+	const config: AgentConfig = { url, token, canSendTo: canSendTo(agent.root), env, promptVars: promptVars(agent, entry, values), runner: runnerLimits(agent, entry) };
 	const file = join(agent.storage, agentConfigFile);
 	writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
 	// A new file gets its mode as it is made; one that was there, as from a copy, gets it now.
@@ -61,4 +61,27 @@ function runnerLimits(agent: ServiceAgent, entry: AgentEntry | undefined): Runne
 		else console.error(`${configFile(agentXOf(agent.root))}: agents.${agent.name}.runner.${key} must be a number above 0; ${limits[key]} is used.`);
 	}
 	return limits;
+}
+
+// The values for the end of the agent's system prompt: its `promptVars` in agentx.json, each a string or a number, as text, or a "$NAME" with
+// its value in `values`, and left out when it is empty. A name that is no variable name, or a value of another type, is reported and left out.
+function promptVars(agent: ServiceAgent, entry: AgentEntry | undefined, values: Record<string, string>): Record<string, string> {
+	const given = entry?.promptVars ?? {};
+	const at = `${configFile(agentXOf(agent.root))}: agents.${agent.name}.promptVars`;
+	if (!isObject(given)) {
+		console.error(`${at} must be an object of names and values; it is left out.`);
+		return {};
+	}
+	const vars: [string, string][] = [];
+	for (const [name, value] of Object.entries(given)) {
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !(typeof value === "string" || (typeof value === "number" && Number.isFinite(value)))) {
+			console.error(`${at}[${JSON.stringify(name)}] is left out: a name is letters, digits and "_", not starting with a digit, and a value is a string, a number or a "$NAME".`);
+			continue;
+		}
+		// An empty value is none, whether written so or a "$NAME" with no value.
+		const text = String(resolved(value, values) ?? "");
+		if (text.trim() !== "") vars.push([name, text]);
+	}
+	// Made from a list, so a name such as `__proto__` is a value like any other.
+	return Object.fromEntries(vars);
 }
