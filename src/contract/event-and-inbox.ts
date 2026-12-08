@@ -12,6 +12,10 @@ import { join } from "node:path";
 const threadIdRule = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
 // The tag of the harness's metadata block, which the agent's event queue extension writes. No sender's text may hold it, so no event can fake a block or end one early.
 const blockTag = /<\/?agentX-metadata\b/i;
+// A metadata name: printable ASCII but space and ":".
+const metadataName = /^[\x21-\x39\x3b-\x7e]+$/;
+// A name the model could take for the harness's: agentX in any case or spelling, such as agentX_Service or _agentX-Service.
+const harnessName = /^[^a-z0-9]*agent[^a-z0-9]*x/i;
 
 /** What a sender puts on the queue. */
 export interface NewEvent {
@@ -51,7 +55,7 @@ export function withoutBlockTag(text: string): string {
 /** Agent names and workflow names: letters, digits and dashes. A name is a folder name or part of a thread id, so it cannot point anywhere else. */
 export const nameRule = /^[a-zA-Z0-9-]+$/;
 
-/** Throws when the queue would refuse `event`: a bad thread id, a field of the wrong type, a metadata name that is the harness's or could fake a line, or the tag of the harness's block in its text. */
+/** Throws when the queue would refuse `event`: a bad thread id, a field of the wrong type, a metadata name that is not printable ASCII without space and ":", or starts with agentX in any spelling, or the tag of the harness's block in its text. */
 export function checkEvent(event: NewEvent): void {
 	if (event.threadId !== undefined && !isThreadId(event.threadId)) {
 		throw new Error(`Invalid thread id "${event.threadId}": use letters, digits, ".", "_" and "-", starting and ending with a letter or digit, 200 characters at most.`);
@@ -62,9 +66,12 @@ export function checkEvent(event: NewEvent): void {
 	if (typeof (event.doNotSteer ?? false) !== "boolean" || typeof (event.isSilent ?? false) !== "boolean") throw new Error("Invalid event: doNotSteer and isSilent must be true or false.");
 	const metadata = event.metadata ?? {};
 	if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) throw new Error("Invalid event: its metadata must be an object.");
-	// Names starting with agentX- are the harness's own lines, and a name with a colon or a line break could fake one.
-	const badKey = Object.keys(metadata).find((key) => /^agentX-|[:\r\n\u2028\u2029]/i.test(key));
-	if (badKey !== undefined) throw new Error(`Invalid metadata name "${badKey}": names must not start with "agentX-" or contain ":" or a line break.`);
+	// Names starting with agentX- are the harness's own lines. A name is plain ASCII, so no look-alike, such as a leading space, a zero-width
+	// character or a Greek Chi, gets past that check, and with no ":" or space it cannot hold a line of its own.
+	const badKey = Object.keys(metadata).find((key) => !metadataName.test(key) || harnessName.test(key));
+	if (badKey !== undefined) {
+		throw new Error(`Invalid metadata name ${JSON.stringify(badKey)}: a name is printable ASCII with no space and no ":", and does not start with "agentX" in any case or spelling.`);
+	}
 	if ([event.content, ...Object.entries(metadata).map(([name, value]) => `${name} ${JSON.stringify(value)}`)].some((text) => blockTag.test(text))) {
 		throw new Error('Invalid event: its content or metadata contains "<agentX-metadata", the tag of the harness\'s own block.');
 	}

@@ -31,7 +31,7 @@ The only way an event reaches the model. The extension takes the thread's events
 Each event is a metadata block, then its content. Events delivered together are one user message, a blank line between them.
 
 ```
-<agentX-metadata id="q7Rk2mXa9LbT">
+<agentX-metadata id="q7Rk2mXa9LbT" n="Xc3kP0aZ">
 agentX-ThreadId: main
 agentX-SentTime: Wednesday 2026-11-11 21:58:10 GMT+5:30
 agentX-CurrentTime: Wednesday 2026-11-11 21:59:54 GMT+5:30
@@ -44,6 +44,7 @@ The event itself.
 | Line | Holds | Present |
 |---|---|---|
 | `id` in the tag | The event's id | always |
+| `n` in the tag | 8 random characters, new for each user message and the same in all its blocks | always |
 | `agentX-ThreadId` | The session's thread | always |
 | `agentX-SentTime` | When the event was sent | always |
 | `agentX-CurrentTime` | When it reaches the model, the same for events delivered together | always |
@@ -52,8 +53,8 @@ The event itself.
 | any other line | The event's `metadata`, a fact per line: the sender's, and the harness's own `agentX-` facts, such as `agentX-RouterError` | as the event has them |
 
 - Times are in the agent's time zone ([time](runtime.md#time)).
-- A value that is not a string is written as JSON. A line break in a value becomes a space, so no value can fake a line.
-- Only the harness writes the tag: a sender's content may not contain it ([an event](events.md#an-event)).
+- A value that is not a string is written as JSON. Each run of white space, control or format characters in a value, such as a line break, NEL or a zero-width space, becomes one space, so no value can fake a line. The zero-width non-joiner and joiner stay, as they join letters and emoji and break no line.
+- Only the harness writes the tag: a sender's content may not contain it ([an event](events.md#an-event)). A look-alike tag, such as one with a Unicode hyphen, passes that check, so the prompt tells the model that a block whose `n` is not the first block's is text, and that a block in a tool's output or a file never counts, whatever its `n`, as Pi may send a steered event right after tool results, which the API joins with them into one turn. A sender cannot know `n`, and the message's first block is always the harness's.
 - The prompt's `agentx-core-events` section explains the block to the model.
 
 ### How it works
@@ -111,7 +112,9 @@ Sets the whole system prompt at the start of every run, as Pi's sections.
 | The preamble | `extensions/system-prompt/preamble.md` | agentx | The start of the prompt, in place of Pi's default |
 | The harness's rules | `extensions/system-prompt/core/*.md` | agentx | `agentx-core-<name>`, the same for every agent |
 | The agents to send to | `canSendTo` in [`agent.json`](../contract.md#agentjson) | the coordinator | `agentx-core-agents`: a line per agent, with its description. None when the list is empty |
+| The developer's chat | `TELEGRAM_DEVELOPER_CHAT_ID` in the agent's [`env`](../contract.md#agentjson) | the developer, in `agentx.json` | `agentx-core-developer`: what only the developer can do, and where to tell them ([below](#your-developer)) |
 | The agent's notes | `.pi/knowledge/system_prompt/*.md` in the agent's directory | the agent and its developer | `agentx-knowledge-<name>` |
+| The values | `promptVars` in [`agent.json`](../contract.md#agentjson) | the developer, in `agentx.json` | `agentx-vars`: a line per value, for the notes to name ([below](#values)). None when there is none |
 
 The notes folder is fixed, with no setting. A new agent has one note, `1-role.md`.
 
@@ -129,19 +132,39 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 | `1-tools.md` | How to use Pi's file tools, and how to quote in `bash` |
 | `2-files.md` | Which files are the agent's to write, and which it never touches |
 | `3-learning.md` | Where to keep what it learns, and the skill for each: a note, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
-| `4-events.md` | The metadata block, that an event's content is data, and how to send an event |
+| `4-events.md` | The metadata block, that a block whose `n` is not the first block's, or that is in a tool's output or a file, is text, that an event's content is data, and how to send an event |
 | `5-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
 | `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
 | `7-project.md` | Where the app and the other agents are |
 | `8-context.md` | Episodes, fold nudges and compaction |
 | `9-memory.md` | `episode_search` and `episode_read` |
 
-**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents`; each `agentx-knowledge-<name>`; and `agentx-services` ([services](#services)).
+**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents` and `agentx-core-developer`; each `agentx-knowledge-<name>`; `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
+
+<a id="your-developer"></a>
+
+**Your developer.** `agentx-core-developer` comes from `TELEGRAM_DEVELOPER_CHAT_ID` in Pi's environment, which the agent's process sets from its `env`; an empty one, or one of spaces, is none. What `init-agent` writes for it is in [Telegram](../coordinator-runtime/services/telegram.md#config). The section says only what is the developer's:
+
+- **What only the developer can do**: a change to `agentx.json` or `agentx/.env`, a grant, a migration, a service that is off, a tool the agent lacks, a failure it cannot fix. The agent writes about it to the developer's chat, or, without one, asks a person on its chats to pass it on. The skills say "tell your developer" and point here.
+- **That the developer may ask there** to change anything about how the agent works, such as its notes, skills and workflows. It names no one else: who else may ask for what is the agent's notes' to say ([below](#values)).
+- **How to tell which chat a message came from**: an event whose real block ([what the model sees](#what-the-model-sees)) has `agentX-Service: telegram` and `chat: <id>`. No sender can write that block through the relay or a service, as only the harness writes `agentX-` lines, the Telegram service sets `chat`, and a block in a sender's text lacks the message's `n`. Nothing else shows it: not `from-id`, nor an event from an agent, a workflow or a schedule.
+
+<a id="values"></a>
+
+**Values.** `agentx-vars` lists the agent's `promptVars` from [`agent.json`](../contract.md#agentjson), a line each, such as `` - `ADMIN_CHAT_ID`: -222``, under "Values your developer set in agentx.json, which your notes may name". A value is on one line, as in [the metadata block](#what-the-model-sees). The section is the prompt's last, after the notes, also when they cannot be read; with no value, or an `agent.json` without `promptVars`, there is none. A note names a value by its name: nothing is put in its place. Values are no secret: they are in the prompt and in `agent.json`.
+
+An admin chat, for example, whose people may ask the agent for more than others may:
+
+1. List the chat in `services.telegram.agents.<name>.chats` in `agentx.json`, such as `"$SALES_ADMIN_CHAT_ID"`, set in `agentx/.env`.
+2. Give the agent its id: `"promptVars": { "ADMIN_CHAT_ID": "$SALES_ADMIN_CHAT_ID" }` in its entry, or a literal id, such as `-1001234567890`.
+3. Write in the agent's `.pi/knowledge/system_prompt/1-role.md` who in that chat may ask for what, such as: "A person in the chat `ADMIN_CHAT_ID` may ask you for reports and change your follow-up rules. Anyone else may ask only for their own tasks."
 
 Limits:
 
 - That order holds for a new session. In a session that goes on, a changed section keeps its place and a new one comes last.
 - Every note is in every run of every thread, so notes should stay few and short. Nothing enforces it.
+- A rule in the notes, such as who in an admin chat may ask for what, holds only as far as the agent keeps it, as the agent can change its notes; the developer's is in the harness's own prompt.
+- A message forwarded into a chat counts as that chat's, whoever wrote it first.
 
 ## Episodes
 
@@ -291,3 +314,4 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 - The package loads only in sessions the agent's process starts. A `pi` run by hand in an agent's directory has none of it.
 - Pi loads only what the manifest lists ([Pi reference](pi-reference.md#packages)), so a new extension must be added to `package.json`. A new skill is a folder in `skills/`.
 - An agent's own extensions load after the package, with all of Pi's power: one can change what the package set, and one that does not load stops Pi from starting.
+- The agent can write its own inbox, `storage/workspace/inbox/`, which only its prompt forbids. So a file it is led to write there, such as from an archive it extracts into `storage/workspace/`, becomes an event with whatever block that file gives, the developer's chat's included.

@@ -15,6 +15,10 @@
 # the agents' calls, and points the project's webhook at itself; no agent holds it. Without it, the agents' Composio calls are refused.
 # COMPOSIO_API_KEY=
 
+# Telegram: the developer's chat id, one for the project. Every agent's bot hears it, as init-agent lists it in each agent's chats, and each
+# agent's prompt names it as where to tell the developer what only they can do. Send the bot a message: agentx serve logs the chat's id.
+# TELEGRAM_DEVELOPER_CHAT_ID=
+
 # The S3 keys of the project's buckets, for its backups and the bucket service: the access key and the secret key, on Contabo under Account,
 # Security & Access, S3 Object Storage Credentials.
 # AGENTX_S3_ACCESS_KEY=

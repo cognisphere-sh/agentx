@@ -13,9 +13,16 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+- An event's metadata name with a space or a character that is not plain ASCII, such as an accented letter, or that starts with `agentX` in any case or spelling, such as `agentX_Service` or `_agentX-Service`, is refused with the rule, and a schedule with such a name is skipped until it is renamed: rename it ([an event](docs/architecture/agent-runtime/events.md#an-event)). ([#23](https://github.com/cognisphere-sh/agentx/pull/23))
+
 ### Added
 
+- An agent has a developer's chat on Telegram, `TELEGRAM_DEVELOPER_CHAT_ID`, which `agentx init-agent` puts in a new agent's `env` and its Telegram bot's `chats`. Its system prompt names the chat, with what only the developer can do, such as a grant or a service that is off, which the agent writes there, and that the developer may ask there to change anything about how it works ([your developer](docs/architecture/agent-runtime/pi-package.md#your-developer)). An agent made before keeps its entries: add `"TELEGRAM_DEVELOPER_CHAT_ID": "$TELEGRAM_DEVELOPER_CHAT_ID"` to its `env` and `"$TELEGRAM_DEVELOPER_CHAT_ID"` to its `chats` under `services.telegram.agents`, and set `TELEGRAM_DEVELOPER_CHAT_ID` in `agentx/.env`. ([#23](https://github.com/cognisphere-sh/agentx/pull/23))
+- `promptVars` in an agent's entry in `agentx.json`: values, each a string, a number or a `"$NAME"`, listed last in its system prompt, after its notes, which may name them, such as an admin chat's id, with who in that chat may ask for what written in the notes ([values](docs/architecture/agent-runtime/pi-package.md#values)). `agentx init-agent` gives a new agent `"promptVars": {}`. ([#23](https://github.com/cognisphere-sh/agentx/pull/23))
+
 ### Changed
+
+- In what an agent's model sees, the opening tag of each event's block holds `n`, a random value that all blocks of one message share, so a block typed into an event's text is not taken for the harness's, and each run of white space, control or format characters in a metadata value, but for the zero-width non-joiner and joiner, becomes one space ([what the model sees](docs/architecture/agent-runtime/pi-package.md#what-the-model-sees)). ([#23](https://github.com/cognisphere-sh/agentx/pull/23))
 
 ### Fixed
 

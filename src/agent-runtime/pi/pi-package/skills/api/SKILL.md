@@ -2,7 +2,7 @@
 name: api
 description: How to call an outside API that needs a key, which you never see, through the api service, and how to ask a person for that key. Read it before you call an outside API that needs a key, or set one up, and when a person offers you a key.
 metadata:
-  version: 1
+  version: 2
 ---
 
 # Outside APIs with a key
@@ -32,7 +32,7 @@ Route `list` names them, never with a key:
 
 - A name has only letters, digits and dashes, and is not `request`, `list` or `delete`. Pick one that `agentx.json` does not give you: that API is called first.
 - To widen the scope, ask again with the same name. The new key and scope replace the old ones once the person submits.
-- When `request` says the project has no `publicUrl`, tell a person: only the developer can set it.
+- When `request` says the project has no `publicUrl`, tell your developer (see `agentx-core-developer`): only they can set it.
 
 ## Call it
 
@@ -40,7 +40,7 @@ Call the route named after the API, such as `retell`, with the path below the ba
 
 - The answer is `{ status, body }` as the API gave it. Check `status`: a refusal by the API comes back this way too.
 - It fails when the API cannot be reached, does not answer in 60 seconds, or answers with a redirect.
-- When a key of `agentx.json` has no value, tell a person: the developer sets it in `agentx/.env`.
+- When a key of `agentx.json` has no value, tell your developer (see `agentx-core-developer`), who sets it in `agentx/.env`.
 - In a workflow, the same call is `await ctx.service("api", "<name>", { path, … })` (read the `workflows` skill).
 
 Route `delete` deletes an API of yours, with its key and a request that waits.

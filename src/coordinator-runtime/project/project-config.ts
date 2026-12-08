@@ -18,6 +18,8 @@ export interface AgentEntry {
 	canSendTo?: string[];
 	/** The variables of its processes, each a value or a "$NAME"; no secret, since the agent can read them. */
 	env?: Record<string, string>;
+	/** Values for its system prompt, after its notes, which may name them: each a string, a number or a "$NAME"; no secret, since the agent reads them. */
+	promptVars?: Record<string, string | number>;
 	/** The limits of its process, which depend on its tools: Pi threads at once (4), and the seconds a Pi process may write nothing before it is stopped (600). */
 	runner?: Partial<RunnerLimits>;
 }

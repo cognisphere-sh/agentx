@@ -67,7 +67,7 @@ test("episode_search finds the episodes of every thread by keyword, best first, 
 	await until(() => custom(project, "main", "agentx-fold-nudge").length === 1 && entriesOf(project, "main").at(-1).type === "context_edit");
 	await run("main", `[tool episode_read ${JSON.stringify({ episode: search, before: 1 })}]`);
 	const read = lastResult(project, "main");
-	assert.match(read, new RegExp(`^## Episode ${first}\\n\\nThread \`main\`, from .+\\.\\n\\n<agentX-metadata id="\\S+">\\n[^]*\\nthe first task, on giraffes\\n\\n### You\\n\\nreply \\d+\\n\\n## Episode ${search}\\n\\n`));
+	assert.match(read, new RegExp(`^## Episode ${first}\\n\\nThread \`main\`, from .+\\.\\n\\n<agentX-metadata id="[\\w-]+" n="[\\w-]+">\\n[^]*\\nthe first task, on giraffes\\n\\n### You\\n\\nreply \\d+\\n\\n## Episode ${search}\\n\\n`));
 	assert.match(read, /\n### Tool call: episode_search\n\n```json\n\{\n {2}"query": "zebra crossings giraffe"\n\}\n```\n\n### Result\n\n````\n2 episodes found/);
 	assert.match(read, /\n### You\n\nreply \d+$/);
 	assert.ok(!/ended\.|Fold the earlier episodes/.test(read), read);

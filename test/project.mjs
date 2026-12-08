@@ -77,7 +77,7 @@ export function addAgent(project, name, agentx = {}) {
 	setUp(["init-agent", name], projectRoot(project), project.env);
 	const dir = join(project.agent, "..", name);
 	// Pi's own switches, which under agentx serve reach the agent only as its variables in agentx.json.
-	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, [name]: { ...config.agents[name], env: { PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" } } } }));
+	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, [name]: { ...config.agents[name], env: { ...config.agents[name].env, PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" } } } }));
 	// No retries inside Pi, so a failing model call fails the run at once.
 	editSettings(dir, (settings) => ({ ...settings, defaultProvider: "fake", defaultModel: "fake-model", retry: { enabled: false }, agentx: { ...settings.agentx, ...agentx } }));
 	return dir;
@@ -196,7 +196,7 @@ export async function servicesFor(t, roots, composio) {
 	const url = await api.listen(0, routes, undefined, tokens);
 	for (const { agent, token } of tokens) {
 		mkdirSync(agent.storage, { recursive: true });
-		writeAgentConfig(agent.storage, { url, token, canSendTo: [], env: agentEnv(agent.root), runner: { maxThreads: 4, stallSeconds: 600 } });
+		writeAgentConfig(agent.storage, { url, token, canSendTo: [], env: agentEnv(agent.root), promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
 	}
 	t.after(() => api.close());
 	return url;
@@ -224,7 +224,7 @@ export function background(cwd, env, args, entry = cli) {
  */
 export function runner({ agent, env }, maxThreads = 4, stallSeconds = 600) {
 	// What the coordinator writes before it starts an agent; a test's own stand-in for the coordinator has written its own, without the limits.
-	const config = existsSync(join(agent, "storage", "agent.json")) ? readAgentConfig(agent) : { url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent) };
+	const config = existsSync(join(agent, "storage", "agent.json")) ? readAgentConfig(agent) : { url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(agent), promptVars: {} };
 	writeAgentConfig(join(agent, "storage"), { ...config, runner: { maxThreads, stallSeconds } });
 	// What the coordinator tells a running agent, in control.json; dated far ahead, so this agent does not take its coordinator for gone.
 	const tell = (state) => writeFileSync(join(agent, "storage", "control.json"), JSON.stringify({ state, at: Date.now() + 86_400_000 }));

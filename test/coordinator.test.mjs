@@ -251,7 +251,7 @@ test("agentx serve runs every agent agentx.json lists, says how each is, fires s
 	assert.equal(fromPi.metadata["agentX-FromThread"], "support");
 });
 
-test("an agent's processes have the variables agentx.json gives the agent and nothing else of the coordinator's environment: no secret, and no variable it does not list", async (t) => {
+test("an agent's processes have the variables agentx.json gives the agent and nothing else of the coordinator's environment: no secret, and no variable it does not list; its promptVars reach agent.json resolved", async (t) => {
 	const project = createAgent(model.port);
 	writeFileSync(join(project.agent, ".pi", "knowledge", "workflows", "workflows.json"), JSON.stringify({ env: { description: "Notes its environment.", script: "env.ts" } }));
 	writeFileSync(
@@ -261,18 +261,25 @@ export default async function () { writeFileSync("storage/workspace/env.json", J
 	);
 	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: [] } } } };
 	const telegram = { apiUrl: "http://127.0.0.1:1", agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
-	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu" } } });
+	// main's env, from init-agent, names the developer's chat. Its promptVars: a "$NAME", one whose value is empty and a blank one, both none, a number, a bad name
+	// and a value of another type.
+	const promptVars = { ADMIN_CHAT_ID: "$SALES_ADMIN_CHAT_ID", GONE: "$EMPTY_VALUE", BLANK: " ", LIMIT: 5, "bad-name": "x", LIST: ["$SALES_ADMIN_CHAT_ID"] };
+	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu" }, promptVars } });
 	editConfig(project, (config) => ({ ...config, agents: agents(config), publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram } }));
 	// As a deployment sets them, in the environment agentx serve starts in: every variable agentx.json names stays the coordinator's.
 	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
+	const values = { TELEGRAM_DEVELOPER_CHAT_ID: "111", SALES_ADMIN_CHAT_ID: "-222", EMPTY_VALUE: "" };
 	// A Composio no call reaches: the service sets the project's webhook at start.
-	await serve(t, { ...project, env: { ...project.env, ...secrets, NOT_LISTED: "the coordinator's", MAIN_BUCKET: "invoices", COMPOSIO_BASE_URL: "http://127.0.0.1:1" } });
+	const server = await serve(t, { ...project, env: { ...project.env, ...secrets, ...values, NOT_LISTED: "the coordinator's", MAIN_BUCKET: "invoices", COMPOSIO_BASE_URL: "http://127.0.0.1:1" } });
 	await send(project, "--thread-id", "workflow.env", "{}");
 	const file = join(project.agent, "storage", "workspace", "env.json");
 	const env = JSON.parse(await until(() => existsSync(file) && readFileSync(file, "utf8")));
 	assert.deepEqual(Object.keys(secrets).filter((name) => name in env), []);
 	assert.ok(!Object.values(env).some((value) => Object.values(secrets).includes(value)));
 	assert.deepEqual([env.NOT_LISTED, env.MAIN_BUCKET, env.BUCKET, env.REGION, env.AGENTX_AGENT, env.HOME], [undefined, undefined, "invoices", "eu", "main", project.env.HOME]);
+	assert.equal(env.TELEGRAM_DEVELOPER_CHAT_ID, "111");
+	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "agent.json"), "utf8")).promptVars, { ADMIN_CHAT_ID: "-222", LIMIT: "5" });
+	for (const name of ["bad-name", "LIST"]) assert.ok(server.output().includes(`agents.main.promptVars["${name}"] is left out: `), name);
 });
 
 test("an agent sends only to the agents its canSendTo names, which its prompt lists; a refusal is the send's own error", async (t) => {

@@ -10,4 +10,4 @@
 | the rest of `storage/` | The harness's | never read or change |
 | `../../.pi/` | Pi's state and credentials, shared by every agent | never read or change |
 
-Write only in `.pi/knowledge/`, `storage/workspace/` and, for throwaway files, `/tmp`. People read your knowledge in git: never write a secret in it. When a task needs a tool you lack, that no service or Composio gives and that you cannot write, tell a person.
+Write only in `.pi/knowledge/`, `storage/workspace/` and, for throwaway files, `/tmp`. People read your knowledge in git: never write a secret in it. When a task needs a tool you lack, that no service or Composio gives and that you cannot write, tell your developer (see `agentx-core-developer`).

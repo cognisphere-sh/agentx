@@ -83,13 +83,13 @@ test("each skill is a section of its own with its version, read again on every r
 	// agentx's own skills are there too, from its Pi package.
 	// A how-to, such as writing a router or connecting an account, is a skill, not a section of the harness's rules.
 	for (const [skill, version] of [
-		["api", 1],
+		["api", 2],
 		["browser", 1],
-		["bucket", 3],
-		["composio", 2],
-		["db", 1],
+		["bucket", 4],
+		["composio", 3],
+		["db", 2],
 		["knowledge", 1],
-		["pages", 1],
+		["pages", 2],
 		["routing", 4],
 		["schedules", 7],
 		["telegram", 5],
@@ -132,7 +132,7 @@ test("an episode ends with a message that gives its id and the tokens it added: 
 	const a = episodeOf(project, event(alpha).entryId);
 	assert.ok(a && a !== alpha, "an episode's id is its own");
 	const first = messages(project, "user").find((entry) => entry.id === event(alpha).entryId);
-	assert.ok(text(first).startsWith(`<agentX-metadata id="${alpha}">`), text(first));
+	assert.match(text(first), new RegExp(`^<agentX-metadata id="${alpha}" n="[\\w-]{8}">\n`), text(first));
 	const [call, answer] = messages(project, "assistant").map((entry) => entry.message);
 	const read = ({ usage }) => usage.input + usage.cacheRead + usage.cacheWrite;
 	assert.ok(read(call) > 0, "the fake model reports usage");
@@ -144,7 +144,7 @@ test("an episode ends with a message that gives its id and the tokens it added: 
 	await run(`[tool episode_read ${JSON.stringify({ episode: a })}]`);
 	assert.match(
 		text(messages(project, "toolResult").at(-1)),
-		new RegExp(`^## Episode ${a}\\n\\nThread \`main\`, from .+\\.\\n\\n<agentX-metadata id="${alpha}">[\\s\\S]*\\n### Tool call: bash\\n[\\s\\S]*\\n### You\\n\\nreply \\d+$`),
+		new RegExp(`^## Episode ${a}\\n\\nThread \`main\`, from .+\\.\\n\\n<agentX-metadata id="${alpha}" n="[\\w-]{8}">[\\s\\S]*\\n### Tool call: bash\\n[\\s\\S]*\\n### You\\n\\nreply \\d+$`),
 	);
 	const b = episodeOf(project, event(await run("the beta task")).entryId);
 	await run(`[tool fold ${JSON.stringify({ ranges: [{ from: a, to: b, summary: "x" }] })}]`);
