@@ -34,7 +34,7 @@ The context is all a service is given:
 
 | Member | Gives |
 |---|---|
-| `config` | Its entry under `services` in [`agentx.json`](../runtime.md#agentxjson), with the value of each `"$NAME"`; `{}` when there is none. The service checks it |
+| `config` | Its entry under `services` in [`agentx.json`](../runtime.md#agentxjson), with `agents`, each agent's block for it ([below](#an-agents-blocks)), and the value of each `"$NAME"`; `{}` when `services` does not list it. The service checks it |
 | `agents` | The agents the coordinator runs: each one's name, directory and storage folder |
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
 | `publicUrl` | The project's address from outside, when it has one |
@@ -52,6 +52,33 @@ The relay and the scheduler deliver without `deliver`, to set facts of their own
 - **Every route of a service that is not on**, while it starts or once it is off, answers 503 with why: an outside service sends again, and an agent can tell a person.
 - **Polling.** `every` never starts a run while the last one goes on. A run that fails is logged, and the next one goes on, so no service can end the coordinator.
 - **Stop.** Once every agent has stopped, the services stop, the last started first: its polling ends, a run in progress is waited for, then `onStop` runs, for a service that is on. Its routes are served until the API server closes, after the last `onStop`.
+
+## An agent's blocks
+
+What a service keeps for one agent, such as its Telegram bot or its `db` grants, is in the agent's own entry of [`agentx.json`](../runtime.md#agentxjson), its block for the service, `agents.<agent>.services.<service>`. So one entry holds all of an agent. `services.<service>` keeps what is the project's, such as Composio's API key:
+
+```json
+"agents": {
+	"main": {
+		"description": "Answers the team.",
+		"services": {
+			"telegram": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"] },
+			"db": { "read": ["tasks"] },
+			"api": { "shop": { "paths": ["products"] } }
+		}
+	}
+},
+"services": {
+	"telegram": {},
+	"db": {},
+	"api": { "shop": { "baseUrl": "https://shop.example.com/api", "auth": { "type": "bearer", "secret": "$API_SECRET_SHOP" } } }
+}
+```
+
+- **A service gets them as one config** (`project/service-config.ts`): `services.<service>` with `agents`, `{ "<agent>": <its block> }`, from each agent `agents` lists that has a block, run or not. The `api` service's are per API: each API of `services.api` gets `agents` from `agents.<agent>.services.api.<api>`. agentx's services and a project's own read their config so.
+- **Only a service that `services` lists gets the blocks**, agentx's too. A block for another service, or for an API that `services.api` does not list, and a `services` in an agent's entry that is not an object, are logged at start and not read.
+- **The relay, the scheduler, webhooks and the bucket keep nothing for one agent**: a block for one of them is logged at start and not read, whether `services` lists it or not.
+- **`agents` under `services.<service>`**, or under `services.api.<api>`, is not read: it leaves that service off, even `{}`, and the log and the service's routes say to move each agent's entry to its block and delete the key.
 
 ## A project's own service
 
@@ -91,7 +118,7 @@ The db and pages services read and write the [web app](../../web-app.md)'s datab
 
 ### The agents a config names
 
-A service whose config names its agents in `agents`, such as db and pages, reads them the same way (`service-agents.ts`): `agents` of the wrong shape, or an agent the coordinator does not run, leaves the service off and says why.
+A service that reads its agents' blocks in `agents`, such as db and pages, reads them the same way (`service-agents.ts`): a block for an agent the coordinator does not run leaves the service off and says why, naming the block, such as `agents.main.services.db`.
 
 ### Auth schemes
 
@@ -135,4 +162,4 @@ The store is `agentx/storage/.<service>-secrets.json`, one file per service, rea
 - **What a service keeps from an agent holds against the agent's calls, not against an agent that sets out to read.** Until sandboxes, an agent runs as the coordinator's OS user, so it can read `agentx/.env`, the stores in `agentx/storage/` and the web app's database, as any file of that user; on Postgres, the URL with its password in `agentx/.env`.
 - **A project's service runs in the coordinator's process.** Its config limits what the context gives it, not what it can read. An error it throws outside its hooks, its routes and `every`, such as in a timer of its own, ends `agentx serve`.
 - **Whoever has a secret's link can submit a value**, until it is used or a day has passed. The agent has the link too, so nothing proves a person submitted.
-- **A service that names an agent the coordinator does not run does not start**: so it is with Composio, Telegram, the api, db and pages services, for every agent.
+- **A block of an agent the coordinator does not run leaves its service off**, for every agent: so it is with Composio, Telegram, the api, db and pages services.

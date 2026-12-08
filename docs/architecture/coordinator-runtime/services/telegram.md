@@ -14,33 +14,32 @@ In a group, the bot gets only commands and replies to it, unless you turn its pr
 
 ## Config
 
-In [`agentx.json`](../runtime.md#agentxjson):
+In [`agentx.json`](../runtime.md#agentxjson), each agent's bot in [its block](services.md#an-agents-blocks):
 
 ```json
 "publicUrl": "$AGENTX_PUBLIC_URL",
+"agents": {
+	"main": { "services": { "telegram": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": [123456789] } } },
+	"support": { "services": { "telegram": { "botToken": "$TELEGRAM_BOT_TOKEN_SUPPORT", "chats": ["$SUPPORT_CHAT"] } } }
+},
 "services": {
-	"telegram": {
-		"agents": {
-			"main": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": [123456789] },
-			"support": { "botToken": "$TELEGRAM_BOT_TOKEN_SUPPORT", "chats": ["$SUPPORT_CHAT"] }
-		}
-	}
+	"telegram": {}
 }
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `agents.<agent>.botToken` | none | The bot's token, from @BotFather, named as a `"$NAME"`. Each agent needs a bot of its own |
-| `agents.<agent>.chats` | required | The ids of the chats the agent hears and may write to, as numbers, text or `"$NAME"`s. It may be empty; the service logs a bot that has no chat |
-| `apiUrl` | `https://api.telegram.org` | Another address of the Bot API, such as a Bot API server of one's own |
+| `agents.<agent>.services.telegram.botToken` | none | The bot's token, from @BotFather, named as a `"$NAME"`. Each agent needs a bot of its own |
+| `agents.<agent>.services.telegram.chats` | required | The ids of the chats the agent hears and may write to, as numbers, text or `"$NAME"`s. It may be empty; the service logs a bot that has no chat |
+| `services.telegram.apiUrl` | `https://api.telegram.org` | Another address of the Bot API, such as a Bot API server of one's own |
 
 The project's `publicUrl` is where Telegram sends. The service needs it once a token has a value.
 
-`agentx init-agent` lists each new agent with `"botToken": "$TELEGRAM_BOT_TOKEN_<AGENT>"`, its name in capitals with `_` for `-`, and `"chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"]`, the developer's chat, one for the project. Its `env` has `"TELEGRAM_DEVELOPER_CHAT_ID": "$TELEGRAM_DEVELOPER_CHAT_ID"`, so [its prompt](../../agent-runtime/pi-package.md#your-developer) names the chat. A new agent has no bot until its token has a value, and hears no chat until the developer's has a value or another is listed.
+`agentx init-agent` gives each new agent a block with `"botToken": "$TELEGRAM_BOT_TOKEN_<AGENT>"`, its name in capitals with `_` for `-`, and `"chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"]`, the developer's chat, one for the project. Its `env` has `"TELEGRAM_DEVELOPER_CHAT_ID": "$TELEGRAM_DEVELOPER_CHAT_ID"`, so [its prompt](../../agent-runtime/pi-package.md#your-developer) names the chat. A new agent has no bot until its token has a value, and hears no chat until the developer's has a value or another is listed.
 
 - **A chat's id** is in the log. A message from a chat the agent does not list is dropped with `telegram: a message to agent main from chat 222, which it does not list, is dropped.`
-- **An agent without a bot**, one that is not listed or whose token has no value, is left out alone. The other bots work, and its calls answer 404 with why.
-- **The service is off** ([what that means](services.md#how-the-coordinator-runs-a-service)) when a token has a value and the project has no `publicUrl`, when a listed agent is not one the coordinator runs or its `chats` is not a list of ids, when two agents have the same token, and when Telegram refuses a token or still cannot be reached after the tries [below](#how-it-works).
+- **An agent without a bot**, one with no block or whose token has no value, is left out alone. The other bots work, and its calls answer 404 with why.
+- **The service is off** ([what that means](services.md#how-the-coordinator-runs-a-service)) when a token has a value and the project has no `publicUrl`, when an agent with a block is not one the coordinator runs or its `chats` is not a list of ids, when two agents have the same token, and when Telegram refuses a token or still cannot be reached after the tries [below](#how-it-works).
 - **A bot sends to one address**, the one the last start set. So each machine needs bots of its own ([`agentx dev`](../../cli.md#agentx-dev)).
 
 ## Routes

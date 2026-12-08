@@ -44,10 +44,10 @@ async function setup(t, withKey = true) {
 	return project;
 }
 
-/** Sets the agent's Composio session policy, `session` in its entry, and serves the services again for the test `t`, as agentx serve reads its config at its start. */
+/** Sets the agent's Composio session policy, `session` in its block, and serves the services again for the test `t`, as agentx serve reads its config at its start. */
 async function setSession(t, project, session) {
 	editConfig(project, (config) => {
-		config.services.composio.agents.main.session = session;
+		config.agents.main.services.composio.session = session;
 		return config;
 	});
 	project.address = await servicesFor(t, [project.agent], composio);
@@ -68,7 +68,7 @@ function lastResult(project, thread = "main") {
 
 test("a new agent gets a Composio user id, and the model runs a Composio tool with its service tool, in a session the coordinator makes with the project's key, which the agent never holds", async (t) => {
 	const project = await setup(t);
-	assert.equal(readConfig(project).services.composio.agents.main.userId, "main@project");
+	assert.equal(readConfig(project).agents.main.services.composio.userId, "main@project");
 	assert.equal((await work(project, execute("GMAIL_SEND_EMAIL", { recipient_email: "a@example.com" }))).status, "done");
 
 	assert.deepEqual(lastResult(project), { isError: false, text: JSON.stringify({ data: { ran: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "a@example.com" } } }) });
@@ -369,7 +369,7 @@ test("an agent makes, lists and deletes Composio triggers for its own user id wi
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	editConfig(project, (config) => {
-		config.services.composio.agents.b.triggers = false;
+		config.agents.b.services.composio.triggers = false;
 		return config;
 	});
 	await servicesFor(t, [project.agent, b], composio);
@@ -410,7 +410,7 @@ test("an agent makes, lists and deletes Composio triggers for its own user id wi
 	assert.match(await call(project.agent, "delete", { id: "../session" }), /"id" must be a trigger's id/);
 	assert.match(await call(project.agent, "types", { toolkit: 1 }), /"toolkit" must be a toolkit's slug/);
 	// An agent whose entry leaves triggers off is refused, and told who turns them on.
-	assert.match(await call(b, "list"), /Composio triggers are off for you: the project's developer turns them on with "triggers": true in services\.composio\.agents\.b in agentx\.json\./);
+	assert.match(await call(b, "list"), /Composio triggers are off for you: the project's developer turns them on with "triggers": true in agents\.b\.services\.composio in agentx\.json\./);
 	assert.equal(composio.triggerCalls.length, calls);
 });
 
@@ -441,11 +441,10 @@ test("each agent's Composio entry needs a user id of its own, triggers as true o
 	]);
 	for (const [agents, why] of [
 		[{ main: { userId: "x" }, b: { userId: "x" } }, /agents "main" and "b" have the same Composio user id; each agent needs its own\./],
-		[{ main: {} }, /services\.composio\.agents\.main needs "userId"/],
-		[{ main: { userId: "x", triggers: "yes" } }, /services\.composio\.agents\.main\.triggers must be true or false/],
-		[{ main: { userId: "x", session: [] } }, /services\.composio\.agents\.main\.session must be an object/],
-		[{ gone: { userId: "x" } }, /services\.composio\.agents\.gone names an agent that agentx serve does not run\./],
-		[[], /services\.composio needs "agents"/],
+		[{ main: {} }, /agents\.main\.services\.composio needs "userId"/],
+		[{ main: { userId: "x", triggers: "yes" } }, /agents\.main\.services\.composio\.triggers must be true or false/],
+		[{ main: { userId: "x", session: [] } }, /agents\.main\.services\.composio\.session must be an object/],
+		[{ gone: { userId: "x" } }, /agents\.gone\.services\.composio names an agent that agentx serve does not run\./],
 	]) {
 		assert.throws(() => composioAgents(agents, running), why);
 	}

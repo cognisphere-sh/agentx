@@ -7,28 +7,25 @@ The code is `src/coordinator-runtime/services/pages/`. The model's instructions 
 ## Set it up
 
 1. Start the web app once: its migrations make the tables the pages live in.
-2. List the agents that may make pages under `services.pages.agents` in `agentx.json` ([config](#config)).
+2. Give each agent that may make pages a block for the service in `agentx.json`, `"pages": {}` in its `services` ([config](#config)).
 3. Start `agentx serve` again. When the config is wrong, it logs `Service "pages" is off` and why.
 4. For private pages, an admin adds the users in the web app's Settings, and makes groups and puts users in them.
 
 ## Config
 
-`services.pages` in [`agentx.json`](../runtime.md#agentxjson):
+In [`agentx.json`](../runtime.md#agentxjson), [a block](services.md#an-agents-blocks) for the service, `{}`, for each agent that may make pages:
 
 ```json
-"pages": {
-	"agents": {
-		"main": {}
-	}
+"agents": {
+	"main": { "services": { "pages": {} } }
+},
+"services": {
+	"pages": {}
 }
 ```
 
-| Key | Default | Meaning |
-|---|---|---|
-| `agents` | `{}` | The agents that may make pages, each by its name with `{}`. A new project has none, and `agentx init-agent` adds none |
-
-- **An agent that `agents` leaves out** gets 404 from every agent route, as for a route that is not there.
-- **A wrong entry leaves the service off** for every agent ([a service that is off](services.md#how-the-coordinator-runs-a-service)): an `agents` of the wrong shape, or an agent the coordinator does not run.
+- **An agent without the block** gets 404 from every agent route, as for a route that is not there. A new project has none, and `agentx init-agent` writes none.
+- **A wrong block leaves the service off** for every agent ([a service that is off](services.md#how-the-coordinator-runs-a-service)): one that is not an object, or one of an agent the coordinator does not run.
 
 ## Routes
 

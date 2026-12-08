@@ -25,7 +25,7 @@ import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/service
 import { startFakeComposio } from "./fake-composio.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { startFakeS3 } from "./fake-s3.mjs";
-import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, freePort, inboxEvents, projectRoot, readAgentConfig, readConfig, relayFor, send, sendEvent, serviceAnswer, serviceCall, serviceList, until } from "./project.mjs";
+import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, freePort, inboxEvents, projectRoot, readAgentConfig, readConfig, relayFor, send, sendEvent, serviceAnswer, serviceCall, serviceList, until, withServices } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -262,13 +262,14 @@ test("an agent's processes have the variables agentx.json gives the agent and no
 		`import { writeFileSync } from "node:fs";
 export default async function () { writeFileSync("storage/workspace/env.json", JSON.stringify(process.env)); }`,
 	);
-	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: [] } } } };
-	const telegram = { apiUrl: "http://127.0.0.1:1", agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
+	// Its blocks for the services name secrets too, which are the services' alone.
+	const blocks = { api: { shop: { paths: [] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
 	// main's env, from init-agent, names the developer's chat. Its promptVars: a "$NAME", one whose value is empty and a blank one, both none, a number, a bad name
 	// and a value of another type.
 	const promptVars = { ADMIN_CHAT_ID: "$SALES_ADMIN_CHAT_ID", GONE: "$EMPTY_VALUE", BLANK: " ", LIMIT: 5, "bad-name": "x", LIST: ["$SALES_ADMIN_CHAT_ID"] };
-	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu" }, promptVars } });
-	editConfig(project, (config) => ({ ...config, agents: agents(config), publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram } }));
+	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu" }, promptVars, services: { ...config.agents.main.services, ...blocks } } });
+	editConfig(project, (config) => ({ ...config, agents: agents(config), publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram: { apiUrl: "http://127.0.0.1:1" } } }));
 	// As a deployment sets them, in the environment agentx serve starts in: every variable agentx.json names stays the coordinator's.
 	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
 	const values = { TELEGRAM_DEVELOPER_CHAT_ID: "111", SALES_ADMIN_CHAT_ID: "-222", EMPTY_VALUE: "" };
@@ -496,7 +497,7 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	const address = await coordinator.start(0);
 	t.after(() => coordinator.stop(true));
 	assert.deepEqual(coordinator.servicesOn(), ["probe"]);
-	assert.deepEqual(log[0], ["start", { greeting: "hi", key: "from-file", env: "from-env" }, "https://agents.example.com", false]);
+	assert.deepEqual(log[0], ["start", { greeting: "hi", key: "from-file", env: "from-env", agents: {} }, "https://agents.example.com", false]);
 
 	const call = (method, path, options) => request(address, method, path, options);
 	const post = (path, body) => call("POST", path, { body });
@@ -530,6 +531,57 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	assert.ok(said.includes('Service "broken" is off: no token'));
 	assert.ok(said.some((line) => /names service "missing", which neither agentx nor agentx\/services\/ has; it is skipped\.$/.test(line)));
 	assert.ok(said.includes("probe: a failing run"));
+});
+
+test('a service\'s config has "agents", each agent\'s block for it in agentx.json, and each API of the api service\'s has its own; a block that "services" does not take, or for a service of agentx\'s that keeps nothing for an agent, listed or not, is logged, and agents listed under "services" leave that service off, saying where they go', async (t) => {
+	const errors = t.mock.method(console, "error", () => {}).mock;
+	const said = () => errors.calls.map((call) => String(call.arguments[0]));
+	const agentX = mkdtempSync(join(tmpdir(), "agentx-blocks-"));
+	writeFileSync(join(agentX, ".env"), "PROBE_TOKEN=a-token\n");
+	const seen = {};
+	const recording = (name) =>
+		class extends Service {
+			routes = [{ method: "GET", path: "ping", access: "public", summary: "Pings.", handle: () => ({ status: 200, body: {} }) }];
+			onStart(context) {
+				seen[name] = context.config;
+			}
+		};
+	const start = async (config) => {
+		writeFileSync(join(agentX, "agentx.json"), JSON.stringify(config));
+		const coordinator = new Coordinator(agentX, { probe: recording("probe"), api: recording("api"), old: recording("old") });
+		t.after(() => coordinator.stop(true));
+		return [coordinator, await coordinator.start(0)];
+	};
+	const agents = {
+		main: { services: { probe: { token: "$PROBE_TOKEN" }, api: { shop: { paths: ["x"] }, nowhere: {} }, unlisted: {} } },
+		// Blocks for webhooks, which "services" does not list, and for the bucket, which it does: neither keeps anything for an agent.
+		b: { services: { probe: {}, api: { shop: {} }, webhooks: {}, bucket: {} } },
+		c: { services: [] },
+	};
+	const api = { shop: { baseUrl: "https://shop.example.com" }, plain: { baseUrl: "https://plain.example.com" } };
+	const [coordinator, address] = await start({ agents, services: { probe: { greeting: "hi" }, api, old: { agents: {} }, bucket: {} } });
+	assert.deepEqual(seen.probe, { greeting: "hi", agents: { main: { token: "a-token" }, b: {} } });
+	assert.deepEqual(seen.api, { shop: { ...api.shop, agents: { main: { paths: ["x"] }, b: {} } }, plain: { ...api.plain, agents: {} } });
+	// "agents" under a service, even an empty one, is no longer read: the service is off, and its routes say why.
+	const why = "services.old.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.old, then delete services.old.agents.";
+	assert.deepEqual(coordinator.servicesOn(), ["probe", "api"]);
+	assert.deepEqual(await request(address, "GET", "/services/old/ping"), { status: 503, body: JSON.stringify({ error: `Service "old" is off: ${why}` }) });
+	for (const line of [
+		`Service "old" is off: ${why}`,
+		'agents.main.services.unlisted in agentx.json is not read: "services" does not list "unlisted"; list it there, as "unlisted": {}.',
+		'agents.main.services.api.nowhere in agentx.json is not read: services.api lists no API "nowhere".',
+		"agents.c.services in agentx.json is not read: it is { \"<service>\": <the agent's block for it> }.",
+		"agents.b.services.webhooks in agentx.json is not read: the webhooks service has no settings of an agent.",
+		"agents.b.services.bucket in agentx.json is not read: the bucket service has no settings of an agent.",
+	]) {
+		assert.ok(said().includes(line), line);
+	}
+	assert.ok(!said().some((line) => line.includes('does not list "webhooks"')));
+
+	// So with an API's agents: the api service is off.
+	await start({ agents: {}, services: { api: { shop: { ...api.shop, agents: { main: {} } } } } });
+	const apiWhy = "services.api.shop.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.api.shop, then delete services.api.shop.agents.";
+	assert.ok(said().includes(`Service "api" is off: ${apiWhy}`));
 });
 
 test("a service's routes answer 503 until the services have started, and a port that is taken stops the coordinator before any service starts", async (t) => {
@@ -615,7 +667,7 @@ test("a service delivers into an agent's inbox with agentX-Service, once per key
 	assert.ok(!existsSync(join(project.agent, "storage", "workspace", "escape")));
 });
 
-test("the project's own services, in agentx/services/<name>/index.ts, run when agentx.json lists them, with their config and its values, and their routes; one that cannot load, or lists secrets, is off alone", async (t) => {
+test("the project's own services, in agentx/services/<name>/index.ts, run when agentx.json lists them, with their config and its values, each agent's block for them among it, and their routes; one that cannot load, or lists secrets, is off alone", async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const project = createAgent(model.port);
 	const agentX = join(projectRoot(project), "agentx");
@@ -655,14 +707,14 @@ export default class Echo implements ServiceDefinition {
 	service("badshape", 'export default class BadShape { routes = "not a list"; }\n');
 	service("secretive", 'export default class Secretive { secrets = ["ECHO_KEY"]; }\n');
 	service("relay", "export default class Relay {}\n");
-	editConfig(project, (config) => ({ ...config, services: { echo: { greeting: "hi", key: "$ECHO_KEY" }, throws: {}, noclass: {}, badshape: {}, secretive: {} } }));
+	editConfig(project, (config) => withServices(config, { echo: { greeting: "hi", key: "$ECHO_KEY" }, throws: {}, noclass: {}, badshape: {}, secretive: {} }, { main: { echo: { mine: "$ECHO_KEY" }, unlisted: {} } }));
 	writeFileSync(join(agentX, ".env"), "ECHO_KEY=the-key\nOTHER_KEY=not-its-own\nAGENTX_API_TOKEN=the-token\n");
 
 	const coordinator = new Coordinator(agentX);
 	t.after(() => coordinator.stop(true));
 	const address = await coordinator.start(0);
 	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "telegram", "webhooks", "api", "db", "pages", "echo"]);
-	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key" }]);
+	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key", agents: { main: { mine: "the-key" } } }]);
 	const response = await request(address, "POST", "/services/echo/in", { body: "hello from a webhook" });
 	assert.equal(response.status, 200);
 	const mail = readInboxEvent(join(project.agent, "storage", "workspace", "inbox"), JSON.parse(response.body).event);
@@ -681,6 +733,7 @@ export default class Echo implements ServiceDefinition {
 	assert.ok(said.includes('Service "secretive" is off: services/secretive/index.ts: it lists "secrets": name each one in its config in agentx.json as "$NAME" instead, and read it from context.config.'));
 	assert.ok(said.includes("agentx/services/relay has the name of one of agentx's services; it is not run."));
 	assert.ok(said.some((line) => line.startsWith("agentx/services/unlisted is not listed under \"services\"")));
+	assert.ok(said.includes('agents.main.services.unlisted in agentx.json is not read: "services" does not list "unlisted"; list it there, as "unlisted": {}.'));
 });
 
 /** The headers Composio signs `body` with: `secret` as it is, the key of a base64 HMAC-SHA256 of `<id>.<seconds>.<body>`. */
@@ -692,11 +745,11 @@ function composioHeaders(secret, id, body, seconds = Math.floor(Date.now() / 100
 test("Composio's webhook, which the service points at itself at start with the secret it had, delivers a signed trigger event to the agent whose Composio user id it names, once per webhook-id, with its data in data.json and Composio's time as its send time; a request not signed with the secret, or old, gets 401, and one for no agent 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	const userId = readConfig(project).services.composio.agents.b.userId;
-	// The other agent has no Composio entry, so no user id: an event that names none is still no one's.
+	const userId = readConfig(project).agents.b.services.composio.userId;
+	// The other agent has no Composio block, so no user id: an event that names none is still no one's.
 	editConfig(project, (config) => {
 		config.timezone = "Asia/Kolkata";
-		delete config.services.composio.agents.main;
+		delete config.agents.main.services.composio;
 		return config;
 	});
 	// The Composio project's webhook points at another machine's agentx serve.
@@ -1024,7 +1077,7 @@ async function fakeTelegram(t, tokens) {
 test("Telegram: each listed agent's bot gets its webhook at start, and a message from a chat the agent lists goes into its inbox once, with its files; a request without the bot's secret token gets 401, a message from another chat 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com/" }, { telegram: { apiUrl: telegram.url } }, { main: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	assert.match(server.output(), /with services relay, scheduler, composio, telegram/);
 	const [webhook] = telegram.calls;
@@ -1093,7 +1146,7 @@ test("Telegram: each listed agent's bot gets its webhook at start, and a message
 test("Telegram: an album, which comes as one message per photo, goes into the inbox as one event once no part has come for a while; a part sent again is not a second photo, a late part still arrives, and an album on its way in at a stop is delivered", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { telegram: { apiUrl: telegram.url } }, { main: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const secret = telegram.calls[0].params.secret_token;
 	const post = async (update) => (await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
@@ -1131,7 +1184,7 @@ test("Telegram: an album, which comes as one message per photo, goes into the in
 test("Telegram: a tap on an inline button goes into the agent's inbox as the button's text, and the service answers the tap and takes the message's buttons off, adding the choice to its text", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { telegram: { apiUrl: telegram.url } }, { main: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const secret = telegram.calls[0].params.secret_token;
 	const post = async (update) => (await fetch(`${server.address}/services/telegram/main`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": secret } })).status;
@@ -1167,14 +1220,15 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 	const project = createAgent(model.port);
 	addAgent(project, "b");
 	const agentX = join(projectRoot(project), "agentx");
-	const main = { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
+	const main = { main: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	const both = { ...main, b: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } } };
 	const cases = [
 		[{}, "TELEGRAM_BOT_TOKEN_MAIN=1:good\n", "it needs publicUrl in agentx.json"],
 		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:bad\n", "Telegram's setWebhook: Unauthorized"],
-		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:good\nTELEGRAM_BOT_TOKEN_B=1:good\n", 'agents "main" and "b" have the same bot token', { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } }],
+		[{ publicUrl: "https://agents.example.com" }, "TELEGRAM_BOT_TOKEN_MAIN=1:good\nTELEGRAM_BOT_TOKEN_B=1:good\n", 'agents "main" and "b" have the same bot token', both],
 	];
 	for (const [config, secrets, why, bots = main] of cases) {
-		editConfig(project, (old) => ({ agents: old.agents, ...config, services: { telegram: { apiUrl: telegram.url, agents: bots } } }));
+		editConfig(project, (old) => withServices({ agents: old.agents, ...config }, { telegram: { apiUrl: telegram.url } }, bots));
 		writeFileSync(join(agentX, ".env"), secrets);
 		const coordinator = new Coordinator(agentX);
 		await coordinator.start(0);
@@ -1184,7 +1238,7 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 	}
 
 	// Without main's token, b's bot is set all the same, though Telegram drops the first try.
-	editConfig(project, (old) => ({ agents: old.agents, services: { telegram: { apiUrl: telegram.url, agents: { ...main, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: [2] } } } } }));
+	editConfig(project, (old) => withServices({ agents: old.agents }, { telegram: { apiUrl: telegram.url } }, both));
 	writeFileSync(join(agentX, ".env"), "AGENTX_PUBLIC_URL=https://agents.example.com\nTELEGRAM_BOT_TOKEN_B=1:good\n");
 	editConfig(project, (old) => ({ ...old, publicUrl: "$AGENTX_PUBLIC_URL" }));
 	telegram.drops = 1;
@@ -1194,7 +1248,7 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 	await coordinator.stop(true);
 	assert.ok(on.includes("telegram"));
 	assert.ok(errors.calls.some((call) => /^telegram: Telegram's setWebhook: Telegram could not be reached \([A-Z_]+\)\. Trying again in 0\.5 s\.$/.test(call.arguments[0])));
-	assert.ok(errors.calls.some((call) => call.arguments[0] === "services.telegram.agents.main.botToken in agentx.json has no value: TELEGRAM_BOT_TOKEN_MAIN is not set, in the environment or agentx/.env."));
+	assert.ok(errors.calls.some((call) => call.arguments[0] === "agents.main.services.telegram.botToken in agentx.json has no value: TELEGRAM_BOT_TOKEN_MAIN is not set, in the environment or agentx/.env."));
 	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/services/telegram/b");
 });
 
@@ -1202,8 +1256,8 @@ test('Telegram: a chat may be a "$NAME": one with a value is heard and written t
 	const project = createAgent(model.port);
 	addAgent(project, "b");
 	const telegram = await fakeTelegram(t, ["1:main-token", "2:b-token"]);
-	const bots = { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: ["$CHAT_A", "$CHAT_B", 42] }, b: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: ["$CHAT_B"] } };
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: bots } } }));
+	const bots = { main: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: ["$CHAT_A", "$CHAT_B", 42] } }, b: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_B", chats: ["$CHAT_B"] } } };
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { telegram: { apiUrl: telegram.url } }, bots));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\nTELEGRAM_BOT_TOKEN_B=2:b-token\nCHAT_A=111\n");
 	const secret = telegram.calls.find((call) => call.token === "1:main-token").params.secret_token;
 	const post = async (chat, text) =>
@@ -1217,7 +1271,7 @@ test('Telegram: a chat may be a "$NAME": one with a value is heard and written t
 	assert.equal(sent.status, 0, sent.stderr);
 	const refused = await serviceCall(project, "telegram", "bot/sendMessage", { chat_id: "$CHAT_B", text: "hi" });
 	assert.match(refused.stderr, /chat \$CHAT_B is not one of this agent's chats/);
-	assert.match(server.output(), /services\.telegram\.agents\.main\.chats\[1\] in agentx\.json has no value: CHAT_B is not set, in the environment or agentx\/\.env\./);
+	assert.match(server.output(), /agents\.main\.services\.telegram\.chats\[1\] in agentx\.json has no value: CHAT_B is not set, in the environment or agentx\/\.env\./);
 	assert.match(server.output(), /telegram: agent "b" lists no chats, so its bot drops every message and writes to no chat\./);
 	assert.doesNotMatch(server.output(), /agent "main" lists no chats/);
 });
@@ -1226,7 +1280,7 @@ test("Telegram: an agent calls the Bot API through the service as its own bot, i
 	const telegram = await fakeTelegram(t, ["1:main-token"]);
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { telegram: { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } } } }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { telegram: { apiUrl: telegram.url } }, { main: { telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [111] } } }));
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	const call = (agent, ...args) => serviceCall({ ...project, agent }, "telegram", ...args);
 	const main = project.agent;
@@ -1274,10 +1328,11 @@ test("api: an agent calls an outside API by a path and a method agentx.json list
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const api = {
-		shop: { baseUrl: `${base}/gateway/`, auth: { type: "hmac-sha256", header: "X-Signature", prefix: "sha256=", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["products", "/refuse"], methods: ["GET", "POST"] } } },
-		plain: { baseUrl: base, auth: { type: "bearer", secret: "$API_SECRET_PLAIN" }, agents: { b: { paths: ["x"] } } },
+		shop: { baseUrl: `${base}/gateway/`, auth: { type: "hmac-sha256", header: "X-Signature", prefix: "sha256=", secret: "$API_SECRET_SHOP" } },
+		plain: { baseUrl: base, auth: { type: "bearer", secret: "$API_SECRET_PLAIN" } },
 	};
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api } }));
+	const scopes = { main: { api: { shop: { paths: ["products", "/refuse"], methods: ["GET", "POST"] } } }, b: { api: { plain: { paths: ["x"] } } } };
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { api }, scopes));
 	const server = await serve(t, project, "API_SECRET_SHOP=s3cret\nAPI_SECRET_PLAIN=tok\n");
 	const call = (agent, name, body) => serviceCall({ ...project, agent }, "api", name, JSON.stringify(body));
 	const signed = (body) => `sha256=${createHmac("sha256", "s3cret").update(body).digest("hex")}`;
@@ -1295,7 +1350,7 @@ test("api: an agent calls an outside API by a path and a method agentx.json list
 	// A path or a method the API does not list for the agent, and an API that lists another agent.
 	assert.match((await call(project.agent, "shop", { path: "orders" })).stderr, /^API "shop" was not called: this agent may call only "products", "refuse" below http:\/\/127\.0\.0\.1:\d+\/gateway\.$/m);
 	assert.match((await call(project.agent, "shop", { path: "products", method: "DELETE" })).stderr, /^API "shop" was not called: this agent may call it only with GET, POST\.$/m);
-	assert.match((await call(project.agent, "plain", { path: "x" })).stderr, /^You have no API "plain": services\.api in agentx\.json gives you none of that name, and no secret of that name was submitted for an API of yours\.$/m);
+	assert.match((await call(project.agent, "plain", { path: "x" })).stderr, /^You have no API "plain": agentx\.json lists none of that name for you, and no secret of that name was submitted for an API of yours\.$/m);
 	assert.equal(seen.length, 4);
 
 	// A body and files together: a form with each field and each file, from the agent's own folders, signed over the exact bytes sent.
@@ -1364,8 +1419,8 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 	const telegram = await fakeTelegram(t, ["1:good"]);
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	const api = { shop: { baseUrl: `http://127.0.0.1:${upstream.address().port}`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["products"] } } } };
-	const bots = { apiUrl: telegram.url, agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } };
+	const api = { shop: { baseUrl: `http://127.0.0.1:${upstream.address().port}`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
+	const blocks = { api: { shop: { paths: ["products"] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] }, needy: { token: "$NEEDY_TOKEN_MAIN" } };
 	// A service of the project's own that is off without main's token.
 	const needy = join(projectRoot(project), "agentx", "services", "needy");
 	mkdirSync(needy, { recursive: true });
@@ -1379,12 +1434,12 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 }
 `,
 	);
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com", services: { api, telegram: bots, needy: { agents: { main: { token: "$NEEDY_TOKEN_MAIN" } } } } }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { api, telegram: { apiUrl: telegram.url }, needy: {} }, { main: blocks }));
 	const server = await serve(t, project);
 	const call = (service, route, body = {}) => serviceCall(project, service, route, JSON.stringify(body));
 
 	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, services\.api\.shop\.auth\.secret in agentx\.json, has no value: the project's developer sets it in agentx\/\.env\.$/m);
-	for (const agent of [project.agent, b]) assert.match((await serviceCall({ ...project, agent }, "telegram", "bot/sendMessage", "{}")).stderr, /^Agent "(main|b)" has no Telegram bot: services\.telegram in agentx\.json does not list it, or its botToken has no value, which the project's developer sets in agentx\/\.env\.$/m);
+	for (const agent of [project.agent, b]) assert.match((await serviceCall({ ...project, agent }, "telegram", "bot/sendMessage", "{}")).stderr, /^Agent "(main|b)" has no Telegram bot: agentx\.json gives it no block for the service, agents\.(main|b)\.services\.telegram, or its botToken has no value, which the project's developer sets in agentx\/\.env\.$/m);
 	assert.match((await call("needy", "ping")).stderr, /^Service "needy" is off: no token\.$/m);
 	assert.match((await serviceList(project)).stdout, /^needy ping\n {2}Off: no token\. Call it to see what to do\.$/m);
 	assert.equal(telegram.calls.length, 0);
@@ -1529,8 +1584,7 @@ test("without an API token, agentx serve removes .api.json, so the web app does 
 test("db: an agent runs SQL on the web app's database, on the tables agentx.json grants it: it reads what it may read and writes what it may write, through no subquery, trigger, pragma or schema change, one statement a call; another agent has none; while the file is missing, a call says so", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	const db = { agents: { main: { read: ["tasks", "web_user", "later"], write: ["Notes"] } } };
-	editConfig(project, (config) => ({ ...config, agents: { ...config.agents, web: {}, Web: {} }, services: { db } }));
+	editConfig(project, (config) => withServices({ ...config, agents: { ...config.agents, web: {}, Web: {} } }, { db: {} }, { main: { db: { read: ["tasks", "web_user", "later"], write: ["Notes"] } } }));
 	const server = await serve(t, project);
 	for (const name of ["web", "Web"]) assert.match(server.output(), new RegExp(`lists agent "${name}": agentx/storage/web/ is the web app's storage, so no agent may have that name; it is not run\\.`));
 	const call = (route, body, agent = project.agent) => serviceAnswer({ ...project, agent }, "db", route, body);
@@ -1643,9 +1697,8 @@ test("db: a grant of the web app's own tables, but web_user to read, of SQLite's
 		[{ agents: { main: { read: ['"agentx".web_session'] } } }, /which is not a plain name/],
 		[{ agents: { main: { write: [" agentx.web_session"] } } }, /which is not a plain name/],
 		[{ agents: { main: { read: ["atk.agentx.web_session"] } } }, /which is not a plain name/],
-		[{ agents: { other: { read: ["notes"] } } }, /services\.db\.agents\.other in agentx\.json names an agent agentx serve does not run\./],
+		[{ agents: { other: { read: ["notes"] } } }, /agents\.other\.services\.db in agentx\.json names an agent agentx serve does not run\./],
 		[{ agents: { main: { read: "notes" } } }, /is \{ "read"\?: \[tables\], "write"\?: \[tables\] \}/],
-		[{ agents: [] }, /services\.db needs "agents"/],
 	];
 	for (const [config, reason] of wrong) assert.throws(() => grantsOf(config, running), reason);
 	assert.deepEqual(grantsOf({}, running), new Map());
@@ -1658,16 +1711,16 @@ test("db: a grant of the web app's own tables, but web_user to read, of SQLite's
 	assert.deepEqual([long.length, longer.length, long === longer, roleName(rolePrefix("app"), "main")], [63, 63, false, `${rolePrefix("app")}main`]);
 
 	const project = createAgent(model.port);
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["web_session"] } } } } }));
+	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: ["web_session"] } } }));
 	const server = await serve(t, project);
-	assert.match(server.output(), /Service "db" is off: services\.db\.agents\.main in agentx\.json names "web_session"/);
-	assert.match(await serviceAnswer(project, "db", "tables", {}), /Service "db" is off: services\.db\.agents\.main in agentx\.json names "web_session"/);
+	assert.match(server.output(), /Service "db" is off: agents\.main\.services\.db in agentx\.json names "web_session"/);
+	assert.match(await serviceAnswer(project, "db", "tables", {}), /Service "db" is off: agents\.main\.services\.db in agentx\.json names "web_session"/);
 });
 
 test("db: a statement that runs over 10 s is stopped and says so, while every other call, the same agent's or another's, and a page's write, waits for it and a pause after it, as they run one at a time; the API and a page's read answer meanwhile, the next call works, and an answer is held to its size", async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] }, b: { read: ["notes"] } } }, pages: { agents: { main: {} } } } }));
+	editConfig(project, (config) => withServices(config, { db: {}, pages: {} }, { main: { db: { read: ["notes"] }, pages: {} }, b: { db: { read: ["notes"] } } }));
 	const templates = join(projectRoot(project), "web", "page-templates");
 	mkdirSync(templates, { recursive: true });
 	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
@@ -1719,7 +1772,7 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const c = addAgent(project, "c");
-	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/", services: { pages: { agents: { main: {}, c: {} } } } }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com/" }, { pages: {} }, { main: { pages: {} }, c: { pages: {} } }));
 	const templates = join(projectRoot(project), "web", "page-templates");
 	mkdirSync(templates, { recursive: true });
 	writeFileSync(join(templates, "default.html"), "<!doctype html>\n<!-- A clean page: .card, .grid. -->\n<html><title>{{title}}</title>{{theme}}<body>{{body}}{{bridge}}</body></html>");
@@ -1814,7 +1867,7 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 
 test("pages: a private page names the web app's users who see it by their emails, in any case; list gives their emails; an unknown email is refused, as are users on a public page; replaced, a page keeps only the users it names; a deleted user is gone from it", async (t) => {
 	const project = createAgent(model.port);
-	editConfig(project, (config) => ({ ...config, services: { pages: { agents: { main: {} } } } }));
+	editConfig(project, (config) => withServices(config, { pages: {} }, { main: { pages: {} } }));
 	const templates = join(projectRoot(project), "web", "page-templates");
 	mkdirSync(templates, { recursive: true });
 	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
@@ -1950,13 +2003,13 @@ test("agentx serve gives the web app the bucket's public address in .api.json, w
 	assert.deepEqual(JSON.parse(readFileSync(join(agentX, "storage", "web", ".api.json"), "utf8")), { url, token: "the-token", bucketPublicUrl: "https://s3.example.com/tenant:data" });
 });
 
-test("pages: an agent in services.pages that agentx serve does not run, or agents of the wrong shape, leaves the service off and says why", async (t) => {
-	for (const [agents, reason] of [
-		[{ other: {} }, /Service "pages" is off: services\.pages\.agents\.other in agentx\.json names an agent agentx serve does not run\./],
-		[[], /Service "pages" is off: services\.pages needs "agents"/],
+test("pages: a block for it of an agent that agentx serve does not run, or agents listed under services.pages, leaves the service off and says why", async (t) => {
+	for (const [config, reason] of [
+		[{ agents: { other: { services: { pages: {} } } }, services: { pages: {} } }, /Service "pages" is off: agents\.other\.services\.pages in agentx\.json names an agent agentx serve does not run\./],
+		[{ agents: {}, services: { pages: { agents: [] } } }, /Service "pages" is off: services\.pages\.agents in agentx\.json is no longer read/],
 	]) {
 		const agentX = mkdtempSync(join(tmpdir(), "agentx-pages-"));
-		writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: { pages: { agents } } }));
+		writeFileSync(join(agentX, "agentx.json"), JSON.stringify(config));
 		const coordinator = new Coordinator(agentX, { pages: PagesService });
 		t.after(() => coordinator.stop(true));
 		const logged = [];
@@ -2003,7 +2056,7 @@ test("db on Postgres: each agent runs SQL as a role of its own, which the databa
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const { url, web, name } = await pgDb(t);
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["tasks", "web_user", "later", "public.orders"], write: ["Notes"] }, b: {} } } } }));
+	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: ["tasks", "web_user", "later", "public.orders"], write: ["Notes"] } }, b: { db: {} } }));
 	// The schema is not there yet: the web app has not run.
 	await web.query("DROP SCHEMA agentx");
 	let server = await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
@@ -2128,7 +2181,7 @@ test("db on Postgres: each agent runs SQL as a role of its own, which the databa
 	// Started again without b, and with main's notes only to read: b's role is gone, and main may no longer write. A SECURITY DEFINER function the
 	// role may run, as its owner, is logged: by its name, or through an aggregate, an operator or a cast, even of a schema the role may not use.
 	process.kill(-server.child.pid, "SIGKILL");
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } } } }));
+	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: ["notes"] } } }));
 	const peek = "LANGUAGE sql SECURITY DEFINER AS 'SELECT token FROM agentx.web_session LIMIT 1'";
 	await web.query(`CREATE FUNCTION agentx.peek(n int) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT token FROM agentx.web_session LIMIT n';
 		CREATE SCHEMA priv;
@@ -2160,7 +2213,7 @@ test("db on Postgres: a statement that runs over 10 s is stopped and says so, by
 	const b = addAgent(project, "b");
 	const { url, web, name } = await pgDb(t);
 	await web.query(`CREATE TABLE notes (id serial PRIMARY KEY, body text); INSERT INTO notes (body) VALUES ('n1'); ${pageTables}`);
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { write: ["notes"] }, b: { read: ["notes"] } } }, pages: { agents: { main: {} } } } }));
+	editConfig(project, (config) => withServices(config, { db: {}, pages: {} }, { main: { db: { write: ["notes"] }, pages: {} }, b: { db: { read: ["notes"] } } }));
 	const templates = join(projectRoot(project), "web", "page-templates");
 	mkdirSync(templates, { recursive: true });
 	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
@@ -2220,7 +2273,7 @@ test("db on Postgres: a statement that runs over 10 s is stopped and says so, by
 		await admin.end();
 	});
 	const other = createAgent(model.port);
-	editConfig(other, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } } } }));
+	editConfig(other, (config) => withServices(config, { db: {} }, { main: { db: { read: ["notes"] } } }));
 	const plainUrl = new URL(url);
 	[plainUrl.username, plainUrl.password] = [plain, "plain"];
 	const off = await serve(t, other, `AGENTX_DATABASE_URL=${plainUrl.href}\n`);
@@ -2229,7 +2282,7 @@ test("db on Postgres: a statement that runs over 10 s is stopped and says so, by
 
 test("db and pages on Postgres: a database that does not answer as agentx serve starts leaves both on: db says so, and a call to either answers 503 with why", async (t) => {
 	const project = createAgent(model.port);
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } }, pages: { agents: { main: {} } } } }));
+	editConfig(project, (config) => withServices(config, { db: {}, pages: {} }, { main: { db: { read: ["notes"] }, pages: {} } }));
 	const port = await freePort();
 	const server = await serve(t, project, `AGENTX_DATABASE_URL=postgres://nobody:none@127.0.0.1:${port}/app\n`);
 	const refused = `connect ECONNREFUSED 127.0.0.1:${port}.`;
@@ -2246,7 +2299,7 @@ test("db and pages on Postgres: a database that does not answer as agentx serve 
 test("db on Postgres: a login the database refuses, once it answers, is the project's to fix: each call says so, and the service tries no more", onPostgres, async (t) => {
 	const project = createAgent(model.port);
 	const { url } = await pgDb(t);
-	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } } } }));
+	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: ["notes"] } } }));
 	// The database answers only after agentx serve has started, through a forwarder on a port that nobody listens on until then.
 	const port = await freePort();
 	const wrong = new URL(url);
@@ -2274,7 +2327,7 @@ test("pages on Postgres: an agent makes a page for groups and users, replaces it
 	const project = createAgent(model.port);
 	const c = addAgent(project, "c");
 	const { url, web } = await pgDb(t);
-	editConfig(project, (config) => ({ ...config, services: { pages: { agents: { main: {}, c: {} } } } }));
+	editConfig(project, (config) => withServices(config, { pages: {} }, { main: { pages: {} }, c: { pages: {} } }));
 	const templates = join(projectRoot(project), "web", "page-templates");
 	mkdirSync(templates, { recursive: true });
 	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");

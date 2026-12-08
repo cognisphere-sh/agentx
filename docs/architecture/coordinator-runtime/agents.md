@@ -18,7 +18,7 @@ The code is `src/coordinator-runtime/agents/`.
 
 The answer is 503 unless every agent is `running` or `stopped`, so a monitor can alert on it.
 
-No route stops or starts one agent. To stop one, take it out of `agentx.json`, from `agents` and from each service's `agents`, and start `agentx serve` again. A service that still names it does not start, for any agent.
+No route stops or starts one agent. To stop one, take its entry, with its blocks for the services, out of `agents` in `agentx.json`, and start `agentx serve` again.
 
 ## The parts
 

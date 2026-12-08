@@ -526,13 +526,18 @@ test("init-agent takes only names of letters, digits and dashes, and not web in 
 	assert.deepEqual(readdirSync(join(root, "agentx", "agents")).filter((name) => name.toLowerCase() === "web"), []);
 	assert.match((await agentx({ agent: root, env: project.env }, ["init-agent", "Web"])).stderr, /"Web" is not an agent name: agentx\/storage\/web\/ is the web app's storage/);
 	assert.equal((await agentx({ agent: root, env: project.env }, ["init-agent", "second-agent-2"])).status, 0);
-	// Each agent is listed in the project's agentx.json, with a description to fill in, the developer's chat, which all agents share, in its env, and no prompt values.
+	// Each agent is listed in the project's agentx.json, with a description to fill in, the developer's chat, which all agents share, in its env, no
+	// prompt values, and its blocks for the services, listed under "services": its Composio user id, and its Telegram bot, by a token of its own,
+	// which hears the developer's chat; agentx/.env has one commented-out line for each variable.
 	const config = JSON.parse(readFileSync(join(root, "agentx", "agentx.json"), "utf8"));
 	const developer = { TELEGRAM_DEVELOPER_CHAT_ID: "$TELEGRAM_DEVELOPER_CHAT_ID" };
-	assert.deepEqual(config.agents["second-agent-2"], { description: "", env: developer, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
+	const { services, ...entry } = config.agents["second-agent-2"];
+	assert.deepEqual(entry, { description: "", env: developer, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
 	assert.deepEqual({ ...config.agents.main.env, ...developer }, config.agents.main.env);
-	// Each with its Telegram bot, by a token of its own, which hears the developer's chat; agentx/.env has one commented-out line for each variable.
-	assert.deepEqual(config.services.telegram.agents["second-agent-2"], { botToken: "$TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", chats: ["$TELEGRAM_DEVELOPER_CHAT_ID"] });
+	assert.deepEqual(Object.keys(services), ["composio", "telegram"]);
+	assert.equal(services.composio.userId, "second-agent-2@project");
+	assert.deepEqual(services.telegram, { botToken: "$TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", chats: ["$TELEGRAM_DEVELOPER_CHAT_ID"] });
+	assert.deepEqual([config.services.composio, config.services.telegram], [{ apiKey: "$COMPOSIO_API_KEY" }, {}]);
 	for (const file of [".env", ".env.example"]) {
 		const env = readFileSync(join(root, "agentx", file), "utf8");
 		for (const name of ["TELEGRAM_BOT_TOKEN_MAIN", "TELEGRAM_BOT_TOKEN_SECOND_AGENT_2", "TELEGRAM_DEVELOPER_CHAT_ID", "COMPOSIO_API_KEY"]) assert.equal(env.split(`\n# ${name}=\n`).length, 2, `${file}: ${name}`);
@@ -596,10 +601,10 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	assert.deepEqual(["workflows", "schedules", "webhooks"].map((kind) => JSON.parse(readFileSync(join(knowledge, kind, `${kind}.json`), "utf8"))), [{}, {}, {}]);
 	// git ignores none of it, so the knowledge is checked in with the project.
 	assert.equal(spawnSync("git", ["check-ignore", "agentx/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
-	// Its settings load its knowledge's skills and extensions, name no time zone, and list memory's setting at its default. Its Composio entry in agentx.json gives it a user id, triggers and a new agent's toolkits.
+	// Its settings load its knowledge's skills and extensions, name no time zone, and list memory's setting at its default. Its Composio block in agentx.json gives it a user id, triggers and a new agent's toolkits.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));
 	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
-	assert.deepEqual(readConfig(project).services.composio.agents.main, { userId: "main@project", triggers: true, session: { toolkits } });
+	assert.deepEqual(readConfig(project).agents.main.services.composio, { userId: "main@project", triggers: true, session: { toolkits } });
 	assert.deepEqual(
 		[settings.extensions, settings.skills, settings.agentx],
 		[
@@ -706,7 +711,7 @@ test("the prompt names the developer's chat from TELEGRAM_DEVELOPER_CHAT_ID in t
 	for (const env of [{}, { TELEGRAM_DEVELOPER_CHAT_ID: "" }, { TELEGRAM_DEVELOPER_CHAT_ID: "  " }]) assert.equal(await sectionWith(env), unset);
 });
 
-test("the values in agent.json's promptVars come after the notes, each on one line, after the services too, last; with none, or no promptVars, there is no section", async (t) => {
+test("the values in agent.json's promptVars come after the notes, each on one line, after the services too, last; with none there is no section", async (t) => {
 	const { project } = setup(t);
 	const notes = join(project.agent, ".pi", "knowledge", "system_prompt");
 	writeFileSync(join(notes, "9-admins.md"), "ADMINS: a person in the chat ADMIN_CHAT_ID may ask for reports.");
@@ -721,8 +726,7 @@ test("the values in agent.json's promptVars come after the notes, each on one li
 	// Last, after the services list too, which the services extension fills in the place the system prompt's holds for it.
 	const tags = [...prompt.matchAll(/^<([a-z][\w-]*)>$/gm)].map((match) => match[1]);
 	assert.deepEqual(tags.slice(tags.indexOf("agentx-knowledge-admins")), ["agentx-knowledge-admins", "agentx-services", "agentx-vars"]);
-	// None, and an agent.json from an older coordinator, without the key.
-	for (const promptVars of [{ promptVars: {} }, {}]) assert.ok(!(await run(promptVars)).includes("<agentx-vars>"));
+	assert.ok(!(await run({ promptVars: {} })).includes("<agentx-vars>"));
 	// Notes that cannot be read cost none of the values.
 	rmSync(notes, { recursive: true });
 	writeFileSync(notes, "");

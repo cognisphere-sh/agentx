@@ -25,8 +25,8 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 
 | Key | Holds |
 |---|---|
-| `agents` | The agents, by name, each with its `description`, `canSendTo`, `env`, `promptVars` and `runner` ([what each becomes](../contract.md#agentjson)). `agentx init-agent` adds an entry |
-| `services` | Each service's config, by the service's name; `{}` for one that is left out. The service checks it ([services](services/services.md)) |
+| `agents` | The agents, by name, each with its `description`, `canSendTo`, `env`, `promptVars` and `runner` ([what each becomes](../contract.md#agentjson)), and `services`, its block for each service ([an agent's blocks](services/services.md#an-agents-blocks)). `agentx init-agent` adds an entry |
+| `services` | Each service's config that is the project's, by the service's name; `{}` for one that is left out. The service checks it ([services](services/services.md)) |
 | `database` | The web app's database, a `postgres://` URL holding its password, such as Supabase's; `"$AGENTX_DATABASE_URL"` in a new project. None, or an empty value, is the SQLite file. The `db` and `pages` services use it, and `agentx dev` and `agentx server` give it to the web app ([the database](../web-app.md#the-database)) |
 | `publicUrl` | Where the API server is reached from outside, such as `https://agents.example.com`, for a service that gives out a URL; a slash at its end is dropped. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, as `agentx dev` sets it; an empty one means none |
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
@@ -41,7 +41,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 - Its value comes from the coordinator's environment when that sets the variable, else from `agentx/.env`. An empty value counts as none. No agent is given `agentx/.env` or a value it holds, other than its own `env` and `promptVars`.
 - It is read as a value in an object or an item in a list, such as `"chats": ["$ADMIN_CHAT"]`. So a text of a service's that starts with `$` is written so that it is not exactly `"$NAME"`.
 - A service, and an agent's `env` and `promptVars`, get the config with each value in its place, and without a key or a list item whose value is missing: `["$A", "$B"]` with `B` unset is `[<A's value>]`.
-- At start the coordinator logs each variable that has no value, but those of `backup` and `ports`, which only the CLI reads, and of `database`, as none is the SQLite file: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`, the path giving a list item's index, such as `services.telegram.agents.main.chats[1]`.
+- At start the coordinator logs each variable that has no value, but those of `backup` and `ports`, which only the CLI reads, and of `database`, as none is the SQLite file: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`, the path giving a list item's index, such as `agents.main.services.telegram.chats[1]`.
 
 **When it is read.** When `agentx serve` starts, so a change applies when it starts again. Two things are read at each use: whether an agent is in the project, and whom an agent may send to.
 
