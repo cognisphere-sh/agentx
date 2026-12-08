@@ -7,6 +7,6 @@ import { setPageActive } from "../../../lib/pages.ts";
 /** Deactivates or activates the page of the form's pageId. The agent that made it may activate it again. */
 export async function setActive(form: FormData): Promise<void> {
 	await requireAdmin();
-	setPageActive(String(form.get("pageId")), form.get("active") === "true");
+	await setPageActive(String(form.get("pageId")), form.get("active") === "true");
 	revalidatePath("/settings/pages");
 }

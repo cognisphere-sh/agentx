@@ -36,7 +36,7 @@ my-project/
     agents/<name>/      one folder per agent
     services/           the project's own coordinator services
     storage/<name>/     each agent's runtime state; gitignored
-    storage/web/        the web app's storage: its database, .app.db, and its other files
+    storage/web/        the web app's storage: its SQLite database, .app.db, unless it uses Postgres, and its other files
     .backup/            what backups use on a server; gitignored
 ```
 
@@ -88,7 +88,7 @@ The agents and the web app listen on `127.0.0.1`, each at a port of its own, whi
 
 1. Opens an ngrok tunnel to the agents and sets `AGENTX_PUBLIC_URL` to its address for this run. With no tunnel, the run has no public address, and the services that need one are off.
 2. Does the checks above.
-3. Runs the coordinator and `next dev`, each at [its port](#ports). If `web/` is not installed, only the agents run.
+3. Runs the coordinator and `next dev`, each at [its port](#ports), with `AGENTX_DATABASE_URL` set to `database` in `agentx.json`, the one value of `agentx/.env` the web app gets ([the database](web-app.md#the-database)). If `web/` is not installed, only the agents run.
 
 Ctrl-C stops everything at once ([what that means for running work](agent-runtime/runtime.md#the-agents-process)). A Telegram bot and a Composio project each send to one address, so a laptop's `agentx/.env` needs its own bots and Composio key, never the server's.
 
@@ -174,7 +174,7 @@ AGENTX_BUCKET_URL=https://eu2.contabostorage.com/agentx-data
 AGENTX_BUCKET_PUBLIC_URL=https://eu2.contabostorage.com/<tenant id>:agentx-data
 ```
 
-Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY` and each bot's token. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names.
+Set every other value it lists that the project uses, such as `COMPOSIO_API_KEY`, each bot's token, and `AGENTX_DATABASE_URL` for a web app on Postgres. The server needs a Composio key and bots of its own, not the laptop's ([why](#agentx-dev)). `AGENTX_PUBLIC_URL` is the variable `publicUrl` names.
 
 Point the domain's DNS A record at the server's IP. Add an AAAA record only once the server's IPv6 works: on Contabo's VPSes it is off until `enable_ipv6` and a restart turn it on. With Contabo's firewall in front of the server (Network Services in the panel), allow TCP 22, 80 and 443 first.
 
@@ -205,7 +205,7 @@ pnpm agentx server start
 | Action | Does |
 |---|---|
 | `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here, sending to the [ports](#ports); the system libraries of the agents' Chrome; that the [backups'](#backups) bucket opens with its keys; the logins and the token; then `deploy/setup.sh`. |
-| `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services, each at [its port](#ports). Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
+| `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services, each at [its port](#ports). The web app's build and unit get `AGENTX_DATABASE_URL`, `database` in `agentx.json`, and nothing else of `agentx/.env`; the units are written readable by the project's user only, as the web app's then holds the database's password. Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
 | `stop [--force]` | Stops both and the backups' timer, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
@@ -273,5 +273,5 @@ Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as 
 - `server start` builds into `web/.next` while the old app serves it, so pages may fail until the app restarts.
 - A failed backup shows only in `status` and `logs`: nothing sends word of it.
 - Each backup uploads the whole storage, compressed, and needs as much free disk for its snapshot. The snapshots are not encrypted: anyone with the bucket's keys reads them, so keep the bucket private.
-- A backup holds `agentx/storage/` only. The model login, in `agentx/.pi/`, and `agentx/.env` are the server's own: keep their values elsewhere.
+- A backup holds `agentx/storage/` only, so not the web app's database when it is Postgres ([the database](web-app.md#the-database)). The model login, in `agentx/.pi/`, and `agentx/.env` are the server's own: keep their values elsewhere.
 - What the agents learn goes into their `.pi/knowledge/`, which is checked in, so no backup holds it: commit and push it from the server.

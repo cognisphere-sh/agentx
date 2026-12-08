@@ -1,8 +1,8 @@
-// The brand, the apps and the public pages. The apps are the one list the launcher's tiles, Settings' groups and requireApp read.
+// The brand, the apps and the public pages. The apps are the one list the launcher's tiles, Settings' groups and users, and requireApp read.
 
 /** One app of the launcher. */
 export type App = {
-	/** Its id, kept in the groups that open it. Never change it once a group has it. */
+	/** Its id, kept in the groups and users that open it. Never change it once one has it. */
 	id: string;
 	name: string;
 	/** Where its tile leads, such as /orders. */

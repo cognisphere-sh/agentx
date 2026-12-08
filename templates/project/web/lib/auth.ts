@@ -1,12 +1,13 @@
-// Sign-in: Better Auth on the app's database, email and password only, with the admin plugin for managing users.
+// Sign-in: Better Auth on the app's database, SQLite or Postgres, email and password only, with the admin plugin for managing users.
 import { randomBytes } from "node:crypto";
-import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins";
-import { db, storageDir } from "./db.ts";
+import { db } from "./db.ts";
 import { minPasswordLength } from "./password.ts";
+import { storageDir } from "./storage.ts";
 
 // The secret signs the session cookies. Made once in the storage folder unless BETTER_AUTH_SECRET is set.
 // It is written whole to a file of this process's own, then linked into place: next build's workers start at once, and a link
@@ -15,6 +16,7 @@ function secret(): string {
 	if (process.env.BETTER_AUTH_SECRET) return process.env.BETTER_AUTH_SECRET;
 	const file = join(storageDir, ".auth-secret");
 	if (!existsSync(file)) {
+		mkdirSync(storageDir, { recursive: true });
 		const draft = `${file}.${process.pid}.${randomBytes(4).toString("hex")}`;
 		writeFileSync(draft, randomBytes(32).toString("base64url"), { mode: 0o600 });
 		try {
@@ -30,7 +32,8 @@ function secret(): string {
 
 /** Better Auth, for the route handler, the pages' session checks and Settings' admin calls. */
 export const auth = betterAuth({
-	database: db,
+	// Better Auth tells them apart: node:sqlite's connection, or a pg pool, whose search path is the web app's schema.
+	database: db.native,
 	secret: secret(),
 	emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength },
 	// Every table the web app keeps for itself starts with web_, so the db service can tell them from an app's own tables.

@@ -9,7 +9,7 @@ import { requireUser, userApps } from "../lib/access.ts";
 /** The header, a greeting and the apps. */
 export default async function Launcher() {
 	const user = await requireUser();
-	const list = userApps(user);
+	const list = await userApps(user);
 	return (
 		<div className="page">
 			<header className="topbar">

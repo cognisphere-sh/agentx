@@ -1,6 +1,6 @@
 # Web app
 
-`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants each group apps. It shows the pages agents make, at `/pages/<id>`. Its data is one SQLite file, which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
+`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
 
 The code is `templates/project/web/`, which `agentx init-project` copies ([the project](cli.md#the-project)).
 
@@ -12,20 +12,20 @@ The code is `templates/project/web/`, which `agentx init-project` copies ([the p
 pnpm create-admin     # in the project's root or in web/
 ```
 
-It asks for a name, an email and a password, twice, and hides the password. It brings the database up to date, then makes the admin. It refuses an email a user has already. With input piped in, it reads the four answers as lines, such as `printf 'Ada\nada@example.com\n<password>\n<password>\n' | pnpm create-admin`. Run it again for another admin, or when no admin can sign in.
+It asks for a name, an email and a password, twice, and hides the password. It brings the database up to date, then makes the admin, in the database `AGENTX_DATABASE_URL` names in `agentx/.env` or the environment ([which](#the-database)). It refuses an email a user has already. With input piped in, it reads the four answers as lines, such as `printf 'Ada\nada@example.com\n<password>\n<password>\n' | pnpm create-admin`. Run it again for another admin, or when no admin can sign in.
 
 ### Sign in, and add a user
 
 1. Open the app, such as `http://localhost:3000` under `agentx dev`. It goes to `/login`.
 2. Sign in. The launcher shows a tile for each app you may open.
-3. Open **Settings**, then **Users**, then **New user**. Give a name, an email, a password of 8 characters or more, and tick their groups, or **Admin**.
+3. Open **Settings**, then **Users**, then **New user**. Give a name, an email, a password of 8 characters or more, and tick their groups and their own apps, or **Admin**.
 4. Give them the password yourself. There is no sign-up, no email and no "forgot password".
 
-On a user's page an admin changes their name, email, role and groups, sets a new password, and deactivates or reactivates them. An admin cannot remove their own admin role, or deactivate themselves.
+On a user's page an admin changes their name, email, role, groups and own apps, sets a new password, and deactivates or reactivates them. An admin cannot remove their own admin role, or deactivate themselves.
 
-### Groups
+### Groups, and a user's own apps
 
-A user opens an app one of their groups is granted. An admin opens every app, and sees every agent's page, whatever their groups.
+A user opens an app one of their groups is granted, or one ticked on their own page, besides their groups'. An admin opens every app, and sees every agent's page, whatever their groups.
 
 - **Settings › Groups › New group**: a name, its members and its apps. The group's id is made from the name, such as `sales-team` for "Sales team": lowercase letters `a` to `z`, digits and dashes, 48 at most. The form shows it before the group is made. A name whose id another group has is refused, as is one with no letter or digit.
 - **A group's page** changes its name, members and apps. The id never changes: agents name the group by it, for a [private page](#agent-pages).
@@ -34,10 +34,10 @@ A user opens an app one of their groups is granted. An admin opens every app, an
 ### Add an app
 
 1. Make its folder under `web/app/`, such as `web/app/orders/`.
-2. Add it to `apps` in `web/app.config.ts`: `id`, `name`, `href`, `icon` (the path data of a 24 by 24 icon, such as from lucide.dev), and `adminOnly` when only admins open it. Its tile and its checkbox in a group's form follow.
+2. Add it to `apps` in `web/app.config.ts`: `id`, `name`, `href`, `icon` (the path data of a 24 by 24 icon, such as from lucide.dev), and `adminOnly` when only admins open it. Its tile and its checkbox in the forms of a group and a user follow.
 3. Check access in each of its pages, server actions and route handlers with `await requireApp("orders")` from `web/lib/access.ts`. A server action is a public endpoint: the check on the page does not cover it.
 
-Never change an app's `id` once a group has it: the grants are kept by it.
+Never change an app's `id` once a group or a user has it: the grants are kept by it.
 
 ### The theme and the brand
 
@@ -49,7 +49,7 @@ The theme follows the system until a person picks light or dark with the button 
 
 ### Add a table
 
-1. Add a SQL file to `web/db/migrations/`, its name starting with the next number, such as `002-orders.sql`. Do not start a table's name with `web_`.
+1. Add a SQL file to `web/db/migrations/`, its name starting with the next number, such as `003-orders.sql`, in the SQL of the project's database. Do not start a table's name with `web_`.
 2. Start the web app, which runs it.
 3. To let an agent use it, grant it in `agentx.json` ([`db` service](coordinator-runtime/services/db.md#grant-a-table)).
 
@@ -74,7 +74,7 @@ An agent makes a page with the [`pages` service](coordinator-runtime/services/pa
 
 A person sees the app's header, with the brand (back to the launcher when signed in), the page's title, the theme button and their menu or **Sign in**, then a line "Made by the agent `<name>`, not part of the app", then the page. A form on the page sends its answers to one of the agent's webhooks, which gives the agent an event that says who had the page open.
 
-**Settings › Pages** lists every page: its title (opens it; for a page turned off, only its title and path), its agent, who sees it, the webhooks it calls, whether it is on, and when it last changed. An admin deactivates or activates a page there. The agent that made it can activate it again.
+**Settings › Pages** lists every page: its title (opens it; for a page turned off, only its title and path), its agent, who sees it (its groups, then its people, such as "Groups: Sales team · People: Bob Builder"), the webhooks it calls, whether it is on, and when it last changed. An admin deactivates or activates a page there. The agent that made it can activate it again.
 
 **Add a template.** The templates are in `web/page-templates/` ([what a template is](coordinator-runtime/services/pages.md#how-it-works)). A new project has `default`: a centred column with the title as its heading. Copy it to `<name>.html`, change the layout, keep its `<head>` and its four placeholders, and say in its first HTML comment what it is for, its kit and how to call the agent: the agents read that comment. A comment at the top of a template is left out of the page's document. `{{theme}}` is `web/app/theme.css`, `web/app/base.css` and `web/page-templates/kit.css`, so every template has the app's tokens, light and dark, and the kit: cards, grids, stats, badges, callouts, tables and forms.
 
@@ -117,15 +117,16 @@ export async function attach(orderId: string, form: FormData) {
 | File | Is |
 |---|---|
 | `app.config.ts` | The brand and the apps: the only list of apps |
-| `lib/db.ts` | The connection to the database |
+| `lib/db.ts` | The database, SQLite or Postgres, behind one interface |
+| `lib/storage.ts` | The web app's storage folder |
 | `lib/auth.ts`, `lib/password.ts` | Better Auth's settings; the shortest password, which the forms use too |
 | `lib/theme.ts`, `app/theme.css`, `app/base.css` | The theme picked; the tokens; the rules the app's pages and the agents' share |
 | `lib/form.ts`, `components/form.tsx` | What the Settings forms and the sign-in form share: a form's state and fields, its status, its checkboxes |
 | `lib/migrate.ts`, `db/migrations/` | The schema |
 | `instrumentation.ts` | Runs the migrations when the server starts |
 | `lib/access.ts` | `currentUser`, `requireUser`, `requireAdmin`, `requireApp`, `userApps` |
-| `lib/groups.ts`, `lib/group-id.ts` | Groups, their members and apps; a group's id from its name |
-| `lib/pages.ts` | Agents' pages, with their groups and webhooks: who may see one (`pageAccess`), whether it is on, the list, turning one off |
+| `lib/groups.ts`, `lib/group-id.ts` | Groups, their members and apps, and a user's own apps; a group's id from its name |
+| `lib/pages.ts` | Agents' pages, with their groups, users and webhooks: who may see one (`pageAccess`), whether it is on, the list, turning one off |
 | `lib/page-document.ts` | A page's document: its template filled, the bridge and the security policy |
 | `components/page-frame.tsx` | The frame of a page, and its side of the bridge |
 | `lib/rate-limit.ts` | The calls per minute of a page |
@@ -143,15 +144,28 @@ export async function attach(orderId: string, form: FormData) {
 | `app/api/health/` | `GET /api/health`, open to anyone |
 | `scripts/create-admin.ts` | `pnpm create-admin` |
 
-The files `create-admin` loads, `lib/db.ts`, `lib/auth.ts` and `lib/migrate.ts`, run in plain Node too: they import with relative paths and `.ts` extensions, and nothing of Next.
+The files `create-admin` loads, `lib/db.ts`, `lib/storage.ts`, `lib/auth.ts` and `lib/migrate.ts`, run in plain Node too: they import with relative paths and `.ts` extensions, and nothing of Next.
 
 ### The database
 
-One SQLite file, `agentx/storage/web/.app.db`, opened with `node:sqlite` in WAL mode with foreign keys on. A write waits up to 15 s for another to end, longer than the `db` service lets an agent's call run. It holds password hashes and sessions, so the app makes it readable by the project's user only (mode 0600), and sets that mode on a file, `-wal` and `-shm` already there; SQLite gives a new `-wal` and `-shm` the file's mode. The app runs in `web/`, so it opens `../agentx/storage/web/`, making the folder when it is missing. `agentx/storage/web/` is the web app's storage: the database, the auth secret, the coordinator's address (`.api.json`), and `files/`, the files the bucket takes. It is in `agentx/storage/`, so [the backups](cli.md#backups) take it ([no agent is named `web`](contract.md#storage)). The agents reach the file only through the [`db` service](coordinator-runtime/services/db.md).
+**Which one.** `AGENTX_DATABASE_URL` in the web app's environment: a `postgres://` URL is Postgres, and none, or an empty one, the SQLite file. `agentx dev` and `agentx server` set it to `database` in `agentx.json` ([values](coordinator-runtime/runtime.md#agentxjson)), the same for `next build`, and give the app nothing else of `agentx/.env`. `pnpm create-admin` runs with `node --env-file-if-exists=../agentx/.env`, so it reads the whole file, and the variable `AGENTX_DATABASE_URL` whatever `database` names. Run another way, as `next dev` in `web/` or on a host of its own, the app needs `AGENTX_DATABASE_URL` set, or it opens an empty SQLite file.
+
+**One interface** (`lib/db.ts`): `all`, `get` and `run` take one statement and its values, `transaction` a list of statements that run all or none, and `exec` a migration's file. A transaction is a list, not a function: on SQLite, Better Auth shares the one connection, so a transaction that awaited between its statements would take in what other requests write meanwhile. The SQL is written once for both: `?` placeholders, which become `$1`, `$2` on Postgres; `lower()`, not `COLLATE NOCASE`; `ON CONFLICT DO NOTHING`; `IS DISTINCT FROM`; and a row's lists, such as a group's members, read by a query of their own and put together in JavaScript (`listsBy`), as the two build JSON apart. A boolean is `INTEGER` 0 or 1, and a time ISO 8601 text in UTC, on both. Better Auth's own columns take each database's types, such as `boolean` on Postgres.
+
+- **SQLite**: `agentx/storage/web/.app.db`, opened with `node:sqlite` in WAL mode with foreign keys on. A write waits up to 15 s for another to end, longer than the `db` service lets an agent's call run. It holds password hashes and sessions, so the app makes it readable by the project's user only (mode 0600), and sets that mode on a file, `-wal` and `-shm` already there; SQLite gives a new `-wal` and `-shm` the file's mode.
+- **Postgres**: a `pg` pool, which Better Auth gets too. Each connection's `search_path` is the schema `agentx` alone, set before the pool hands it out, so every table of the app is there and no SQL names a schema; on Supabase, `public`, which Supabase's API serves, has none of them. The URL is a direct connection, or a session pooler, such as Supabase's on port 5432, when no agent uses the [db service](coordinator-runtime/services/db.md#limits), which needs a direct one; never a transaction pooler, Supabase's on 6543, which keeps neither the search path nor the migrations' lock. The database must answer when the web app starts: under `agentx dev` the web app stops otherwise, and starts with `agentx dev` again. **Backups**: `agentx server`'s hold `agentx/storage/` only, not this database: rely on the provider's, such as Supabase's.
+
+`agentx/storage/web/` is the web app's storage either way (`lib/storage.ts`): the auth secret, the coordinator's address (`.api.json`), `files/`, the files the bucket takes, and the SQLite file when it is the database. The app runs in `web/`, so it opens `../agentx/storage/web/`, making the folder when it is missing. It is in `agentx/storage/`, so [the backups](cli.md#backups) take it ([no agent is named `web`](contract.md#storage)). The agents reach the database only through the [`db` service](coordinator-runtime/services/db.md).
 
 ### Migrations
 
-`instrumentation.ts` runs them when the server starts, under `next dev` and `next start`, not during `next build`. First Better Auth makes or extends its tables. Then each SQL file in `db/migrations/` whose number is above `PRAGMA user_version` runs, in number order, in a transaction that sets `user_version` to its number. So a file runs once, and two processes starting at once, such as the app and `create-admin`, do not both run it. A file without a number, or two with the same one, stop the start with an error.
+`instrumentation.ts` runs them when the server starts, under `next dev` and `next start`, not during `next build`, and `create-admin` before it asks. One process runs them at a time, so two starting at once, such as the app and `create-admin`, run each change once: on SQLite all of it is one transaction, `BEGIN IMMEDIATE`, which Better Auth's changes join, as they share the connection; on Postgres an advisory lock is held throughout, and each SQL file is a transaction of its own.
+
+1. On Postgres, the schema `agentx` is made when it is missing: Better Auth makes its tables in the first schema of the search path that exists.
+2. Better Auth makes or extends its tables.
+3. Each SQL file in `db/migrations/` whose number is above the highest in `web_migration` runs, in number order, and adds its row there. A file without a number, or two with the same one, stop the start with an error.
+
+`web_migration(number, ran_at)` keeps a row for each file that ran. The template's files use only the SQL SQLite and Postgres share; a project's own run on the database it uses.
 
 `001-groups-and-pages.sql` makes the app's own tables, each deleted with what it points to:
 
@@ -164,7 +178,14 @@ One SQLite file, `agentx/storage/web/.app.db`, opened with `node:sqlite` in WAL 
 | `web_page_group(page_id, group_id)` | The groups that see a private page |
 | `web_page_webhook(page_id, name)` | The webhooks of its agent a page may call, by name |
 
-`web_group_member` and `web_page_group` have an index on `user_id` and `group_id`, for a user's groups and a group's pages. Times are ISO 8601 in UTC.
+`002-user-grants.sql` grants apps and pages to one user:
+
+| Table | Is |
+|---|---|
+| `web_user_app(user_id, app)` | The apps a user opens besides their groups' |
+| `web_page_user(page_id, user_id)` | The users who see a private page, besides its groups' members |
+
+`web_group_member`, `web_page_group` and `web_page_user` have an index on `user_id`, `group_id` and `user_id`, for a user's groups, a group's pages and a user's pages.
 
 ### Sign-in
 
@@ -181,7 +202,7 @@ One SQLite file, `agentx/storage/web/.app.db`, opened with `node:sqlite` in WAL 
 
 - **`proxy.ts`** sends a request without a session cookie to `/login?next=<path>`, or answers 401 for an API route. It leaves open `/login`, `/api/auth/*`, `/api/health`, `/pages/*` and `/api/pages/*` (which check the viewer themselves), the [public pages](#a-public-page) and files with an extension. It only looks for the cookie. It answers `/pages/<id>` with the app's 404 when the page is not there or is turned off (`pageIsOn`, one read), by a rewrite to a path no route has: `notFound()` in the page, which still checks, would answer with Next's bare error document, drawn by its script.
 - **`lib/access.ts`** checks the session itself, once per request. `requireUser` sends someone signed out to `/login`. `requireAdmin` and `requireApp` send a signed-in user who may not open it to the launcher, in a page, a server action or a route handler alike.
-- **Who opens what.** An admin opens every app. A user opens an app that is not `adminOnly` and that one of their groups is granted in `web_group_app`. Settings is `adminOnly`.
+- **Who opens what.** An admin opens every app. A user opens an app that is not `adminOnly` and that is granted to them in `web_user_app` or to one of their groups in `web_group_app`. Settings is `adminOnly`.
 - **`next`** after sign-in is followed only when it is a path on this site.
 
 ### Calling agentx serve
@@ -222,8 +243,8 @@ The web app's files are in the bucket's folder `web/`, beside each agent's, thro
 
 ## Limits
 
-- **One machine.** The app opens a file in `agentx/storage/`, so it runs beside the agents, not on a host of its own.
-- **Permissions are per app**, through groups. An app opens or not; what a person may do within it is the app's own code.
+- **One machine.** The app reads and writes `agentx/storage/web/`, with the database too when it is the SQLite file, so it runs beside the agents, not on a host of its own.
+- **Permissions are per app**, through groups or to a user. An app opens or not; what a person may do within it is the app's own code.
 - **A page's script can still send out what a person types**, through WebRTC, to a STUN or TURN server of its choosing, or in a host name it makes the browser look up, with `<link rel=preconnect>` or `dns-prefetch`: the name goes out in the DNS query and the TLS handshake. No policy or sandbox flag stops either. A page is the agent's, so the agent would have to write that on purpose, and an admin turns a page off in Settings › Pages.
 - **A page's script calls its webhooks as whoever has it open**, with no click, as it runs. So the event says only who had the page open; its data may be what a person entered, or what the page sent on its own.
 - **A page's rate limit is per process.** It starts again when the app restarts, and counts each instance apart.

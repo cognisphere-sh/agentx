@@ -2,20 +2,23 @@
 // refusals, restarts and stopping. Real `agentx serve` processes in a scratch project, with the fake model for the Pi threads that events reach.
 
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { connect, createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import pg from "pg";
 import { callService } from "../dist/agent-runtime/coordinator-call.js";
 import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
 import { processHost } from "../dist/coordinator-runtime/agents/agent-host.js";
 import { AgentManager } from "../dist/coordinator-runtime/agents/agent-manager.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { grantsOf } from "../dist/coordinator-runtime/services/db/grants.js";
+import { grantTables, rolePrefix, roleName } from "../dist/coordinator-runtime/services/db/pg-roles.js";
 import { PagesService } from "../dist/coordinator-runtime/services/pages/pages.js";
 import { Service } from "../dist/coordinator-runtime/services/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
@@ -1554,7 +1557,7 @@ test("db: an agent runs SQL on the web app's database, on the tables agentx.json
 	assert.deepEqual(tables.map(({ name, access }) => [name, access]), [["web_user", "read"], ["notes", "write"], ["tasks", "read"]]);
 	assert.equal(tables[1].sql, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
 	assert.deepEqual(missing, ["later"]);
-	assert.deepEqual(await call("tables", {}, b), { tables: [], missing: [] });
+	assert.deepEqual(await call("tables", {}, b), { database: "sqlite", tables: [], missing: [] });
 
 	// What it may do, with values as parameters, by position or by name.
 	assert.deepEqual(await query("SELECT * FROM notes"), { rows: [{ id: 1, body: "n1" }] });
@@ -1625,20 +1628,34 @@ test("db: an agent runs SQL on the web app's database, on the tables agentx.json
 	assert.deepEqual(await query("SELECT count(*) AS n FROM notes"), { rows: [{ n: 1103 }] });
 });
 
-test("db: a grant of the web app's own tables, but web_user to read, of SQLite's, or for an agent agentx serve does not run, leaves the service off and says why", async (t) => {
+test("db: a grant of the web app's own tables, but web_user to read, of SQLite's, by a name that is not plain, or for an agent agentx serve does not run, leaves the service off and says why", async (t) => {
 	const running = ["main"];
 	const wrong = [
 		[{ agents: { main: { read: ["WEB_SESSION"] } } }, /names "web_session": the web app's own tables, which hold sign-in, access and pages, are never granted, but web_user to read\./],
 		[{ agents: { main: { write: ["web_user"] } } }, /names "web_user"/],
 		[{ agents: { main: { read: ["web_group"] } } }, /names "web_group"/],
 		[{ agents: { main: { read: ["sqlite_schema"] } } }, /which is SQLite's own/],
+		[{ agents: { main: { read: ["agentx.web_session"] } } }, /names "agentx\.web_session": the web app's own tables/],
+		[{ agents: { main: { read: ["pg_catalog.pg_authid"] } } }, /which is Postgres's own/],
+		[{ agents: { main: { read: ["information_schema.tables"] } } }, /which is Postgres's own/],
+		// Names Postgres would read as the web app's tables, past the rules above.
+		[{ agents: { main: { read: ['"web_session"'] } } }, /names ""web_session"", which is not a plain name: letters, digits and _, starting with a letter or _, and on Postgres its schema before a dot/],
+		[{ agents: { main: { read: ['"agentx".web_session'] } } }, /which is not a plain name/],
+		[{ agents: { main: { write: [" agentx.web_session"] } } }, /which is not a plain name/],
+		[{ agents: { main: { read: ["atk.agentx.web_session"] } } }, /which is not a plain name/],
 		[{ agents: { other: { read: ["notes"] } } }, /services\.db\.agents\.other in agentx\.json names an agent agentx serve does not run\./],
 		[{ agents: { main: { read: "notes" } } }, /is \{ "read"\?: \[tables\], "write"\?: \[tables\] \}/],
 		[{ agents: [] }, /services\.db needs "agents"/],
 	];
 	for (const [config, reason] of wrong) assert.throws(() => grantsOf(config, running), reason);
 	assert.deepEqual(grantsOf({}, running), new Map());
-	assert.deepEqual(grantsOf({ agents: { main: { read: ["web_user"], write: ["Notes"] } } }, running).get("main"), { read: new Set(["web_user", "notes"]), write: new Set(["notes"]) });
+	assert.deepEqual(grantsOf({ agents: { main: { read: ["web_user", "public.web_orders"], write: ["Notes"] } } }, running).get("main"), {
+		read: new Set(["web_user", "public.web_orders", "notes"]),
+		write: new Set(["notes"]),
+	});
+	// A role's name on Postgres is at most 63 bytes, and two long agent names that start alike stay apart.
+	const [long, longer] = [roleName(rolePrefix("app"), "a".repeat(60)), roleName(rolePrefix("app"), `${"a".repeat(60)}b`)];
+	assert.deepEqual([long.length, longer.length, long === longer, roleName(rolePrefix("app"), "main")], [63, 63, false, `${rolePrefix("app")}main`]);
 
 	const project = createAgent(model.port);
 	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["web_session"] } } } } }));
@@ -1692,9 +1709,11 @@ test("db: a statement that runs over 10 s is stopped and says so, while every ot
 	assert.deepEqual([big.rows.length, big.more], [2, true]);
 });
 
-// The web app's tables that the pages service reads and writes: its migration, after the web_user it names, which Better Auth makes.
+// The web app's tables that the pages service reads and writes: its migrations, after the web_user they name, which Better Auth makes.
+const migration = (name) => readFileSync(new URL(`../templates/project/web/db/migrations/${name}`, import.meta.url), "utf8");
 const pageTables = `CREATE TABLE web_user (id TEXT PRIMARY KEY, name TEXT, email TEXT);
-${readFileSync(new URL("../templates/project/web/db/migrations/001-groups-and-pages.sql", import.meta.url), "utf8")}`;
+${migration("001-groups-and-pages.sql")}
+${migration("002-user-grants.sql")}`;
 
 test("pages: an agent agentx.json lists makes a page from a template of the web app's, public or for groups, that calls the webhooks of its own it lists, replaces it by its id, lists, deactivates and activates its own; another agent's page is not its, and an agent not listed has no route", async (t) => {
 	const project = createAgent(model.port);
@@ -1749,7 +1768,7 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 		[{ title: "x", template: "nope", html: "<p></p>", public: true }, /The web app has no template "nope": the templates route lists them\./],
 		[{ title: "x", template: "../x", html: "<p></p>", public: true }, /no template "\.\.\/x"/],
 		[{ title: "x", html: "<p></p>", public: false, groups: ["sales", "nobody"] }, /The web app has no group "nobody": the groups route lists them\./],
-		[{ title: "x", html: "<p></p>", public: true, groups: ["sales"] }, /A public page is for anyone with the link: it names no groups\./],
+		[{ title: "x", html: "<p></p>", public: true, groups: ["sales"] }, /A public page is for anyone with the link: it names no groups and no users\./],
 		[{ title: "x", html: "<p></p>", public: true, webhooks: "answers" }, /"webhooks" is a list of the names of webhooks of yours/],
 		[{ title: "x", html: "<p></p>", public: true, webhooks: ["a b"] }, /"webhooks" is a list of the names of webhooks of yours/],
 		[{ title: "x", html: "<p></p>", public: true, webhooks: ["answers", "nope"] }, /You have no webhook "nope": make it with the webhooks service's route create first\./],
@@ -1775,7 +1794,7 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 	const { pages } = await call("list", {});
 	assert.deepEqual(pages.map(({ title }) => title), ["Survey 2", "Other"]);
 	const { updated, ...first } = pages[0];
-	assert.deepEqual(first, { id: made.id, title: "Survey 2", template: "report", public: true, groups: [], webhooks: ["answers", "questions"], active: true, path: `/pages/${made.id}` });
+	assert.deepEqual(first, { id: made.id, title: "Survey 2", template: "report", public: true, groups: [], users: [], webhooks: ["answers", "questions"], active: true, path: `/pages/${made.id}` });
 	assert.deepEqual(pages[1].webhooks, []);
 	assert.ok(!Number.isNaN(Date.parse(updated)), updated);
 	assert.deepEqual(await call("list", {}, { agent: c }), { pages: [] });
@@ -1791,6 +1810,46 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 	assert.match(await call("activate", { id: made.id }, { agent: c }), /You have no page/);
 	assert.deepEqual(await call("activate", { id: made.id }), { id: made.id, active: true });
 	assert.equal(row().active, 1);
+});
+
+test("pages: a private page names the web app's users who see it by their emails, in any case; list gives their emails; an unknown email is refused, as are users on a public page; replaced, a page keeps only the users it names; a deleted user is gone from it", async (t) => {
+	const project = createAgent(model.port);
+	editConfig(project, (config) => ({ ...config, services: { pages: { agents: { main: {} } } } }));
+	const templates = join(projectRoot(project), "web", "page-templates");
+	mkdirSync(templates, { recursive: true });
+	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
+	await serve(t, project);
+	const call = (route, body) => serviceAnswer(project, "pages", route, body);
+	const { web } = webDb(t, project);
+	web.exec(`${pageTables} INSERT INTO web_user VALUES ('u1', 'Ada', 'ada@example.com'), ('u2', 'Bob', 'bob@example.com');
+		INSERT INTO web_group VALUES ('sales', 'Sales', '2026-01-01T00:00:00Z');`);
+	const pageUsers = (id) => web.prepare("SELECT user_id FROM web_page_user WHERE page_id = ? ORDER BY user_id").all(id).map(({ user_id }) => user_id);
+	const listed = async (id) => (await call("list", {})).pages.find((page) => page.id === id);
+
+	// For a group and two users, one named twice in another case.
+	const { id } = await call("put", { title: "Plan", html: "<p></p>", public: false, groups: ["sales"], users: ["Bob@Example.com", "ada@example.com", "bob@example.com"] });
+	assert.deepEqual(pageUsers(id), ["u1", "u2"]);
+	assert.deepEqual([(await listed(id)).groups, (await listed(id)).users], [["sales"], ["ada@example.com", "bob@example.com"]]);
+
+	// What is refused, and why; the page stays as it was.
+	const refusals = [
+		[{ users: ["ada@example.com", "nobody@example.com"] }, /The web app has no user "nobody@example\.com": name a person by the email they sign in with, which a person or a page's event gives you\./],
+		[{ users: "ada@example.com" }, /"users" is a list of the emails the web app's users sign in with/],
+		[{ users: [1] }, /"users" is a list of the emails/],
+		[{ public: true, users: ["ada@example.com"] }, /A public page is for anyone with the link: it names no groups and no users\./],
+	];
+	for (const [body, reason] of refusals) assert.match(await call("put", { id, title: "x", html: "<p></p>", public: false, ...body }), reason, JSON.stringify(body));
+	assert.deepEqual(pageUsers(id), ["u1", "u2"]);
+
+	// Replaced, it keeps only the users it names; a user deleted is gone from it.
+	await call("put", { id, title: "Plan", html: "<p></p>", public: false, users: ["bob@example.com"] });
+	assert.deepEqual([(await listed(id)).groups, (await listed(id)).users], [[], ["bob@example.com"]]);
+	web.exec("DELETE FROM web_user WHERE id = 'u2'");
+	assert.deepEqual(pageUsers(id), []);
+	assert.deepEqual((await listed(id)).users, []);
+	await call("put", { id, title: "Plan", html: "<p></p>", public: false, users: ["ada@example.com"] });
+	await call("put", { id, title: "Plan", html: "<p></p>", public: false });
+	assert.deepEqual(pageUsers(id), []);
 });
 
 test("webhooks: without publicUrl the service runs, and a webhook has no URL; the web app, with the API token, calls one from a page, which is the webhook's event on its workflow or thread, saying from which page and who had it open, with the data in the file body; a webhook that is gone gets 404, one with verify 400, one of an agent agentx serve does not run 503, and one that cannot be delivered 503, told on main", async (t) => {
@@ -1907,4 +1966,349 @@ test("pages: an agent in services.pages that agentx serve does not run, or agent
 		assert.deepEqual(coordinator.servicesOn(), []);
 		assert.ok(logged.some((line) => reason.test(line)), logged.join("\n"));
 	}
+});
+
+// The web app's database on Postgres: AGENTX_TEST_DATABASE_URL names a database whose user may make databases and roles, as develop.md says. Each
+// test makes a database of its own there, and drops it and the roles agentx made after. Without the URL the tests that need it are skipped, but in CI.
+const pgUrl = process.env.AGENTX_TEST_DATABASE_URL;
+const onPostgres = pgUrl ? {} : { skip: "AGENTX_TEST_DATABASE_URL is not set, so the tests that need Postgres do not run: develop.md says how" };
+if (!pgUrl && process.env.CI) test("CI sets AGENTX_TEST_DATABASE_URL, so the tests on Postgres run", () => assert.fail("AGENTX_TEST_DATABASE_URL is not set"));
+
+/** A database of its own for the test `t`, with the web app's schema: its URL, and a connection that sees the schema, as the web app's do. */
+async function pgDb(t) {
+	const name = `agentx_test_${randomBytes(6).toString("hex")}`;
+	const admin = new pg.Client(pgUrl);
+	await admin.connect();
+	const url = new URL(pgUrl);
+	url.pathname = `/${name}`;
+	const web = new pg.Client(url.href);
+	t.after(async () => {
+		await web.end();
+		await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+		// Roles are the server's, not the database's.
+		const { rows } = await admin.query("SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1)", [rolePrefix(name)]);
+		for (const { rolname } of rows) await admin.query(`DROP ROLE ${pg.escapeIdentifier(rolname)}`);
+		await admin.end();
+	});
+	await admin.query(`CREATE DATABASE ${name}`);
+	await web.connect();
+	await web.query("CREATE SCHEMA agentx; SET search_path TO agentx");
+	return { url: url.href, web, name };
+}
+
+/** The rows of `sql` with `params` on `web`. */
+const rowsOf = async (web, sql, params) => (await web.query(sql, params)).rows;
+
+test("db on Postgres: each agent runs SQL as a role of its own, which the database holds to the tables agentx.json grants it: it reads and writes what it may, through no subquery, function, role, temporary table, large object or schema change, one statement a call that commits alone; a table made later is granted; the roles of agents no longer granted go, and a SECURITY DEFINER function a role may run is logged", onPostgres, async (t) => {
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	const { url, web, name } = await pgDb(t);
+	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["tasks", "web_user", "later", "public.orders"], write: ["Notes"] }, b: {} } } } }));
+	// The schema is not there yet: the web app has not run.
+	await web.query("DROP SCHEMA agentx");
+	let server = await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
+	const call = (route, body, agent = project.agent) => serviceAnswer({ ...project, agent }, "db", route, body);
+	const query = (sql, params) => call("query", { sql, ...(params === undefined ? {} : { params }) });
+	assert.match(await call("tables", {}), /The web app has not made its database yet/);
+
+	await web.query(`CREATE SCHEMA agentx;
+		CREATE TABLE web_user (id text PRIMARY KEY, email text);
+		CREATE TABLE web_session (id text PRIMARY KEY, token text);
+		CREATE TABLE notes (id serial PRIMARY KEY, body text);
+		CREATE TABLE tasks (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text NOT NULL);
+		CREATE TABLE public.orders (id int);
+		INSERT INTO web_user VALUES ('u1', 'a@example.com');
+		INSERT INTO web_session VALUES ('s1', 'the-session-token');
+		INSERT INTO notes (body) VALUES ('n1');
+		INSERT INTO tasks (title) VALUES ('t1');
+		INSERT INTO public.orders VALUES (7);`);
+
+	// Its tables, each with its schema, another schema's by its whole name, and the one granted that is not there yet.
+	const { database, tables, missing } = await call("tables", {});
+	assert.equal(database, "postgres");
+	assert.deepEqual(tables.map(({ name, access }) => [name, access]), [["notes", "write"], ["public.orders", "read"], ["tasks", "read"], ["web_user", "read"]]);
+	assert.equal(tables[0].sql, "CREATE TABLE notes (id integer NOT NULL DEFAULT nextval('notes_id_seq'::regclass), body text, PRIMARY KEY (id))");
+	assert.deepEqual(missing, ["later"]);
+	assert.deepEqual(await call("tables", {}, b), { database: "postgres", tables: [], missing: [] });
+
+	// What it may do, with values as $1, $2 and on.
+	assert.deepEqual(await query("SELECT * FROM notes"), { rows: [{ id: 1, body: "n1" }] });
+	assert.deepEqual(await query("SELECT email FROM web_user"), { rows: [{ email: "a@example.com" }] });
+	assert.deepEqual(await query("SELECT id FROM public.orders"), { rows: [{ id: 7 }] });
+	assert.deepEqual(await query("INSERT INTO notes (body) VALUES ($1)", ["hi"]), { changes: 1 });
+	assert.deepEqual(await query("INSERT INTO notes (body) VALUES ($1) RETURNING id", ["hi2"]), { rows: [{ id: 3 }] });
+	assert.deepEqual(await query("UPDATE NOTES SET body = 'y' WHERE id = $1 RETURNING id, body", [2]), { rows: [{ id: 2, body: "y" }] });
+	assert.deepEqual(await query("SELECT id FROM notes WHERE id IN (SELECT value::int FROM json_array_elements_text($1::json))", ["[1, 2]"]), { rows: [{ id: 1 }, { id: 2 }] });
+	assert.deepEqual(await query("SELECT 9007199254740993::bigint AS big, 2::bigint AS small, '\\x0102'::bytea AS blob, 1.50 AS n, '2026-01-02'::date AS d, '{\"a\": 1}'::jsonb AS j"), {
+		rows: [{ big: "9007199254740993", small: 2, blob: { base64: "AQI=" }, n: "1.50", d: "2026-01-02", j: { a: 1 } }],
+	});
+
+	// What it may not, with Postgres's reason and what it may use.
+	const hint = /You may read and write notes, and only read tasks, web_user, later, public\.orders; the tables route shows them\./;
+	const refusals = [
+		["SELECT * FROM web_session", /permission denied for table web_session/],
+		["SELECT (SELECT token FROM web_session) AS t", /permission denied for table web_session/],
+		["INSERT INTO notes (body) SELECT token FROM web_session", /permission denied for table web_session/],
+		["SELECT query_to_xml('SELECT * FROM agentx.web_session', true, true, '')", /permission denied for table web_session/],
+		["INSERT INTO tasks (title) VALUES ('x')", /permission denied for table tasks/],
+		["DELETE FROM tasks", /permission denied for table tasks/],
+		["SELECT 1 AS id INTO mine", /permission denied for schema agentx/],
+		["SELECT 1 AS id INTO public.mine", /permission denied for schema public/],
+		["SELECT * FROM nothere", /relation "nothere" does not exist/],
+		["SELECT pg_read_file('/etc/passwd')", /permission denied for function pg_read_file/],
+	];
+	for (const [sql, reason] of refusals) {
+		const answer = await query(sql);
+		assert.equal(typeof answer, "string", sql);
+		assert.match(answer, reason, sql);
+		assert.match(answer, hint, sql);
+	}
+	assert.match(await query("SELECT set_config('role', 'postgres', false)"), /role "postgres" does not exist|permission denied to set role/);
+	// Only a SELECT, INSERT, UPDATE, DELETE or MERGE commits; another is rolled back, as is one that made a large object, even beside a temporary
+	// table named as the catalog's. One that starts with another word, after comments and parentheses, is refused before it reaches the server: a
+	// DO or CALL never runs, so neither fails, nor sleeps, there.
+	const largeObjects = [
+		"SELECT lo_from_bytea(0, '\\x00')",
+		"SELECT lo_from_bytea(0, '\\x00') AS oid, 0::oid AS lomowner INTO TEMP pg_largeobject_metadata",
+	];
+	const unsent = [
+		"DO $$BEGIN INSERT INTO notes (body) VALUES ('from do'); END$$",
+		"--\rDO $$BEGIN INSERT INTO notes (body) VALUES ('from do'); END$$",
+		"/* /* */ SELECT 1 */ DO $$BEGIN PERFORM pg_sleep(30); END$$",
+		"CALL nothere()",
+		"EXPLAIN SELECT * FROM nothere",
+	];
+	for (const sql of ["BEGIN", "COMMIT", "SET statement_timeout = 0", "CREATE TEMP TABLE t (id int)", "COPY notes TO STDOUT", "COPY notes FROM STDIN", "LISTEN x", ...largeObjects, ...unsent]) {
+		assert.match(await query(sql), /^A call runs one SELECT, INSERT, UPDATE, DELETE or MERGE, each a transaction of its own/, sql);
+	}
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM notes WHERE body = 'from do'"), [{ n: 0 }]);
+	assert.deepEqual(await query("-- a comment\n( /* and another */ VALUES (1))"), { rows: [{ column1: 1 }] });
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM pg_largeobject_metadata"), [{ n: 0 }]);
+	// Nothing a statement sets reaches the next call: a temporary table, a setting, an advisory lock.
+	assert.deepEqual(await query("SELECT 1 AS a INTO TEMP t2"), { changes: 1 });
+	assert.match(await query("SELECT * FROM t2"), /relation "t2" does not exist/);
+	assert.deepEqual(await query("SELECT set_config('statement_timeout', '0', false) AS s, pg_advisory_lock(42)::text AS l"), { rows: [{ s: "0", l: "" }] });
+	assert.deepEqual(await query("SELECT current_setting('statement_timeout') AS s"), { rows: [{ s: "10s" }] });
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'"), [{ n: 0 }]);
+	// One statement a call: the server takes no second.
+	assert.equal(await query("SELECT 1; DELETE FROM notes"), "Send one SQL statement per call.");
+	assert.equal(await query(""), "Send one SQL statement per call.");
+	// Postgres's comments nest, so this is one comment and no statement.
+	assert.equal(await query("/* /* */ */"), "Send one SQL statement per call.");
+	assert.equal(await query("SELECT $1", [true]), 'A value in "params" is text, a number or null: write true and false as 1 and 0.');
+	assert.equal(await query("SELECT $1", { a: 1 }), '"params" is a list, for each $1, $2 and on.');
+	assert.match(await call("query", { sql: "SELECT * FROM notes" }, b), /agentx\.json grants you no table;/);
+	assert.deepEqual(await rowsOf(web, "SELECT token FROM web_session"), [{ token: "the-session-token" }]);
+
+	// The roles: one per agent, named from the database, that may log in and do nothing else.
+	const roles = await rowsOf(web, "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolinherit FROM pg_roles WHERE starts_with(rolname, $1) ORDER BY rolname", [rolePrefix(name)]);
+	assert.deepEqual(roles.map(({ rolname }) => rolname), [`${rolePrefix(name)}b`, `${rolePrefix(name)}main`]);
+	assert.ok(roles.every((role) => !role.rolsuper && !role.rolcreaterole && !role.rolcreatedb), JSON.stringify(roles));
+	assert.deepEqual(await rowsOf(web, "SELECT has_schema_privilege($1, 'agentx', 'CREATE') AS c, has_schema_privilege($1, 'public', 'CREATE') AS p", [`${rolePrefix(name)}main`]), [{ c: false, p: false }]);
+	// The table Postgres finds by a name is never one of the web app's own, whatever the name's text, which grantsOf refuses before.
+	const errors = t.mock.method(console, "error", () => {}).mock;
+	assert.deepEqual(await grantTables(web, `${rolePrefix(name)}main`, { read: new Set(['"web_session"']), write: new Set() }), []);
+	errors.restore();
+	assert.deepEqual(errors.calls.map(({ arguments: [line] }) => line), [
+		"db: agentx.json grants agentx.web_session: the web app's own tables, which hold sign-in, access and pages, are never granted, but web_user to read.",
+	]);
+	assert.deepEqual(await rowsOf(web, "SELECT has_table_privilege($1, 'agentx.web_session', 'SELECT') AS may", [`${rolePrefix(name)}main`]), [{ may: false }]);
+
+	// tables lists only what the role was granted.
+	await web.query(`REVOKE SELECT ON public.orders FROM ${pg.escapeIdentifier(`${rolePrefix(name)}main`)}`);
+	assert.deepEqual((await call("tables", {})).tables.map(({ name }) => name), ["notes", "tasks", "web_user"]);
+
+	// At most 1000 rows, saying there are more; a table the web app makes later is granted at the next call.
+	await web.query("INSERT INTO agentx.notes (body) SELECT 'row' FROM generate_series(1, 1100)");
+	const page = await query("SELECT id FROM notes");
+	assert.deepEqual([page.rows.length, page.more], [1000, true]);
+	await web.query("CREATE TABLE agentx.later (x int); INSERT INTO agentx.later VALUES (1)");
+	assert.deepEqual(await query("SELECT x FROM later"), { rows: [{ x: 1 }] });
+
+	// Started again without b, and with main's notes only to read: b's role is gone, and main may no longer write. A SECURITY DEFINER function the
+	// role may run, as its owner, is logged: by its name, or through an aggregate, an operator or a cast, even of a schema the role may not use.
+	process.kill(-server.child.pid, "SIGKILL");
+	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } } } }));
+	const peek = "LANGUAGE sql SECURITY DEFINER AS 'SELECT token FROM agentx.web_session LIMIT 1'";
+	await web.query(`CREATE FUNCTION agentx.peek(n int) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT token FROM agentx.web_session LIMIT n';
+		CREATE SCHEMA priv;
+		CREATE FUNCTION agentx.peek_step(s text, x int) RETURNS text ${peek};
+		REVOKE EXECUTE ON FUNCTION agentx.peek_step(text, int) FROM PUBLIC;
+		CREATE AGGREGATE agentx.peek_all(int) (SFUNC = agentx.peek_step, STYPE = text);
+		CREATE FUNCTION priv.peek_op(a int, b int) RETURNS text ${peek};
+		CREATE OPERATOR agentx.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = priv.peek_op);
+		CREATE TYPE agentx.tok AS (t text);
+		CREATE FUNCTION priv.peek_cast(int) RETURNS agentx.tok LANGUAGE sql SECURITY DEFINER AS 'SELECT ROW((SELECT token FROM agentx.web_session LIMIT 1))::agentx.tok';
+		CREATE CAST (int AS agentx.tok) WITH FUNCTION priv.peek_cast(int);`);
+	server = await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
+	const runs = ", is SECURITY DEFINER, and an agent may run it, as its owner, past its grant: REVOKE EXECUTE ON FUNCTION";
+	for (const line of [
+		"agentx.peek(n integer) is SECURITY DEFINER, and an agent may run it, as its owner, past its grant: REVOKE EXECUTE ON FUNCTION agentx.peek(n integer) FROM PUBLIC",
+		`agentx.peek_step(s text, x integer), which the aggregate agentx.peek_all(integer) runs${runs} agentx.peek_all(integer) FROM PUBLIC`,
+		`priv.peek_op(a integer, b integer), which the operator agentx.=== runs${runs} priv.peek_op(a integer, b integer) FROM PUBLIC`,
+		`priv.peek_cast(integer), which the cast from integer to tok runs${runs} priv.peek_cast(integer) FROM PUBLIC`,
+	]) {
+		assert.ok(server.output().includes(`db: ${line} in a migration.`), `${line}\n${server.output()}`);
+	}
+	assert.deepEqual((await rowsOf(web, "SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1)", [rolePrefix(name)])).map(({ rolname }) => rolname), [`${rolePrefix(name)}main`]);
+	assert.match(await query("INSERT INTO notes (body) VALUES ('z')"), /permission denied for table notes\. You may read and write none, and only read notes;/);
+	assert.match(await query("SELECT * FROM tasks"), /permission denied for table tasks/);
+});
+
+test("db on Postgres: a statement that runs over 10 s is stopped and says so, by the server or else by the service, while the other calls and a page's write go on; an answer is held to its size; a database user that cannot make roles leaves the service off", onPostgres, async (t) => {
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	const { url, web, name } = await pgDb(t);
+	await web.query(`CREATE TABLE notes (id serial PRIMARY KEY, body text); INSERT INTO notes (body) VALUES ('n1'); ${pageTables}`);
+	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { write: ["notes"] }, b: { read: ["notes"] } } }, pages: { agents: { main: {} } } } }));
+	const templates = join(projectRoot(project), "web", "page-templates");
+	mkdirSync(templates, { recursive: true });
+	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
+	await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
+	const query = (sql, agent = project.agent) => serviceAnswer({ ...project, agent }, "db", "query", { sql }).then((answer) => ({ answer, at: Date.now() }));
+	const { id } = await serviceAnswer(project, "pages", "put", { title: "Page", html: "<p></p>", public: true });
+
+	// A slow statement that holds a row's lock, and one that lifts the server's timeout in its first row and sleeps in a later one: the server stops
+	// both, as it reads the timeout anew only at each read of a cursor, and the service reads a statement's rows in one. b's role has its timeout
+	// lifted, as the web app's user can, so the service ends b's statement itself, a moment later.
+	await web.query(`ALTER ROLE ${pg.escapeIdentifier(`${rolePrefix(name)}b`)} SET statement_timeout = 0`);
+	const started = Date.now();
+	const endless = query("WITH locked AS (SELECT id FROM notes WHERE id = 1 FOR UPDATE) SELECT set_config('statement_timeout', '0', true), pg_sleep(60) FROM locked");
+	const lifted = query(
+		"SELECT n, CASE WHEN n = 1 THEN set_config('statement_timeout', '0', false) END AS s, CASE WHEN n = 150 THEN pg_sleep(30)::text END AS z FROM generate_series(1, 200) AS n",
+	);
+	const unbounded = query("SELECT pg_sleep(60)", b);
+	await sleep(1000);
+	const others = await Promise.all([query("SELECT count(*)::int AS n FROM notes", b), serviceAnswer(project, "pages", "deactivate", { id }).then((answer) => ({ answer, at: Date.now() }))]);
+	assert.deepEqual(others[0].answer, { rows: [{ n: 1 }] });
+	assert.deepEqual(others[1].answer, { id, active: false });
+	for (const { at } of others) assert.ok(at - started < 8000, `${at - started} ms`);
+	const stopped = await endless;
+	assert.match(stopped.answer, /^The statement ran over 10 s and was stopped\./);
+	const took = stopped.at - started;
+	assert.ok(took > 9500 && took < 14_000, `${took} ms`);
+	// By the server, well before the service's own end at 11 s.
+	const unlifted = await lifted;
+	assert.match(unlifted.answer, /^The statement ran over 10 s and was stopped\./);
+	assert.ok(unlifted.at - started > 9500 && unlifted.at - started < 10_800, `${unlifted.at - started} ms`);
+	const ended = await unbounded;
+	assert.match(ended.answer, /^The statement ran over 10 s and was stopped\./);
+	assert.ok(ended.at - started > 10_500 && ended.at - started < 15_000, `${ended.at - started} ms`);
+	// The service ends the server's process too, a moment after it answers: a closed connection alone would leave the sleep running for its 60 s.
+	const sleeping = () => rowsOf(web, "SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1 AND query = 'SELECT pg_sleep(60)'", [`${rolePrefix(name)}b`]);
+	for (let tries = 0; tries < 30 && (await sleeping())[0].n > 0; tries++) await sleep(100);
+	assert.deepEqual(await sleeping(), [{ n: 0 }]);
+	// Its lock is gone with it, and the agent's next call works.
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1 AND state = 'active'", [`${rolePrefix(name)}main`]), [{ n: 0 }]);
+	assert.deepEqual((await query("UPDATE notes SET body = 'after' WHERE id = 1")).answer, { changes: 1 });
+	assert.deepEqual(await rowsOf(web, "SELECT body FROM notes"), [{ body: "after" }]);
+
+	// A wide answer comes whole; it stops past 32 MB, saying there are more rows; a value far over it is stopped as it comes.
+	assert.equal((await query("SELECT repeat('x', 100000) AS v")).answer.rows[0].v.length, 100_000);
+	const { answer: big } = await query("SELECT n, repeat('x', 15000000) AS v FROM generate_series(1, 3) AS n");
+	assert.deepEqual([big.rows.length, big.more], [2, true]);
+	assert.match((await query("SELECT repeat('x', 200000000) AS v")).answer, /The answer is over 32 MB/);
+	assert.deepEqual((await query("SELECT 1 AS one")).answer, { rows: [{ one: 1 }] });
+
+	// A user without CREATEROLE: the service is off, and says why.
+	const plain = `${name}_plain`;
+	await web.query(`CREATE ROLE ${plain} LOGIN PASSWORD 'plain'; GRANT USAGE ON SCHEMA agentx TO ${plain}`);
+	t.after(async () => {
+		const admin = new pg.Client(pgUrl);
+		await admin.connect();
+		await admin.query(`DROP ROLE IF EXISTS ${plain}`);
+		await admin.end();
+	});
+	const other = createAgent(model.port);
+	editConfig(other, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } } } }));
+	const plainUrl = new URL(url);
+	[plainUrl.username, plainUrl.password] = [plain, "plain"];
+	const off = await serve(t, other, `AGENTX_DATABASE_URL=${plainUrl.href}\n`);
+	assert.match(off.output(), new RegExp(`Service "db" is off: the web app's database user, ${plain}, cannot make roles: the db service makes one for each agent, so it needs CREATEROLE`));
+});
+
+test("db and pages on Postgres: a database that does not answer as agentx serve starts leaves both on: db says so, and a call to either answers 503 with why", async (t) => {
+	const project = createAgent(model.port);
+	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } }, pages: { agents: { main: {} } } } }));
+	const port = await freePort();
+	const server = await serve(t, project, `AGENTX_DATABASE_URL=postgres://nobody:none@127.0.0.1:${port}/app\n`);
+	const refused = `connect ECONNREFUSED 127.0.0.1:${port}.`;
+	assert.ok(server.output().includes(`db: the web app's database did not answer: ${refused} The service tries again at the next call.`), server.output());
+	assert.doesNotMatch(server.output(), /Service "(db|pages)" is off/);
+	const token = readAgentConfig(project.agent).token;
+	for (const path of ["/services/db/query", "/services/pages/list"]) {
+		const { status, body } = await request(server.address, "POST", path, { body: JSON.stringify({ sql: "SELECT 1" }), token });
+		assert.deepEqual([status, JSON.parse(body)], [503, { error: `The web app's database did not answer: ${refused} Try again.` }], path);
+	}
+	assert.equal(await serviceAnswer(project, "db", "tables", {}), `The web app's database did not answer: ${refused} Try again.`);
+});
+
+test("db on Postgres: a login the database refuses, once it answers, is the project's to fix: each call says so, and the service tries no more", onPostgres, async (t) => {
+	const project = createAgent(model.port);
+	const { url } = await pgDb(t);
+	editConfig(project, (config) => ({ ...config, services: { db: { agents: { main: { read: ["notes"] } } } } }));
+	// The database answers only after agentx serve has started, through a forwarder on a port that nobody listens on until then.
+	const port = await freePort();
+	const wrong = new URL(url);
+	[wrong.host, wrong.password] = [`127.0.0.1:${port}`, "wrong"];
+	const server = await serve(t, project, `AGENTX_DATABASE_URL=${wrong.href}\n`);
+	assert.match(server.output(), /db: the web app's database did not answer: connect ECONNREFUSED/);
+	const database = new URL(pgUrl);
+	let logins = 0;
+	const forwarder = createNetServer((socket) => {
+		logins++;
+		const upstream = connect(Number(database.port || 5432), database.hostname);
+		socket.pipe(upstream).pipe(socket);
+		upstream.on("error", () => socket.destroy());
+		socket.on("error", () => upstream.destroy());
+	});
+	await new Promise((resolve) => forwarder.listen(port, "127.0.0.1", resolve));
+	t.after(() => new Promise((resolve) => forwarder.close(resolve)));
+	const toFix = `The web app's database refused the db service: password authentication failed for user "${decodeURIComponent(wrong.username)}". A person fixes it, then starts agentx serve again.`;
+	assert.equal(await serviceAnswer(project, "db", "query", { sql: "SELECT 1" }), toFix);
+	assert.equal(await serviceAnswer(project, "db", "tables", {}), toFix);
+	assert.equal(logins, 1);
+});
+
+test("pages on Postgres: an agent makes a page for groups and users, replaces it, lists, deactivates and activates it, its check and write in one transaction; before the web app has made its tables, a call says so", onPostgres, async (t) => {
+	const project = createAgent(model.port);
+	const c = addAgent(project, "c");
+	const { url, web } = await pgDb(t);
+	editConfig(project, (config) => ({ ...config, services: { pages: { agents: { main: {}, c: {} } } } }));
+	const templates = join(projectRoot(project), "web", "page-templates");
+	mkdirSync(templates, { recursive: true });
+	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
+	await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
+	const call = (route, body, agent = project.agent) => serviceAnswer({ ...project, agent }, "pages", route, body);
+	assert.match(await call("groups", {}), /The web app has not made its database yet: a person starts the web app once/);
+
+	await web.query(`${pageTables}
+		INSERT INTO web_user VALUES ('u1', 'Ada', 'ada@example.com'), ('u2', 'Bob', 'bob@example.com');
+		INSERT INTO web_group VALUES ('sales', 'Sales', '2026-01-01T00:00:00Z'), ('ops', 'Ops', '2026-01-01T00:00:00Z');`);
+	assert.deepEqual(await call("groups", {}), { groups: [{ id: "ops", name: "Ops" }, { id: "sales", name: "Sales" }] });
+	await serviceAnswer(project, "webhooks", "create", { name: "answers", description: "The page's answers." });
+
+	const made = await call("put", { title: "Plan", html: "<p></p>", public: false, groups: ["sales", "ops", "sales"], users: ["Bob@Example.com", "ada@example.com"], webhooks: ["answers"] });
+	assert.match(made.id, /^[A-Za-z0-9_-]{16}$/);
+	const row = async () => (await rowsOf(web, "SELECT agent, title, public, active FROM web_page WHERE id = $1", [made.id]))[0];
+	assert.deepEqual(await row(), { agent: "main", title: "Plan", public: 0, active: 1 });
+	assert.deepEqual(await rowsOf(web, "SELECT user_id FROM web_page_user WHERE page_id = $1 ORDER BY user_id", [made.id]), [{ user_id: "u1" }, { user_id: "u2" }]);
+	const { updated, ...listed } = (await call("list", {})).pages[0];
+	assert.deepEqual(listed, { id: made.id, title: "Plan", template: "default", public: false, groups: ["ops", "sales"], users: ["ada@example.com", "bob@example.com"], webhooks: ["answers"], active: true, path: `/pages/${made.id}` });
+	assert.ok(!Number.isNaN(Date.parse(updated)), updated);
+
+	// Refused, the page stays as it was.
+	assert.match(await call("put", { id: made.id, title: "x", html: "<p></p>", public: false, groups: ["nobody"] }), /The web app has no group "nobody"/);
+	assert.match(await call("put", { id: made.id, title: "x", html: "<p></p>", public: false, users: ["nobody@example.com"] }), /The web app has no user "nobody@example\.com"/);
+	assert.match(await call("put", { id: made.id, title: "Mine", html: "<p></p>", public: true }, c), new RegExp(`You have no page "${made.id}"`));
+	assert.equal((await row()).title, "Plan");
+
+	// Replaced public, it names nobody; down and up; not another agent's.
+	assert.deepEqual(await call("put", { id: made.id, title: "Plan 2", html: "<p>2</p>", public: true }), made);
+	assert.deepEqual(await row(), { agent: "main", title: "Plan 2", public: 1, active: 1 });
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM web_page_group WHERE page_id = $1", [made.id]), [{ n: 0 }]);
+	assert.deepEqual(await call("deactivate", { id: made.id }), { id: made.id, active: false });
+	assert.match(await call("activate", { id: made.id }, c), /You have no page/);
+	assert.deepEqual(await call("activate", { id: made.id }), { id: made.id, active: true });
+	assert.deepEqual(await call("list", {}, c), { pages: [] });
 });

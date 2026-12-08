@@ -2,7 +2,8 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "../../../lib/access.ts";
 import { groupNames } from "../../../lib/groups.ts";
-import { listPages } from "../../../lib/pages.ts";
+import { type Page, listPages } from "../../../lib/pages.ts";
+import { userNames } from "../users/users.ts";
 import { setActive } from "./actions.ts";
 
 /** The tab's title. */
@@ -10,11 +11,21 @@ export const metadata: Metadata = { title: "Pages" };
 
 const when = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 
+// Who sees a page: anyone, or its groups and its people, each named as such, or admins alone.
+function viewers(page: Page, groups: Map<string, string>, users: Map<string, string>): string {
+	if (page.public) return "Anyone with the link";
+	const parts: string[] = [];
+	if (page.groups.length > 0) parts.push(`Groups: ${page.groups.map((id) => groups.get(id) ?? id).join(", ")}`);
+	if (page.users.length > 0) parts.push(`People: ${page.users.map((id) => users.get(id) ?? id).join(", ")}`);
+	return parts.join(" · ") || "Admins only";
+}
+
 /** The list: a table on a wide screen, cards on a narrow one. */
 export default async function PagesPage() {
 	await requireAdmin();
-	const pages = listPages();
-	const groups = groupNames();
+	const pages = await listPages();
+	const groups = await groupNames();
+	const users = await userNames();
 	return (
 		<>
 			<div className="page-head">
@@ -67,7 +78,7 @@ export default async function PagesPage() {
 									</td>
 									<td data-label="Agent">{page.agent}</td>
 									<td data-label="Sees it" className="muted">
-										{page.public ? "Anyone with the link" : page.groups.length > 0 ? page.groups.map((id) => groups.get(id) ?? id).join(", ") : "Admins only"}
+										{viewers(page, groups, users)}
 									</td>
 									<td data-label="Webhooks" className="muted">
 										{page.webhooks.length > 0 ? page.webhooks.join(", ") : "None"}

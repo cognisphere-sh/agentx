@@ -34,7 +34,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token\n");
 	// A project from before .env.example.
 	rmSync(join(agentX, ".env.example"));
-	// An agentx.json of an older agentx: no Composio or API token.
+	// An agentx.json of an older agentx: no Composio, API token or database.
 	const shop = { baseUrl: "https://shop.example.com", auth: { type: "bearer", secret: "$API_SECRET_SHOP" }, agents: { main: { paths: ["x"] } } };
 	const services = { telegram: { agents: { main: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } } }, api: { shop } };
 	// And a backup of 0.1.4, whose key is a variable the env template does not have.
@@ -58,6 +58,7 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.deepEqual(config.services.db, { agents: {} });
 	assert.deepEqual(config.services.pages, { agents: {} });
 	assert.equal(config.apiToken, "$AGENTX_API_TOKEN");
+	assert.equal(config.database, "$AGENTX_DATABASE_URL");
 	assert.equal(config.publicUrl, "https://agents.example.com");
 
 	const settings = settingsOf(project.agent);
@@ -67,8 +68,8 @@ test("upgrade-project adds what the templates have and the project and its agent
 	// Only the versions of the packages it uses: a package the template adds and the agent left out stays out.
 	assert.deepEqual(settings.packages, [packages.find((source) => source.startsWith("npm:pi-web-access@")), "npm:@someone/pi-tools@1.0.0"]);
 	const env = readFileSync(join(agentX, ".env"), "utf8");
-	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# Deployment: the project's address from outside/);
-	for (const name of ["AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
+	assert.match(env, /^AGENTX_API_TOKEN=the-token\n\n# The web app's database: .*\n(# .*\n)*# AGENTX_DATABASE_URL=\n\n# Deployment: the project's address from outside/);
+	for (const name of ["AGENTX_DATABASE_URL", "AGENTX_PUBLIC_URL", "COMPOSIO_API_KEY", "TELEGRAM_BOT_TOKEN_MAIN", "API_SECRET_SHOP"]) assert.equal(env.split(`# ${name}=`).length, 2, name);
 	assert.match(env, /\n# The value of services\.api\.shop\.auth\.secret in agentx\.json\.\n# API_SECRET_SHOP=\n/);
 	assert.ok(!env.includes("# AGENTX_API_TOKEN="));
 	// The example is made from the template, with the same lines and no value.

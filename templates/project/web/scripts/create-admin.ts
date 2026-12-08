@@ -59,5 +59,5 @@ try {
 } catch (error) {
 	fail(error instanceof APIError ? error.message : String(error));
 }
-db.close();
+await db.close();
 console.log(`${email} is an admin. Sign in at /login.`);

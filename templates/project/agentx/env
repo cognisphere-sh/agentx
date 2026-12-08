@@ -1,6 +1,12 @@
-# This machine's values of the "$NAME"s in agentx.json, which is the same everywhere: gitignored, and read by agentx serve alone, never by an agent.
+# This machine's values of the "$NAME"s in agentx.json, which is the same everywhere: gitignored, and read by agentx and pnpm create-admin, never by an agent.
 # agentx/.env.example, checked in, has the same lines with no values: a new machine copies it to agentx/.env. Uncomment a line and set its value; an
 # empty one is none, and one in the environment wins. agentx serve logs each value that is missing when it starts.
+
+# The web app's database: a postgres:// URL, such as Supabase's direct connection. The web app and agentx serve's db and pages services use it.
+# The db service needs a direct connection, as its roles were not checked through a pooler, and a user with CREATEROLE, as Supabase's postgres
+# is. Never a transaction pooler, such as Supabase's on port 6543, whose connections keep no session. Without it, the database is the SQLite
+# file agentx/storage/web/.app.db.
+# AGENTX_DATABASE_URL=
 
 # Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and
 # people open the links an agent gives them to submit a secret. agentx dev sets it to its ngrok tunnel's address for its run.

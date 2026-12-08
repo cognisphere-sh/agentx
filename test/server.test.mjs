@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { create, list } from "tar";
 import { backUp, backups, findBackup, listBackups, restoreBackup } from "../dist/cli/deploy/backup.js";
 import { projectPorts } from "../dist/cli/deploy/ports.js";
+import { databaseUrl } from "../dist/coordinator-runtime/project/config-values.js";
 import { runProjectScript } from "../dist/cli/deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, caddyfile, serverDomain, unitNames, webUnit } from "../dist/cli/deploy/server-files.js";
 import { startFakeS3 } from "./fake-s3.mjs";
@@ -46,6 +47,17 @@ test("Caddy sends /services/* to agentx serve and the rest to the web app; the u
 	assert.match(web, /^WorkingDirectory=\/home\/deploy\/my project\/web$/m);
 	assert.match(web, /^ExecStart="\/home\/deploy\/my project\/web\/node_modules\/\.bin\/next" start --port 3000 --hostname 127\.0\.0\.1$/m);
 	assert.doesNotMatch(web, /KillMode/);
+	assert.doesNotMatch(web, /AGENTX_DATABASE_URL/);
+	// systemd would read %40 as a specifier and \" as the end of the value.
+	const withDatabase = webUnit(root, "/usr/bin/node", 3000, 'postgresql://postgres:p%40ss"w\\d@db.example.com:5432/postgres');
+	assert.match(withDatabase, /^Environment="AGENTX_DATABASE_URL=postgresql:\/\/postgres:p%%40ss\\"w\\\\d@db\.example\.com:5432\/postgres"$/m);
+});
+
+test("the web app's database is database in agentx.json, with its \"$NAME\" from agentx/.env; none for the SQLite file", () => {
+	const url = "postgres://postgres:pw@127.0.0.1:5432/app";
+	assert.equal(databaseUrl(agentXWith({ database: "$AGENTX_DATABASE_URL" }, `AGENTX_DATABASE_URL=${url}\n`)), url);
+	for (const env of ["", "AGENTX_DATABASE_URL=\n"]) assert.equal(databaseUrl(agentXWith({ database: "$AGENTX_DATABASE_URL" }, env)), undefined);
+	assert.equal(databaseUrl(agentXWith({})), undefined);
 });
 
 // A project's agentx/ with `config` as its agentx.json and `env` as its agentx/.env.

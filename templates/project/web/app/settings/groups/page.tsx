@@ -13,8 +13,8 @@ export const metadata: Metadata = { title: "Groups" };
 /** The list: a table on a wide screen, cards on a narrow one. */
 export default async function GroupsPage() {
 	await requireAdmin();
-	const groups = listGroups();
-	const users = userNames();
+	const groups = await listGroups();
+	const users = await userNames();
 	const appNames = new Map(apps.map((app) => [app.id, app.name]));
 	return (
 		<>
@@ -23,7 +23,7 @@ export default async function GroupsPage() {
 					<h1 className="title-lg">
 						Groups <span className="count">{groups.length}</span>
 					</h1>
-					<p className="caption">A user opens the apps of each group they are in. Admins open every app.</p>
+					<p className="caption">A user opens the apps of their groups and those given to them alone. Admins open every app.</p>
 				</div>
 				<Link href="/settings/groups/new" className="button primary">
 					<Icon d={icons.plus} size={18} />

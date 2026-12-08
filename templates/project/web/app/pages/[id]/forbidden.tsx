@@ -6,7 +6,7 @@ import { Shell } from "./shell.tsx";
 export default function Forbidden() {
 	return (
 		<Shell title="Private page">
-			<Notice title="You may not see this page" text="It is for some groups only. Ask an admin to put you in one of them." />
+			<Notice title="You may not see this page" text="It is for some people only. Ask an admin, or whoever gave you the link." />
 		</Shell>
 	);
 }

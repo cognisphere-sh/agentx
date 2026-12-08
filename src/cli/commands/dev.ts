@@ -4,7 +4,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { publicUrlVariable } from "../../coordinator-runtime/project/project-config.js";
+import { databaseUrl } from "../../coordinator-runtime/project/config-values.js";
+import { publicUrlVariable, webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
@@ -39,8 +40,10 @@ export async function dev(cwd: string): Promise<void> {
 	if (typeof tunnel !== "string") console.log(`Tunnel: ${tunnel.url} -> ${address}. Telegram's bots, if any, now send here: use bots of their own on this machine, never the server's.`);
 
 	const next = nextCli(root);
-	// On 127.0.0.1 only, as next start: next dev's default, every address, would open the app to the network.
-	if (existsSync(next)) children.push(spawn(next, ["dev", "--port", String(ports.web), "--hostname", "127.0.0.1"], { cwd: join(root, "web"), stdio: "inherit" }));
+	// On 127.0.0.1 only, as next start: next dev's default, every address, would open the app to the network. Of agentx/.env, the web app
+	// gets the database alone; an empty one is the SQLite file.
+	const env = { ...process.env, [webDatabaseVariable]: databaseUrl(agentX) ?? "" };
+	if (existsSync(next)) children.push(spawn(next, ["dev", "--port", String(ports.web), "--hostname", "127.0.0.1"], { cwd: join(root, "web"), env, stdio: "inherit" }));
 	else console.error("web/ is not installed, so the web app does not run: run pnpm install in the project's root.");
 	await stopped;
 	for (const child of children) child.kill();

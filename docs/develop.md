@@ -22,7 +22,7 @@ The tests run against the built `dist/`, with no login and no network. Most make
 | `queue.test.mjs` | The queue alone: event states, thread leases, and several processes on one file |
 | `runner.test.mjs` | Pi threads: delivery, steering, retries, threads side by side, and a process that dies. Also the CLI's project commands, the files the npm package ships, and that the two runtimes import nothing of each other |
 | `agentx-run.test.mjs` | The rest of the agent's process: the router, workflows and their failure reports, stopping, and a loop that crashes |
-| `coordinator.test.mjs` | The services and the API's address they are given, the `AgentManager` with stand-in processes, and `agentx serve` with two agents: its port, delivery between them, refusals, restarts and stopping |
+| `coordinator.test.mjs` | The services and the API's address they are given, the `AgentManager` with stand-in processes, and `agentx serve` with two agents: its port, delivery between them, refusals, restarts and stopping. The db and pages services on SQLite, and [on Postgres](#tests) when there is one |
 | `composio.test.mjs` | Composio against a fake Composio: the tools the model and workflows run, sessions, triggers and the webhook |
 | `context.test.mjs` | The skills, episode and context extensions |
 | `memory.test.mjs` | The memory extension, on two threads |
@@ -33,6 +33,17 @@ The tests run against the built `dist/`, with no login and no network. Most make
 | `upgrade.test.mjs` | `agentx upgrade-project`, without reaching the registry |
 
 The helpers: `project.mjs` makes the scratch project and runs the CLI in it, `fake-model.mjs` is the model, `fake-composio.mjs` is Composio, `fake-s3.mjs` is an S3 store, for the backups and the bucket service, and `queue-process.mjs` is a second process on a queue.
+
+**On Postgres.** The tests of the db and pages services on Postgres, in `coordinator.test.mjs`, run against the database `AGENTX_TEST_DATABASE_URL` names, whose user may make databases and roles (`CREATEDB`, `CREATEROLE`) and need not be a superuser, on a server that checks passwords, as one test logs in with a wrong one. Each test makes a database of its own there, and drops it and the roles agentx made after. Without the URL they are skipped, and say so, but for the one that needs no database; CI runs them on a Postgres service, and fails when the URL is missing. On this machine, with Docker:
+
+```sh
+docker run -d --name agentx-test-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17.6
+docker exec agentx-test-pg psql -U postgres -c "CREATE ROLE agentx LOGIN CREATEDB CREATEROLE PASSWORD 'agentx'"   # once it has started
+AGENTX_TEST_DATABASE_URL=postgres://agentx:agentx@localhost:5432/postgres pnpm test
+docker rm -f agentx-test-pg
+```
+
+Supabase's own image, `public.ecr.aws/supabase/postgres`, takes the same, as its user `postgres`, which is no superuser there either.
 
 ## A local build
 

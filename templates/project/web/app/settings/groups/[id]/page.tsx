@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Edit group" };
 /** The forms for one group. */
 export default async function GroupPage({ params }: { params: Promise<{ id: string }> }) {
 	await requireAdmin();
-	const group = findGroup((await params).id);
+	const group = await findGroup((await params).id);
 	if (!group) notFound();
 	return (
 		<>
@@ -25,7 +25,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
 				</div>
 			</div>
 			<div className="stack narrow">
-				<GroupForm action={updateGroup} values={group} users={userChoices()} apps={appChoices()} />
+				<GroupForm action={updateGroup} values={group} users={await userChoices()} apps={appChoices()} />
 				<DeleteGroup groupId={group.id} name={group.name} />
 			</div>
 		</>

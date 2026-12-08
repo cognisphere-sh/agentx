@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "../../../lib/access.ts";
 import { auth } from "../../../lib/auth.ts";
 import { type FormState, list, text } from "../../../lib/form.ts";
-import { setUserGroups } from "../../../lib/groups.ts";
+import { setUserGroupsAndApps } from "../../../lib/groups.ts";
 import { minPasswordLength } from "../../../lib/password.ts";
 
 function password(form: FormData): string {
@@ -21,7 +21,7 @@ function refusal(error: unknown): FormState {
 	throw error;
 }
 
-/** Adds a user, in the groups ticked. */
+/** Adds a user, in the groups ticked and with the apps ticked. */
 export async function createUser(_: FormState, form: FormData): Promise<FormState> {
 	await requireAdmin();
 	const name = text(form, "name");
@@ -35,7 +35,7 @@ export async function createUser(_: FormState, form: FormData): Promise<FormStat
 			body: { name, email, password: password(form), role: admin ? "admin" : "user" },
 			headers: await headers(),
 		});
-		setUserGroups(user.id, list(form, "groups"));
+		await setUserGroupsAndApps(user.id, list(form, "groups"), list(form, "apps"));
 	} catch (error) {
 		return refusal(error);
 	}
@@ -43,7 +43,7 @@ export async function createUser(_: FormState, form: FormData): Promise<FormStat
 	redirect("/settings/users");
 }
 
-/** Changes a user's name, email, role and groups. An admin keeps their own admin role. */
+/** Changes a user's name, email, role, groups and apps. An admin keeps their own admin role. */
 export async function updateUser(_: FormState, form: FormData): Promise<FormState> {
 	const me = await requireAdmin();
 	const userId = text(form, "userId");
@@ -57,7 +57,7 @@ export async function updateUser(_: FormState, form: FormData): Promise<FormStat
 			body: { userId, data: { name, email, role: admin ? "admin" : "user" } },
 			headers: await headers(),
 		});
-		setUserGroups(userId, list(form, "groups"));
+		await setUserGroupsAndApps(userId, list(form, "groups"), list(form, "apps"));
 	} catch (error) {
 		return refusal(error);
 	}

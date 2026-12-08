@@ -33,21 +33,23 @@ function fakeNgrok(log) {
 	return bin;
 }
 
-// The project's web/ with a stand-in `next`, which writes its arguments to next.args, says it ran as next dev and writes its pid to next.pid, then stays.
+// The project's web/ with a stand-in `next`, which writes its arguments to next.args and two variables to next.env, says it ran as next dev and writes its pid to
+// next.pid, then stays.
 function fakeNext(root) {
 	const bin = join(root, "web", "node_modules", ".bin");
 	mkdirSync(bin, { recursive: true });
-	stub(join(bin, "next"), `echo "$@" > "${join(root, "next.args")}"\n${staying(join(root, "next.pid"), ["next dev"])}`);
+	stub(join(bin, "next"), `echo "$@" > "${join(root, "next.args")}"\necho "$AGENTX_DATABASE_URL|$AGENTS_PORT" > "${join(root, "next.env")}"\n${staying(join(root, "next.pid"), ["next dev"])}`);
 }
 
-test("agentx dev opens a tunnel, makes the API token, runs the project's check, the agents and next dev on the ports in agentx.json, and Ctrl-C stops them all", async (t) => {
+test("agentx dev opens a tunnel, makes the API token, runs the project's check, the agents and next dev on the ports in agentx.json, with the database's URL alone of agentx/.env, and Ctrl-C stops them all", async (t) => {
 	const project = createAgent(9);
 	const root = projectRoot(project);
 	// b names no provider, so any login of the project serves it: here the fake provider's key.
 	editSettings(addAgent(project, "b"), ({ defaultProvider, defaultModel, ...settings }) => settings);
 	const [agents, web] = [await freePort(), await freePort()];
 	editConfig(project, (config) => ({ ...config, ports: { agents: "$AGENTS_PORT", web } }));
-	writeFileSync(join(root, "agentx", ".env"), `AGENTS_PORT=${agents}\n`);
+	const database = "postgres://postgres:pw@127.0.0.1:5432/app";
+	writeFileSync(join(root, "agentx", ".env"), `AGENTS_PORT=${agents}\nAGENTX_DATABASE_URL=${database}\n`);
 	mkdirSync(join(root, "deploy"), { recursive: true });
 	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran in $PWD"');
 	fakeNext(root);
@@ -72,6 +74,7 @@ test("agentx dev opens a tunnel, makes the API token, runs the project's check, 
 	assert.equal((await fetch(`http://127.0.0.1:${agents}/health`)).status, 200);
 	assert.equal(readFileSync(join(bin, "ngrok.args"), "utf8"), `http ${agents} --log=stdout\n`);
 	assert.equal(readFileSync(join(root, "next.args"), "utf8"), `dev --port ${web} --hostname 127.0.0.1\n`);
+	assert.equal(readFileSync(join(root, "next.env"), "utf8"), `${database}|\n`);
 
 	// As a terminal's Ctrl-C does: the whole group.
 	process.kill(-dev.child.pid, "SIGINT");

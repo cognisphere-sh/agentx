@@ -29,6 +29,8 @@ export interface ProjectConfig {
 	agents: Record<string, AgentEntry>;
 	/** Each coordinator service's config, by its name: agentx's services are always on, and one of the project's own is on when it is listed. */
 	services?: Record<string, unknown>;
+	/** The web app's database, a postgres:// URL, which the db and pages services share; "$AGENTX_DATABASE_URL" in a new project, and none for the SQLite file. */
+	database?: string;
 	/** Where the coordinator's API server is reached from outside, such as https://agents.example.com, for services that register webhooks; "$AGENTX_PUBLIC_URL" in a new project. */
 	publicUrl?: string;
 	/** The project's time zone, such as "Asia/Kolkata", which the coordinator and every agent run in; null or left out for the machine's. */
@@ -56,8 +58,14 @@ export function projectConfig(agentX: string): ProjectConfig {
 /** The variable that gives the project's public address for one run, over `publicUrl` in agentx.json: `agentx dev` sets it to its tunnel's address, or to nothing. */
 export const publicUrlVariable = "AGENTX_PUBLIC_URL";
 
+/** The variable the web app reads its database's URL from, which `agentx dev` and `agentx server` set to `database` in agentx.json. */
+export const webDatabaseVariable = "AGENTX_DATABASE_URL";
+
 /** Writes `config` to the project's agentx.json. */
 export const saveProjectConfig = (agentX: string, config: ProjectConfig) => writeFileSync(configFile(agentX), `${JSON.stringify(config, null, "\t")}\n`);
+
+/** The Postgres schema of the web app's tables, which its web/lib/db.ts makes: the db and pages services find them there. */
+export const webSchema = "agentx";
 
 /** The folder of agentx/storage/ that is the web app's, with its database: no agent may have its name, as its storage would be the same folder. */
 export const webStorage = "web";

@@ -1,8 +1,8 @@
 ---
 name: pages
-description: How to make a web page for people through the pages service, such as a form, a report or a dashboard, shown by the project's web app at its own link, public or for groups of its users; and how a person's answer from the page reaches you, through a webhook of yours. Read it before you make, change or take down a page, and when an event says a webhook was called from a page.
+description: How to make a web page for people through the pages service, such as a form, a report or a dashboard, shown by the project's web app at its own link, public or for some of its users and groups; and how a person's answer from the page reaches you, through a webhook of yours. Read it before you make, change or take down a page, and when an event says a webhook was called from a page.
 metadata:
-  version: 2
+  version: 3
 ---
 
 # Pages
@@ -14,11 +14,11 @@ When a call says the service is off, or answers 404 for every route, the project
 ## Make one
 
 1. **Read the templates**, with route `templates`. Each has a `name`, a `description` and its `html`. The description says what the template is for, its classes and components, and how a page calls you. Use the `default` template unless another fits better.
-2. **Pick who sees it.** A public page is open to anyone with the link. A private one is open to the web app's admins and to the members of the groups it names; route `groups` lists them, `{ id, name }`. With no group, only admins see it. Make it private unless a person tells you it is for anyone.
+2. **Pick who sees it.** A public page is open to anyone with the link. A private one is open to the web app's admins, to the members of the groups it names, by their `id` from route `groups`, and to the users it names, by the email they sign in with. No route lists the users: name a person whose email a person gave you or a page's event told you, and `put` refuses an email no user has. With neither groups nor users, only admins see it. Make it private unless a person tells you it is for anyone.
 3. **Write the body**: the HTML that goes inside the template, using its kit's classes. No `<html>`, `<head>` or `<body>`: the template has them. Your page's scripts cannot reach the network, nor the web app; they call you only through `window.agentx.webhook`.
-4. **Call route `put`**: `{"title": "Team survey", "html": "<section class=\"card\">...</section>", "public": false, "groups": ["sales"], "webhooks": ["survey"]}`. Add `"template"` for another than `default`, and `"webhooks"`, the webhooks the page may call (below). It answers `{ id, path, url? }`. Give the person `url`, or `path` on the web app's address when there is no `url`.
+4. **Call route `put`**: `{"title": "Team survey", "html": "<section class=\"card\">...</section>", "public": false, "groups": ["sales"], "users": ["ada@example.com"], "webhooks": ["survey"]}`. Add `"template"` for another than `default`, and `"webhooks"`, the webhooks the page may call (below). It answers `{ id, path, url? }`. Give the person `url`, or `path` on the web app's address when there is no `url`.
 
-Keep the `id`: it is how you change the page and take it down. Route `list` lists your pages, each with its `id`, `title`, `public`, `groups`, `webhooks`, `active` and when it was last `updated`.
+Keep the `id`: it is how you change the page and take it down. Route `list` lists your pages, each with its `id`, `title`, `public`, `groups`, `users`, `webhooks`, `active` and when it was last `updated`.
 
 ## Calls from the page
 

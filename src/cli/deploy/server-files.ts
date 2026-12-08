@@ -2,6 +2,7 @@
 // processes, the agents and the web app, and the timer and unit of its backups. Pure, so a test checks them on any machine.
 
 import { basename, dirname, join } from "node:path";
+import { webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
 import { installedCli } from "../project.js";
 import type { Ports } from "./ports.js";
 
@@ -102,9 +103,11 @@ WantedBy=timers.target
 `;
 }
 
-/** The unit of the web app of the project in `root`: next start at `port`, on its build in web/.next. */
-export function webUnit(root: string, node: string, port: number): string {
-	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${port} --hostname 127.0.0.1`, node);
+/** The unit of the web app of the project in `root`: next start at `port`, on its build in web/.next, with the database's URL, `database`, when there is one. */
+export function webUnit(root: string, node: string, port: number, database?: string): string {
+	// systemd reads % as a specifier and C escapes within the quotes, so a URL's %40 and the like are written to come through as they are.
+	const environment = database === undefined ? "" : `\nEnvironment="${webDatabaseVariable}=${database.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%")}"`;
+	return unit(root, "the web app (next start)", join(root, "web"), `"${nextCli(root)}" start --port ${port} --hostname 127.0.0.1`, node, environment);
 }
 
 // A unit that runs `command` in `directory`, with the folder of `node` first on its PATH; one that `lasts` restarts after a crash and starts at boot.

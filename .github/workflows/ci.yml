@@ -15,7 +15,19 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The tests of the web app's database on Postgres run against this one, which the tests must not skip in CI (docs/develop.md).
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      AGENTX_TEST_DATABASE_URL: postgres://agentx:agentx@localhost:5432/postgres
     steps:
+      # The tests' user may make databases and roles, and is no superuser, as Supabase's postgres is not.
+      - run: docker exec ${{ job.services.postgres.id }} psql -U postgres -c "CREATE ROLE agentx LOGIN CREATEDB CREATEROLE PASSWORD 'agentx'"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7

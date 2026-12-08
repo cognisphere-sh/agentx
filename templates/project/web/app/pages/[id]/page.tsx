@@ -1,5 +1,5 @@
 // /pages/<id>: a page an agent made, read from the database at each request, in the app's shell. A public page is for anyone
-// with the link; a private one for admins and the members of the groups it names.
+// with the link; a private one for admins, the users it names and the members of the groups it names.
 import type { Metadata } from "next";
 import { forbidden, notFound, redirect } from "next/navigation";
 import { Icon, icons } from "../../../components/icon.tsx";
@@ -40,7 +40,7 @@ export default async function AgentPage({ params }: Props) {
 					Made by the agent <b>{page.agent}</b>, not part of the app.
 				</span>
 			</p>
-			<PageFrame pageId={page.id} title={page.title} doc={pageDocument(page, await pickedTheme())} />
+			<PageFrame pageId={page.id} title={page.title} doc={await pageDocument(page, await pickedTheme())} />
 		</Shell>
 	);
 }
