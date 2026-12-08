@@ -2,7 +2,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { storageDir } from "./db.ts";
+import { storageDir } from "./storage.ts";
 
 /** A call the coordinator answered with an error, with its status and its reason. */
 export class CoordinatorError extends Error {

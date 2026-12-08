@@ -17,7 +17,7 @@ export default async function NewGroupPage() {
 				<h1 className="title-lg">New group</h1>
 			</div>
 			<div className="stack narrow">
-				<GroupForm action={createGroup} values={{ name: "", members: [], apps: [] }} users={userChoices()} apps={appChoices()} />
+				<GroupForm action={createGroup} values={{ name: "", members: [], apps: [] }} users={await userChoices()} apps={appChoices()} />
 			</div>
 		</>
 	);

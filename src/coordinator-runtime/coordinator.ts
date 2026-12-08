@@ -15,7 +15,7 @@ import { AgentManager } from "./agents/agent-manager.js";
 import { deliverEvent } from "./agents/deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
 import { nameRule } from "../contract/event-and-inbox.js";
-import { configVariables, envValues, publicUrl, resolved } from "./project/config-values.js";
+import { configVariables, databaseUrl, envValues, publicUrl, resolved } from "./project/config-values.js";
 import { loadProjectService, projectServices } from "./services/project-services.js";
 import type { ServiceContext } from "./services/service.js";
 import { ServiceRunner } from "./services/service-runner.js";
@@ -74,8 +74,8 @@ export class Coordinator {
 		const agents = this.serviceAgents();
 		// Read at start, as agentx dev writes agentx/.env after it makes the coordinator.
 		const values = envValues(this.agentX);
-		// Not backup's and ports', which only the CLI reads, so a laptop's agentx serve does not log them.
-		const variables = configVariables({ ...this.config, backup: undefined, ports: undefined });
+		// Not backup's and ports', which only the CLI reads, so a laptop's agentx serve does not log them; nor database's, none being the SQLite file.
+		const variables = configVariables({ ...this.config, backup: undefined, ports: undefined, database: undefined });
 		for (const { name, at } of variables) if (!values[name]) console.error(`${at} in agentx.json has no value: ${name} is not set, in the environment or agentx/.env.`);
 		const token = resolved(this.config.apiToken, values);
 		// A token per agent, new at each start of agentx serve, so an agent's route knows its caller and one agent cannot call as another.
@@ -86,8 +86,9 @@ export class Coordinator {
 		const url = await this.api.listen(port, this.routes, apiToken, tokens);
 		// The bucket's public address, so the web app lets an agent's page show the bucket's public files.
 		writeWebAppApi(this.agentX, url, apiToken, bucketPublicUrl(resolved(this.serviceConfig.bucket ?? {}, values)));
+		const database = databaseUrl(this.agentX, values);
 		// One at a time, in order.
-		for (const runner of this.services) await runner.start(this.contextFor(runner, values));
+		for (const runner of this.services) await runner.start(this.contextFor(runner, values, database));
 		this.api.serve((this.routes = this.routesNow()));
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
@@ -100,11 +101,12 @@ export class Coordinator {
 		return this.agents.map(({ agent, root }) => ({ name: agent, root, storage: centralStorage(root) }));
 	}
 
-	// What the service of `runner` starts with: its config, with the values in `values` it names, and only those.
-	private contextFor(runner: ServiceRunner, values: Record<string, string>): Omit<ServiceContext, "every"> {
+	// What the service of `runner` starts with: its config, with the values in `values` it names, and only those; the web app's `database` if agentx's.
+	private contextFor(runner: ServiceRunner, values: Record<string, string>, database: string | undefined): Omit<ServiceContext, "every"> {
 		return {
 			config: resolved(this.serviceConfig[runner.name] ?? {}, values),
 			agents: this.serviceAgents(),
+			database: Object.hasOwn(this.builtIn, runner.name) ? database : undefined,
 			storage: join(this.agentX, "storage"),
 			publicUrl: this.publicUrl,
 			stopping: () => this.stopping !== undefined,

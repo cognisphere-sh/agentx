@@ -1,6 +1,6 @@
 # Database service
 
-The `db` service runs an agent's SQL on the [web app](../../web-app.md)'s database, `agentx/storage/web/.app.db`, a SQLite file. Each agent reads and writes only the tables `agentx.json` grants it, and no agent changes the schema: the schema is the web app's migrations, checked in. So an agent and the web app work on the same data, such as an app's records, and an agent never sees a password hash or a session.
+The `db` service runs an agent's SQL on the [web app](../../web-app.md)'s database: the SQLite file `agentx/storage/web/.app.db`, or Postgres, such as Supabase's ([which one](../../web-app.md#the-database)). Each agent reads and writes only the tables `agentx.json` grants it, and no agent changes the schema: the schema is the web app's migrations, checked in. So an agent and the web app work on the same data, such as an app's records, and an agent never sees a password hash or a session.
 
 The code is `src/coordinator-runtime/services/db/`. The model's instructions are the [`db` skill](../../../../src/agent-runtime/pi/pi-package/skills/db/SKILL.md). The model calls a route with its [`service` tool](../../agent-runtime/pi-package.md#services), and a workflow with [`ctx.service`](../../agent-runtime/workflows.md#the-script), such as `ctx.service("db", "query", { sql: "SELECT id, title FROM tasks WHERE done = ?", params: [0] })`.
 
@@ -8,7 +8,7 @@ The code is `src/coordinator-runtime/services/db/`. The model's instructions are
 
 1. Make the table in a migration of the web app, in `web/db/migrations/` ([web app](../../web-app.md)), and start the web app, which runs it.
 2. Name it for the agent under `services.db.agents` in `agentx.json`, in `read` or in `write` ([config](#config)).
-3. Start `agentx serve` again. When a grant is wrong, it logs `Service "db" is off` and why.
+3. Start `agentx serve` again. When a grant is wrong, it logs `Service "db" is off` and why. On Postgres, the URL's user needs `CREATEROLE`, as Supabase's `postgres` has, to make the agents' roles ([on Postgres](#on-postgres)).
 
 ## Config
 
@@ -25,12 +25,12 @@ The code is `src/coordinator-runtime/services/db/`. The model's instructions are
 | Key | Default | Meaning |
 |---|---|---|
 | `agents` | `{}` | The agents that use the database, by name. A new project has none, and `agentx init-agent` adds none |
-| `agents.<agent>.read` | `[]` | The tables the agent may read, each by its name. No pattern |
+| `agents.<agent>.read` | `[]` | The tables the agent may read, each by its plain name: letters, digits and `_`, starting with a letter or `_`, with no quotes or spaces. No pattern. On Postgres, a name is a table of the web app's schema, `agentx`, and another schema's is `schema.table`, such as `public.orders` |
 | `agents.<agent>.write` | `[]` | The tables it may read, insert into, update and delete from |
 
-- **A name matches in any case**, as in SQLite: `Tasks` is `tasks`.
+- **A name matches in any case**, as SQLite does, and Postgres for a name made without quotes: `Tasks` is `tasks`.
 - **A table granted that is not there yet** is listed as missing by `tables`, and refused by `query`, until a migration makes it.
-- **A wrong grant leaves the service off** for every agent ([a service that is off](services.md#how-the-coordinator-runs-a-service)): a table whose name starts with `web_`, but `web_user` in `read`; one whose name starts with `sqlite_`; a list of the wrong shape; or an agent the coordinator does not run. The web app's `web_` tables hold its sessions, password hashes, groups and pages, so no agent reads them or writes them through this service; `web_user` says who the users are. An agent makes pages through the [pages service](pages.md).
+- **A wrong grant leaves the service off** for every agent ([a service that is off](services.md#how-the-coordinator-runs-a-service)): a name that is not plain; a table of the web app's whose name starts with `web_`, but `web_user` in `read`; one whose name starts with `sqlite_`; one of Postgres's own schemas, `pg_` or `information_schema`; a list of the wrong shape; or an agent the coordinator does not run. The web app's `web_` tables hold its sessions, password hashes, groups and pages, so no agent reads them or writes them through this service; `web_user` says who the users are. On Postgres, the service checks the table Postgres finds by the name too, and logs and leaves out one of these, which `tables` then does not list. An agent makes pages through the [pages service](pages.md).
 
 ## Routes
 
@@ -38,16 +38,20 @@ Each is an `agent` route, under `/services/db/`. A call the service refuses answ
 
 | Route | Body | Answers |
 |---|---|---|
-| `tables` | nothing | `{ tables, missing }`. `tables`: each table the agent may use that the database has, with its `name`, `access`, `read` or `write`, and `sql`, its `CREATE TABLE` statement. `missing`: the names granted that it does not have |
-| `query` | `sql`, one statement; `params`, a list for each `?` or an object for each `:name`, `@name` or `$name` | `{ rows }` for a statement that returns rows, such as a `SELECT` or one with `RETURNING`, at most 1000 and 32 MB of JSON, with `more: true` when there are more; else `{ changes, lastInsertRowid }` |
+| `tables` | nothing | `{ database, tables, missing }`. `database`: `sqlite` or `postgres`. `tables`: each table the agent may use that the database has, with its `name`, `access`, `read` or `write`, and `sql`, its `CREATE TABLE` statement: SQLite's own, or on Postgres one made from its catalog, with the columns, their types and defaults, and the keys and checks. `missing`: the names granted that it does not have |
+| `query` | `sql`, one statement; `params`: on SQLite a list for each `?` or an object for each `:name`, `@name` or `$name`; on Postgres a list for `$1`, `$2` and on | `{ rows }` for a statement that returns rows, such as a `SELECT` or one with `RETURNING`, at most 1000 and 32 MB of JSON, with `more: true` when there are more; else `{ changes }`, with `lastInsertRowid` on SQLite: on Postgres, `RETURNING id` gives an id |
 
-A value in `params` is text, a number or `null`. In an answer, a whole number past 2^53 is its digits as text, and a blob is `{ base64 }`.
+A value in `params` is text, a number or `null`. In an answer, a whole number past 2^53 is its digits as text, and a blob, or a `bytea`, is `{ base64 }`. On Postgres, a `numeric` is text, a date or a time is as Postgres writes it, and `json` is JSON.
 
 ## How it works
 
+The database is the web app's, as `database` in `agentx.json` names it: the service never makes it. Each statement is a transaction of its own, on either.
+
+### On SQLite
+
 **The file** is the web app's: it makes it and runs its migrations when it starts. Until it is there, every call answers 400: the web app has not made its database yet, and a person starts it once.
 
-**A process per call, one at a time.** Each call runs in a process of its own, `run-sql.ts`, in the queue of [the web app's database](services.md#the-web-apps-database), which the pages service's writes share. A call that runs over 10 s is killed, and answers 400: the statement ran over 10 s and was stopped. Each statement is a transaction of its own.
+**A process per call, one at a time.** Each call runs in a process of its own, `run-sql.ts`, in the queue of [the web app's database](services.md#the-web-apps-database), which the pages service's writes share. A call that runs over 10 s is killed, and answers 400: the statement ran over 10 s and was stopped.
 
 **The connection** of a `query` has SQLite's defensive mode, which keeps a statement from corrupting the file. Its length limit is 16 MB: no text or blob a statement makes or reads is larger, so a value such as `zeroblob(1e9)` cannot fill the process's memory. `tables` opens the file read-only.
 
@@ -63,15 +67,55 @@ Everything else is refused: a schema change (`CREATE`, `ALTER`, `DROP`, an index
 
 **One statement.** SQLite compiles only the first statement of a text and leaves the rest. So what follows it may hold only spaces, comments and semicolons; else the call is refused before anything runs.
 
+### On Postgres
+
+**A role per agent.** At each start of `agentx serve`, the service, as the URL's user, gives each agent in `agents` a login role of its own (`pg-roles.ts`), and drops those of agents no longer there. A role's name is `agentx_<a hash of the database's name>_<agent>`, so two projects on one server keep theirs apart; one longer than Postgres's 63 bytes is cut, with a hash of the agent's name. The service makes the role when it is missing, or takes back all it had, its privileges and what it made (`DROP OWNED BY`, which Postgres lets only a member of the role run, so the URL's user becomes one). Then it gives the role a new random password, which only the coordinator's memory holds, sent as SCRAM's verifier, so no log of the server's has it, and grants it:
+
+| What | Which |
+|---|---|
+| `USAGE` | On `agentx`, and on the schema of each table granted |
+| `SELECT` | On each table to read |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | On each table to write, and `USAGE` on its sequences, such as a `serial` column's |
+| Settings | `statement_timeout` 10 s, `lock_timeout` 5 s, `search_path` `agentx` |
+
+Nothing else: no `CREATE` on any schema, so no schema change. A table that the database has not yet is granted at the agent's next call once a migration has made it. A database that does not answer as `agentx serve` starts, such as one still starting, leaves the service on: it logs why, and makes the roles at the next call, which answers 503 until the database answers ([on Postgres](services.md#the-web-apps-database)), one try at a time. A URL's user without `CREATEROLE`, or a login the database refuses (SQLSTATE class 28), such as a wrong password, is the project's to fix, and the service does not try again: found as `agentx serve` starts, it leaves the service off, and says why; found at a call, as the database did not answer at the start, that call and every one after answer 503 with why, and that a person fixes it, then starts `agentx serve` again. With no agent in `agents`, as in a new project, the service makes no connection.
+
+**A call** runs on a pool of the agent's own connections (`pg-sql.ts`), as its role, so the database itself holds it to its grant, in a subquery, a function or `query_to_xml` as anywhere, but a `SECURITY DEFINER` function ([limits](#limits)); and it cannot become another role. The service sends only a statement whose first word, after comments, white space and opening parentheses, is `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `WITH`, `VALUES` or `TABLE`: it refuses any other before it runs, such as `BEGIN`, `SET`, `DO`, `CALL`, `EXPLAIN`, `COPY` or `LISTEN`, as a `DO` block could catch the deadline's cancel and run on. Each call is a transaction the service opens: the statement goes with the extended protocol, which takes one statement only, and its rows come through a cursor, in one read of 1001 at most, one past the cap. It rolls back and refuses one that Postgres reports as another command than `SELECT`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`, and one that made a large object, which would stay outside any table; it commits the rest. Then `DISCARD ALL` resets the connection, so nothing a statement set outlives its call: a temporary table, a setting such as one `set_config` made, an advisory lock.
+
+**The deadline.** The server stops a statement at 10 s, by the role's `statement_timeout`. Postgres reads the setting anew at each read of a cursor, which is why the rows come in one read: so a statement that sets it to 0 does not lift it for itself. A call still running at 11 s, or whose answer passes 64 MB as it comes, such as one huge value, the service ends: `pg_terminate_backend`, so the server rolls it back, unless it had committed, and frees its locks, then the connection. When the end comes as the statement commits, the call answers that whether its change was made is not known, so the agent reads before it writes again. Neither stops a statement inside a built-in that never checks for a cancel, such as the distance between two long paths: it runs until it is done, holding its locks, whether `agentx serve` runs or not.
+
+**No queue.** Postgres locks rows, not the database, so the calls run side by side, each agent's and the web app's. A statement waits 5 s at most for another's lock, then fails.
+
+**`tables`** reads Postgres's catalog on the service's own connection, as the URL's user.
+
 ## Limits
 
-- **The grants hold against an agent's calls** to the service, not against an agent that sets out to open the file itself ([an agent runs as the coordinator's OS user](services.md#limits)).
-- **What SQLite does for a statement is held to the agent's grant**: a trigger's work, and a foreign key's check or action. An insert into a table whose foreign key names `web_user` needs `web_user` in `read`. A delete from a table that another table's foreign key names needs that table too. A trigger that writes a table the agent may not write refuses the statement that fires it.
-- **10 s a call.** A statement that needs longer is stopped every time: make it do less, such as with a `WHERE` on an indexed column.
-- **An agent's slow write delays the web app's.** A write holds the write lock while it runs, up to 10 s, so a person's sign-in or save waits for it, and then gets the lock in [the pause](services.md#the-web-apps-database). Checked with two slow writes back to back, from one agent or two: the web app's write waits for the first only, not for both.
-- **The agents' calls wait for each other**, and for the pages service's writes. Each slow call ahead of one delays it, by up to 10 s and the pause, so a call behind a dozen slow ones can outlast the [120 s an agent gives a call](../../contract.md#a-call-to-the-coordinator) and fail on the agent's side, though it still runs.
-- **1000 rows and 32 MB of JSON a call.** Page a larger result with `LIMIT` and `OFFSET`. A single row over 32 MB is refused.
-- **No value over 16 MB**, even one the web app wrote: a query that reads one is refused.
-- **A `WITH` table must be read by a column.** SQLite names to the authorizer a table a query reads no column of, such as `r` in `SELECT count(*) FROM r`, without saying it is a `WITH` table, so the authorizer refuses it unless it is granted, and the answer says to read it by a column. `SELECT count(n) FROM r` works.
+- **The grants hold against an agent's calls** to the service, not against an agent that sets out to open the file, or to read the URL, itself ([an agent runs as the coordinator's OS user](services.md#limits)).
+- **10 s a call.** A statement that needs longer is stopped: make it do less, such as with a `WHERE` on an indexed column. On Postgres, but for one inside a built-in that never checks for a cancel ([the deadline](#on-postgres)).
+- **1000 rows and 32 MB of JSON a call.** Page a larger result with `LIMIT` and `OFFSET`. A single row over 32 MB is refused, and on Postgres so is an answer whose first 1001 rows pass 64 MB as the server sends them.
 - **No blob goes in**, as `params` are JSON; one comes out as base64.
 - **No transaction spans two calls.** A change that must be whole is one statement, such as an `INSERT ... SELECT` or an `UPDATE` with a subquery.
+
+On SQLite:
+
+- **What SQLite does for a statement is held to the agent's grant**: a trigger's work, and a foreign key's check or action. An insert into a table whose foreign key names `web_user` needs `web_user` in `read`. A delete from a table that another table's foreign key names needs that table too. A trigger that writes a table the agent may not write refuses the statement that fires it.
+- **An agent's slow write delays the web app's.** A write holds the write lock while it runs, up to 10 s, so a person's sign-in or save waits for it, and then gets the lock in [the pause](services.md#the-web-apps-database). Checked with two slow writes back to back, from one agent or two: the web app's write waits for the first only, not for both.
+- **The agents' calls wait for each other**, and for the pages service's writes. Each slow call ahead of one delays it, by up to 10 s and the pause, so a call behind a dozen slow ones can outlast the [120 s an agent gives a call](../../contract.md#a-call-to-the-coordinator) and fail on the agent's side, though it still runs.
+- **No value over 16 MB**, even one the web app wrote: a query that reads one is refused.
+- **A `WITH` table must be read by a column.** SQLite names to the authorizer a table a query reads no column of, such as `r` in `SELECT count(*) FROM r`, without saying it is a `WITH` table, so the authorizer refuses it unless it is granted, and the answer says to read it by a column. `SELECT count(n) FROM r` works.
+
+On Postgres:
+
+- **A foreign key's check and action run as the table's owner**, not the agent: an insert into a table whose key names `web_user` needs no grant of `web_user`, and a delete cascades into, or sets null in, a table the agent may not write. A trigger runs as the agent, unless its function is `SECURITY DEFINER`.
+- **What Postgres gives `PUBLIC`, the role has too**: reading the catalog, a temporary table, gone after the call, `pg_notify`, an advisory lock for the call, and any function in a schema `PUBLIC` may use.
+- **`pg_logical_emit_message`**, which `PUBLIC` may run, lets any role write WAL that outlives the call, even one that is refused.
+- **Many notifications make a long commit.** A statement that queues many, with `pg_notify`, can make its commit run past the deadline, holding its locks: seen on Postgres 15; on Supabase's image the same statement was quick.
+- **A refused large object still takes disk.** Its data is written before the rollback, and takes disk until vacuum reuses it: the files do not shrink.
+- **A `SECURITY DEFINER` function runs as its owner**, past the agent's grant, and `PUBLIC`, so every agent, may run a function unless its owner revokes it. At each start the service logs each one outside `pg_catalog` that an agent's role may run, with the `REVOKE EXECUTE ... FROM PUBLIC` for a migration: on the function, or the procedure, when the role may call it by name, in a schema it may use, or through an operator in such a schema, or a cast; on the aggregate, when an aggregate in such a schema runs it, as an aggregate's functions run with its owner's right to. It revokes nothing itself, and logs no other way to one, such as a domain's `CHECK`, a default or an index's expression: a migration that makes a `SECURITY DEFINER` function revokes `EXECUTE` on it from `PUBLIC`. Supabase's image has none a new role may run.
+- **A `SELECT ... INTO` a temporary table** runs, as Postgres reports it as a `SELECT`, and its table is gone after the call.
+- **The rule on the web app's `web_` tables is on the name** that `agentx.json` grants: a view over them that it names reads them. On Supabase, a table of Supabase's own schemas that the URL's user may grant, such as `vault.secrets`, is granted when named.
+- **`dblink`, when installed**, connects a role that is no superuser only with a password, and an agent has none: checked on Postgres 15 with it in `public`, and on Supabase's image, where it is in `extensions`, which a new role cannot use.
+- **A table the URL's user may not grant**, as it neither owns it nor has it `WITH GRANT OPTION`, is left out of the grant, and the service logs it.
+- **One `agentx serve` per database.** Each start gives the roles new passwords, and drops those of agents it does not run, so a second coordinator on the same database, such as `agentx dev` against the server's, fails the first's calls until the first starts again.
+- **A direct connection.** The service needs one: the roles log in at the URL's host, and were not checked through a pooler, such as Supabase's session pooler, which names a user `<role>.<project>`.
+- **With no agent in `agents`** the service does not connect, so the roles of agents granted before stay, with their grants, and a password no coordinator holds, until a start that grants one.

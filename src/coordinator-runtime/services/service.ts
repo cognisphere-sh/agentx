@@ -18,6 +18,11 @@ export interface ServiceContext {
 	agents: ServiceAgent[];
 	/** The project's central storage folder, `agentx/storage/`, where a service keeps what is the project's, in a file whose name starts with a dot. */
 	storage: string;
+	/**
+	 * The web app's database when it is Postgres: its postgres:// URL, `database` in agentx.json, password and all; undefined for the SQLite file. Given
+	 * to agentx's own services only, such as db and pages, never to a project's.
+	 */
+	database?: string;
 	/** The project's public address, `publicUrl` in agentx.json, for a service that tells an external service where to send. */
 	publicUrl?: string;
 	/** Whether the coordinator is stopping: the agents drain, and the services still run. */

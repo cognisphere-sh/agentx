@@ -1,5 +1,5 @@
 "use client";
-// The form to add a user or change one: name, email, a first password for a new one, admin, and groups.
+// The form to add a user or change one: name, email, a first password for a new one, admin, groups and their own apps.
 import Link from "next/link";
 import { useState } from "react";
 import { type Choice, Choices, Status, useFormAction } from "../../../components/form.tsx";
@@ -7,18 +7,20 @@ import type { FormState } from "../../../lib/form.ts";
 import { minPasswordLength } from "../../../lib/password.ts";
 
 /** The values the form starts with. */
-export type UserValues = { id?: string; name: string; email: string; isAdmin: boolean; groups: string[] };
+export type UserValues = { id?: string; name: string; email: string; isAdmin: boolean; groups: string[]; apps: string[] };
 
 /** Adds a user, or changes one when values has an id. */
 export function UserForm({
 	action,
 	values,
 	groups,
+	apps,
 	self,
 }: {
 	action: (state: FormState, form: FormData) => Promise<FormState>;
 	values: UserValues;
 	groups: Choice[];
+	apps: Choice[];
 	/** The admin is editing themselves, so the admin role stays. */
 	self?: boolean;
 }) {
@@ -79,6 +81,14 @@ export function UserForm({
 						There are no groups yet. Make them in <Link href="/settings/groups">Groups</Link>.
 					</>
 				}
+			/>
+			<Choices
+				legend="Apps"
+				name="apps"
+				choices={apps}
+				checked={values.apps}
+				hint={admin ? "Admins open every app." : "They open these too, besides their groups' apps."}
+				empty="There are no apps to give yet. A developer adds them in app.config.ts."
 			/>
 			<Status state={state} />
 			<div className="actions">

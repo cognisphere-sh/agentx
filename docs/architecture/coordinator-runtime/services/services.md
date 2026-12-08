@@ -18,7 +18,7 @@ They start in this order, and each has a doc of its own:
 | [api](api.md) | Calls to outside APIs that need a secret, which it never holds |
 | [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download one until they expire |
 | [db](db.md) | SQL on the web app's database, on the tables `agentx.json` grants it, and no schema change |
-| [pages](pages.md) | Web pages it makes from the web app's templates, public or for groups of users, which call its webhooks |
+| [pages](pages.md) | Web pages it makes from the web app's templates, public or for groups and users, which call its webhooks |
 
 ## The contract
 
@@ -38,6 +38,7 @@ The context is all a service is given:
 | `agents` | The agents the coordinator runs: each one's name, directory and storage folder |
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
 | `publicUrl` | The project's address from outside, when it has one |
+| `database` | The web app's database's `postgres://` URL, password and all, when it is Postgres ([the web app's database](#the-web-apps-database)). Only agentx's own services get it, not a project's |
 | `stopping()` | Whether `agentx serve` is stopping: the agents drain, and the services still run |
 | `deliver(agent, event, files?, sentAt?)` | Puts an event into an agent's inbox and returns its id ([delivering](../agents.md#delivering-an-event)). The event gets the fact `agentX-Service: <name>`, so no sender can claim a service sent it. Its `key` is the service's own id for what it delivers, so the same thing delivered twice is one event. A file is a path, or a name with its content |
 | `every(ms, work)` | Runs `work` every `ms` until the service stops |
@@ -72,12 +73,21 @@ A route that takes a file from an agent, such as one to send or to upload, takes
 
 ### The web app's database
 
-The db and pages services read and write the [web app](../../web-app.md)'s SQLite file the same way (`web-db.ts`), and the coordinator holds no connection to it.
+The db and pages services read and write the [web app](../../web-app.md)'s database the same way: the SQLite file, or Postgres when `database` in `agentx.json` has a URL ([which one](../../web-app.md#the-database)). The coordinator gives them the URL as `database`.
+
+**On SQLite** (`web-db.ts`) the coordinator holds no connection to the file.
 
 - **A process per call.** Each call runs in a Node process of its own (`child-process.ts`), which opens the file, runs the call and closes it. `node:sqlite` cannot stop a statement once it runs, in the coordinator's process or in a worker thread, so a call that runs over 10 s is killed instead; SQLite rolls back what it had not committed. An agent's SQL runs in the db service's script, `run-sql.ts`, under its grant; a service's own statements, such as the pages service's, in `run-statements.ts`, in one transaction.
 - **The file** is the web app's: a process never makes it, and answers that the web app has not made its database yet, so a person starts the web app once. It opens it with foreign keys on, as the web app does, and a write waits up to 5 s for another, such as the web app's, to end.
 - **One queue.** Every db call, and each write of the pages service (`put`, `activate`, `deactivate`), runs one at a time, in the order they came, so the coordinator holds SQLite's one write lock for one call at most. The pages service's reads (`groups`, `list`) do not wait in it. A writer that waits, such as the web app, only polls for the lock, so after a call that ran 1 s or more the next waits 0.5 s, in which that writer takes it.
 - **The timings hold each other up.** The web app waits 15 s for a write ([its database](../../web-app.md#the-database)), longer than a call may run, 10 s, which is longer than a call waits for the web app's write, 5 s.
+
+**On Postgres** (`web-pg.ts`) a call runs in the coordinator's process: Postgres stops a statement itself, and a writer waits for the rows another writes, not for the whole database, so there is no queue.
+
+- **A pool per service**, of the URL's user, at most a few connections, opened at the first call. Each connection finds the web app's tables in its schema, `agentx`, by their names, and the server stops a statement of it at 10 s, which a route answers as a call that ran too long. Opening one waits 10 s at most, as the services start one at a time.
+- **A table or the schema not there yet** answers, as on SQLite, that the web app has not made its database yet.
+- **A database that does not answer**, such as one down or still starting, answers 503: the web app's database did not answer, why, and to try again. The next call connects again.
+- An agent's SQL runs as a role of its own, not as the URL's user ([db](db.md#on-postgres)).
 
 ### The agents a config names
 
@@ -122,7 +132,7 @@ The store is `agentx/storage/.<service>-secrets.json`, one file per service, rea
 
 ## Limits
 
-- **What a service keeps from an agent holds against the agent's calls, not against an agent that sets out to read.** Until sandboxes, an agent runs as the coordinator's OS user, so it can read `agentx/.env`, the stores in `agentx/storage/` and the web app's database, as any file of that user.
+- **What a service keeps from an agent holds against the agent's calls, not against an agent that sets out to read.** Until sandboxes, an agent runs as the coordinator's OS user, so it can read `agentx/.env`, the stores in `agentx/storage/` and the web app's database, as any file of that user; on Postgres, the URL with its password in `agentx/.env`.
 - **A project's service runs in the coordinator's process.** Its config limits what the context gives it, not what it can read. An error it throws outside its hooks, its routes and `every`, such as in a timer of its own, ends `agentx serve`.
 - **Whoever has a secret's link can submit a value**, until it is used or a day has passed. The agent has the link too, so nothing proves a person submitted.
 - **A service that names an agent the coordinator does not run does not start**: so it is with Composio, Telegram, the api, db and pages services, for every agent.

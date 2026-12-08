@@ -1,10 +1,10 @@
-// Who is signed in and which apps they may open, through their groups. Every page, server action and route handler checks through here.
+// Who is signed in and which apps they may open, granted to them or to their groups. Every page, server action and route handler checks through here.
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { type App, apps } from "../app.config.ts";
 import { auth } from "./auth.ts";
-import { groupAppIds } from "./groups.ts";
+import { grantedAppIds } from "./groups.ts";
 
 /** The signed-in person. */
 export type User = { id: string; name: string; email: string; isAdmin: boolean };
@@ -44,13 +44,13 @@ export async function requireAdmin(): Promise<User> {
 /** The signed-in user, when they may open the app of this id; else they go to the launcher. */
 export async function requireApp(appId: string): Promise<User> {
 	const user = await requireUser();
-	if (!userApps(user).some((app) => app.id === appId)) redirect("/");
+	if (!(await userApps(user)).some((app) => app.id === appId)) redirect("/");
 	return user;
 }
 
-/** The apps a user may open: all of them for an admin, else those their groups open, never an admin-only one. */
-export function userApps(user: User): App[] {
+/** The apps a user may open: all of them for an admin, else those granted to them or their groups, never an admin-only one. */
+export async function userApps(user: User): Promise<App[]> {
 	if (user.isAdmin) return apps;
-	const granted = groupAppIds(user.id);
+	const granted = await grantedAppIds(user.id);
 	return apps.filter((app) => !app.adminOnly && granted.includes(app.id));
 }

@@ -1,6 +1,7 @@
-// The coordinator's way to the web app's database, which the db and pages services share: each call runs in a Node process of its own, killed at a
-// deadline (child-process.ts), as node:sqlite cannot stop a statement, so one that never ends in the coordinator's process would hold it, and every
-// service, for good. The process opens the file with openWebDb; a call that may write waits its turn in one queue.
+// The coordinator's way to the web app's database when it is the SQLite file, which the db and pages services share (web-pg.ts is Postgres's): each
+// call runs in a Node process of its own, killed at a deadline (child-process.ts), as node:sqlite cannot stop a statement, so one that never ends in
+// the coordinator's process would hold it, and every service, for good. The process opens the file with openWebDb; a call that may write waits its
+// turn in one queue.
 //
 // The timings hold each other up: the web app's write waits 15 s for the lock (web/lib/db.ts), longer than a call may run, 10 s, so it outlasts any
 // call; a call's statement waits 5 s for the web app's write; and after a slow call the next waits 0.5 s, in which the web app's write gets the lock.

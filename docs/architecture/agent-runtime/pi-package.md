@@ -300,7 +300,7 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 | `composio` | Composio through the `service` tool: finding a tool, loading its schema, running it, connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
 | `db` | Reading and writing the web app's database through the `db` service: its tables first, one statement a call with parameters, what it may not do, and asking the developer for a grant or a migration |
 | `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
-| `pages` | Making a web page for people through the `pages` service, such as a form or a report: the templates and groups first, public or private, a webhook for a person's calls from it, changing it by its id, taking it down, and no secret in a page |
+| `pages` | Making a web page for people through the `pages` service, such as a form or a report: the templates and groups first, public or private for groups and users, a webhook for a person's calls from it, changing it by its id, taking it down, and no secret in a page |
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
 | `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, a broken entry, and polling a service with a schedule and a workflow |
 | `telegram` | Answering a person on Telegram with the `service` tool: messages, files, and questions with buttons |

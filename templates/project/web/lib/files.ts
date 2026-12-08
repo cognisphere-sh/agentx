@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CoordinatorError, callCoordinator } from "./coordinator.ts";
-import { storageDir } from "./db.ts";
+import { storageDir } from "./storage.ts";
 
 /** The folder whose files the bucket takes, agentx/storage/web/files/. */
 export const filesDir = join(storageDir, "files");

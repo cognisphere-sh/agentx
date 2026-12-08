@@ -1,6 +1,7 @@
-// Settings > Users: everyone who can sign in, their role, whether they are active and their groups.
+// Settings > Users: everyone who can sign in, their role, whether they are active, their groups and the apps given to them alone.
 import type { Metadata } from "next";
 import Link from "next/link";
+import { apps } from "../../../app.config.ts";
 import { Icon, icons } from "../../../components/icon.tsx";
 import { requireAdmin } from "../../../lib/access.ts";
 import { groupNames } from "../../../lib/groups.ts";
@@ -12,8 +13,9 @@ export const metadata: Metadata = { title: "Users" };
 /** The list: a table on a wide screen, cards on a narrow one. */
 export default async function UsersPage() {
 	await requireAdmin();
-	const users = listUsers();
-	const groups = groupNames();
+	const users = await listUsers();
+	const groups = await groupNames();
+	const appNames = new Map(apps.map((app) => [app.id, app.name]));
 	return (
 		<>
 			<div className="page-head">
@@ -21,7 +23,7 @@ export default async function UsersPage() {
 					<h1 className="title-lg">
 						Users <span className="count">{users.length}</span>
 					</h1>
-					<p className="caption">Who can sign in, and the groups each person is in.</p>
+					<p className="caption">Who can sign in, the groups each person is in, and the apps given to them alone.</p>
 				</div>
 				<Link href="/settings/users/new" className="button primary">
 					<Icon d={icons.plus} size={18} />
@@ -37,6 +39,7 @@ export default async function UsersPage() {
 							<th scope="col">Role</th>
 							<th scope="col">Status</th>
 							<th scope="col">Groups</th>
+							<th scope="col">Apps</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -56,6 +59,9 @@ export default async function UsersPage() {
 								</td>
 								<td data-label="Groups" className="muted">
 									{user.groups.map((id) => groups.get(id)).filter(Boolean).join(", ") || "None"}
+								</td>
+								<td data-label="Apps" className="muted">
+									{user.apps.map((id) => appNames.get(id)).filter(Boolean).join(", ") || "None"}
 								</td>
 							</tr>
 						))}

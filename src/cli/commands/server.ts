@@ -3,10 +3,11 @@
 // A systemd timer backs up agentx/storage/ to a bucket.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
+import { databaseUrl, publicUrl } from "../../coordinator-runtime/project/config-values.js";
+import { webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { confirmed } from "../confirmed.js";
 import { projectAgentX } from "../project.js";
@@ -97,12 +98,15 @@ async function start(agentX: string, agents: string, web: string, backup: string
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "check");
 	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");
-	// Into web/.next, which the running app serves: its pages may fail until it starts again on the new build.
-	if (spawnSync(nextCli(root), ["build"], { cwd: join(root, "web"), stdio: "inherit" }).status !== 0) throw new Error("The web app's build failed: nothing was started again.");
+	const database = databaseUrl(agentX);
+	// Into web/.next, which the running app serves: its pages may fail until it starts again on the new build. With the database the app
+	// starts with, as the build loads its code; an empty one is the SQLite file.
+	const env = { ...process.env, [webDatabaseVariable]: database ?? "" };
+	if (spawnSync(nextCli(root), ["build"], { cwd: join(root, "web"), env, stdio: "inherit" }).status !== 0) throw new Error("The web app's build failed: nothing was started again.");
 	mkdirSync(dirname(unitFile(agents)), { recursive: true });
 	const units: [string, string][] = [
 		[`${agents}.service`, agentsUnit(root, process.execPath)],
-		[`${web}.service`, webUnit(root, process.execPath, ports.web)],
+		[`${web}.service`, webUnit(root, process.execPath, ports.web, database)],
 	];
 	if (settings !== undefined) units.push([`${backup}.service`, backupUnit(root, process.execPath)], [timer, backupTimer(root, settings.everyHours)]);
 	const removed = settings === undefined && timed;
@@ -112,7 +116,11 @@ async function start(agentX: string, agents: string, web: string, backup: string
 		console.log(`${backupsOff} Their timer is removed.`);
 	}
 	const changed = units.filter(([name, text]) => !(existsSync(unitFile(name)) && readFileSync(unitFile(name), "utf8") === text));
-	for (const [name, text] of changed) writeFileSync(unitFile(name), text);
+	// Readable by the project's user alone, as the web app's unit holds the database's password.
+	for (const [name, text] of changed) {
+		writeFileSync(unitFile(name), text, { mode: 0o600 });
+		chmodSync(unitFile(name), 0o600);
+	}
 	if (changed.length > 0 || removed) systemctl("daemon-reload");
 	systemctl("enable", "--quiet", web, agents);
 	systemctl("restart", web);

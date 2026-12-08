@@ -42,6 +42,15 @@ export function publicUrl(agentX: string): string | undefined {
 	return typeof url === "string" && url !== "" ? url.replace(/\/$/, "") : undefined;
 }
 
+/**
+ * The web app's database in `agentX`, a postgres:// URL: `database` in agentx.json, with its "$NAME" from `values`, by default the environment and
+ * agentx/.env; undefined for the SQLite file.
+ */
+export function databaseUrl(agentX: string, values = envValues(agentX)): string | undefined {
+	const url = resolved(projectConfig(agentX).database, values);
+	return typeof url === "string" && url !== "" ? url : undefined;
+}
+
 // Each variable that `config` names in its objects and lists, with where, as a dotted path with each item's index, such as `chats[1]`.
 function variablesIn(config: unknown, at: string): { name: string; at: string }[] {
 	const name = variableOf(config);

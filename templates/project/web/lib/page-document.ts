@@ -108,7 +108,7 @@ function policy(): string {
 
 // Read at each request, so a changed page or template shows at once.
 /** The whole HTML document of a page, for its frame's srcdoc, in the theme picked, else the system's. */
-export function pageDocument(page: Page, theme: "light" | "dark" | undefined): string {
+export async function pageDocument(page: Page, theme: "light" | "dark" | undefined): Promise<string> {
 	if (!templateName.test(page.template)) throw new Error(`The page ${page.id} names the template "${page.template}", which is not a template's name.`);
 	// The template's first comment is for the agents (pages service), not the viewer.
 	let template = readFileSync(join(templatesDir, `${page.template}.html`), "utf8").replace(/^(\s*<!doctype[^>]*>)?\s*<!--[\s\S]*?-->/i, "$1");
@@ -117,7 +117,7 @@ export function pageDocument(page: Page, theme: "light" | "dark" | undefined): s
 	const css = ["theme.css", "base.css"].map((file) => readFileSync(join(root, "app", file), "utf8")).join("") + readFileSync(join(templatesDir, "kit.css"), "utf8");
 	const parts: Record<string, string> = {
 		title: escapeHtml(page.title),
-		body: pageHtml(page.id),
+		body: await pageHtml(page.id),
 		theme: `<style>${css}</style>`,
 		bridge: `<script>${bridge}</script>`,
 	};

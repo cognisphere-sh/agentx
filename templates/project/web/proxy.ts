@@ -18,12 +18,12 @@ function matches(pathname: string, path: string): boolean {
 }
 
 /** Lets the request through, sends it to sign in, or answers an agent's page that is not there with the 404. */
-export function proxy(request: NextRequest): NextResponse {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
 	const { pathname, search } = request.nextUrl;
 	// notFound() in app/pages/[id]/page.tsx would answer it with Next's bare error document, painted by JavaScript; a path no
 	// route has is the 404 page served whole, with the theme and the CSS, to a link followed in the app too. An id is URL-safe.
 	const page = pathname.match(/^\/pages\/([^/]+)$/);
-	if (page && !pageIsOn(page[1])) {
+	if (page && !(await pageIsOn(page[1]))) {
 		const notFound = request.nextUrl.clone();
 		notFound.pathname = `${pathname}/not-found`;
 		return NextResponse.rewrite(notFound);

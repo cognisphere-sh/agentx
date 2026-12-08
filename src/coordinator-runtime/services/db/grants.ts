@@ -1,11 +1,13 @@
 // The tables each agent may use in the web app's database, as services.db in agentx.json grants them, and SQLite's authorizer that holds an agent's
-// statement to them: it reads only the tables it may read, writes only those it may write, and changes no schema.
+// statement to them: it reads only the tables it may read, writes only those it may write, and changes no schema. On Postgres, the agent's role
+// holds it to them (pg-roles.ts).
 
 import { constants } from "node:sqlite";
 import { isObject } from "../../project/config-values.js";
+import { webSchema } from "../../project/project-config.js";
 import { agentEntries } from "../shared/service-agents.js";
 
-/** The tables an agent may read and write, by their names in lower case, as SQLite matches them. Write implies read. */
+/** The tables an agent may read and write, by their names in lower case, as SQLite and Postgres match them; on Postgres, `schema.table` for another schema's. Write implies read. */
 export interface Grant {
 	read: Set<string>;
 	write: Set<string>;
@@ -29,15 +31,32 @@ export function grantsOf(config: unknown, running: string[]): Map<string, Grant>
 		if (!isObject(entry) || !tableList(read) || !tableList(write)) throw new Error(`${where} is ${entryShape}, each table by its name.`);
 		const grant = { read: new Set(read.map(lower)), write: new Set(write.map(lower)) };
 		for (const table of [...grant.read, ...grant.write]) {
-			if (table.startsWith("sqlite_")) throw new Error(`${where} names "${table}", which is SQLite's own: the tables route lists an agent's tables.`);
-			if (table.startsWith("web_") && (table !== readableWeb || grant.write.has(table))) {
-				throw new Error(`${where} names "${table}": the web app's own tables, which hold sign-in, access and pages, are never granted, but ${readableWeb} to read.`);
+			// Postgres reads a quoted, spaced or longer name its own way, so "web_session" in quotes would get past the rules below.
+			if (!plainName.test(table)) {
+				throw new Error(`${where} names "${table}", which is not a plain name: letters, digits and _, starting with a letter or _, and on Postgres its schema before a dot, such as public.orders.`);
 			}
+			const dot = table.lastIndexOf(".");
+			const [schema, bare] = dot < 0 ? [webSchema, table] : [table.slice(0, dot), table.slice(dot + 1)];
+			const why = neverGranted(schema, bare, grant.write.has(table));
+			if (why !== undefined) throw new Error(`${where} names "${table}"${why}.`);
 		}
 		for (const table of grant.write) grant.read.add(table);
 		grants.set(agent, grant);
 	}
 	return grants;
+}
+
+/**
+ * Why no agent is granted `table` of `schema`, to write when `write`, to follow its name in a message: SQLite's or Postgres's own, or the web
+ * app's, but web_user to read; undefined for any other.
+ */
+export function neverGranted(schema: string, table: string, write: boolean): string | undefined {
+	if (table.startsWith("sqlite_")) return ", which is SQLite's own: the tables route lists an agent's tables";
+	if (schema.startsWith("pg_") || schema === "information_schema") return ", which is Postgres's own: the tables route lists an agent's tables";
+	if (schema === webSchema && table.startsWith("web_") && (table !== readableWeb || write)) {
+		return `: the web app's own tables, which hold sign-in, access and pages, are never granted, but ${readableWeb} to read`;
+	}
+	return undefined;
 }
 
 /**
@@ -66,4 +85,5 @@ export function authorizer(tables: Grant): (action: number, table: string | null
 }
 
 const tableList = (value: unknown): value is string[] => Array.isArray(value) && value.every((table) => typeof table === "string" && table !== "");
+const plainName = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/;
 const lower = (table: string) => table.toLowerCase();
