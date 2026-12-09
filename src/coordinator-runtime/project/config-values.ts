@@ -61,3 +61,10 @@ function variablesIn(config: unknown, at: string): { name: string; at: string }[
 
 /** Whether `value` is a JSON object, not a list or null. */
 export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The value of `key` in `value`, when that is an object with it as its own key: never one every object has, such as `constructor`, which an agent may be named. */
+export function ownValue<Value>(value: Record<string, Value> | undefined, key: string): Value | undefined;
+export function ownValue(value: unknown, key: string): unknown;
+export function ownValue(value: unknown, key: string): unknown {
+	return isObject(value) && Object.hasOwn(value, key) ? value[key] : undefined;
+}

@@ -9,7 +9,9 @@
 			"apiKey": "$COMPOSIO_API_KEY"
 		},
 		"telegram": {},
-		"api": {},
+		"api": {
+			"web": {}
+		},
 		"bucket": {
 			"url": "$AGENTX_BUCKET_URL",
 			"accessKey": "$AGENTX_S3_ACCESS_KEY",

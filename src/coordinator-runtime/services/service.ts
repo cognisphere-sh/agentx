@@ -23,6 +23,10 @@ export interface ServiceContext {
 	 * to agentx's own services only, such as db and pages, never to a project's.
 	 */
 	database?: string;
+	/** The web app's address on this machine, `http://127.0.0.1:<ports.web>`. */
+	webUrl: string;
+	/** The secret the web app takes from the coordinator, new at each start, as in .api.json. Given to agentx's own services only, such as api. */
+	webSecret?: string;
 	/** The project's public address, `publicUrl` in agentx.json, for a service that tells an external service where to send. */
 	publicUrl?: string;
 	/** Whether the coordinator is stopping: the agents drain, and the services still run. */

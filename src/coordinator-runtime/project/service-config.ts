@@ -2,7 +2,7 @@
 // block for the service, agents.<agent>.services.<service>. So one entry of "agents" holds all of an agent, and a service finds all its agents in
 // its config. The api service's are per API: each API under services.api gets "agents" from agents.<agent>.services.api.<api>.
 
-import { isObject } from "./config-values.js";
+import { isObject, ownValue } from "./config-values.js";
 import type { ProjectConfig } from "./project-config.js";
 
 /**
@@ -54,9 +54,6 @@ const noAgentSettings = ["relay", "scheduler", "webhooks", "bucket"];
 
 // "services" of `config`, or none when it is not an object, which the coordinator logs.
 const servicesOf = (config: ProjectConfig) => (isObject(config.services) ? config.services : {});
-
-// The value of `key` in `value`, when that is an object with it as its own key, and not one its prototype has, such as "constructor".
-const ownValue = (value: unknown, key: string): unknown => (isObject(value) && Object.hasOwn(value, key) ? value[key] : undefined);
 
 // The block `blockOf` takes from each agent's blocks in `config`, by agent, for the agents that have one.
 function blocksFor(config: ProjectConfig, blockOf: (blocks: unknown) => unknown): Record<string, unknown> {

@@ -1,8 +1,8 @@
 ---
 name: api
-description: How to call an outside API that needs a key, which you never see, through the api service, and how to ask a person for that key. Read it before you call an outside API that needs a key, or set one up, and when a person offers you a key.
+description: How to call an outside API that needs a key, which you never see, through the api service, how to ask a person for that key, and how to call the project's web app, its operations and API routes, as the `web` API. Read it before you call an outside API that needs a key or the web app, or set one up, and when a person offers you a key.
 metadata:
-  version: 3
+  version: 4
 ---
 
 # Outside APIs with a key
@@ -30,7 +30,7 @@ Route `list` names them, never with a key:
 3. Give the person the `url` it answers with, on their channel. The link works once, for a day.
 4. An event on the thread you asked from tells you when they submit the key. Then call the API.
 
-- A name has only letters, digits and dashes, and is not `request`, `list` or `delete`. Pick one that `agentx.json` does not give you: that API is called first.
+- A name has only letters, digits and dashes, and is not `request`, `list`, `delete` or `web`. Pick one that `agentx.json` does not give you: that API is called first.
 - To widen the scope, ask again with the same name. The new key and scope replace the old ones once the person submits.
 - When `request` says the project has no `publicUrl`, tell your developer (see `agentx-core-developer`): only they can set it.
 
@@ -44,3 +44,15 @@ Call the route named after the API, such as `retell`, with the path below the ba
 - In a workflow, the same call is `await ctx.service("api", "<name>", { path, … })` (read the `workflows` skill).
 
 Route `delete` deletes an API of yours, with its key and a request that waits.
+
+## The web app
+
+The `web` API is the project's web app, when `agentx.json` gives it to you: `list` shows it, with the paths and methods you may call. It needs no key, and the app knows which agent, thread and workflow calls.
+
+- Its paths are below the app's `/api`: `ops/<group>/<name>` for one of its operations, any other for one of its API routes.
+- **An operation** is a change with the app's own rules, such as completing a task: use it rather than SQL. First call `{"path": "ops"}`, which answers `{ operations }`, those you may call, each with its `name`, `description` and `input`, a JSON Schema of its body. Then call one with its input as `body`, `{}` when it takes none:
+   ```json
+   {"path": "ops/tracker/complete_task", "body": {"taskId": 42}}
+   ```
+- A `status` of 422 is the app's refusal, with its reason, and 400 an input its schema refuses: nothing was changed. Fix the input, or tell the person why.
+- When the call fails saying the web app does not answer, it is not running: tell your developer (see `agentx-core-developer`), who starts it.

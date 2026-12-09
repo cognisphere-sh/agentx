@@ -4,7 +4,7 @@
 import { basename, dirname, join } from "node:path";
 import { webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
 import { installedCli } from "../project.js";
-import type { Ports } from "./ports.js";
+import type { Ports } from "../../coordinator-runtime/project/ports.js";
 
 /** The `next` command of the web app of the project in `root`. */
 export const nextCli = (root: string) => join(root, "web", "node_modules", ".bin", "next");

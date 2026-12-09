@@ -30,7 +30,9 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	ensureStorage(root);
 	// Listed with an empty description, which the developer fills in: the agents that may send to it see it. An entry already there is kept.
 	const config: ProjectConfig = existsSync(configFile(agentX)) ? projectConfig(agentX) : { agents: {} };
-	const entry = (config.agents[name] ??= { description: "", env: { TELEGRAM_DEVELOPER_CHAT_ID: developerChat }, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } });
+	// By its own key: a name such as constructor is a key of every object.
+	if (!Object.hasOwn(config.agents, name)) config.agents[name] = { description: "", env: { TELEGRAM_DEVELOPER_CHAT_ID: developerChat }, promptVars: {}, runner: { maxThreads: 4, stallSeconds: 600 } };
+	const entry = config.agents[name];
 	const blocks = (entry.services ??= {});
 	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
 	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one.

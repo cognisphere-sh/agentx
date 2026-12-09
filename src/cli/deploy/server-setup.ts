@@ -10,7 +10,7 @@ import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
 import { backups, backupsOff, listBackups } from "./backup.js";
-import { type Ports, projectPorts } from "./ports.js";
+import { type Ports, projectPorts } from "../../coordinator-runtime/project/ports.js";
 import { runProjectScript } from "./project-scripts.js";
 import { caddyfile, serverDomain, writtenByAgentx } from "./server-files.js";
 import { output, run, sudo, writeAsRoot } from "./system.js";

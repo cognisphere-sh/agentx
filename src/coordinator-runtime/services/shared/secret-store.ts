@@ -6,6 +6,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ownValue } from "../../project/config-values.js";
 
 /** A secret an agent asked for, which waits for a person. */
 export interface SecretRequest<Use> {
@@ -38,8 +39,6 @@ const linkMs = 24 * 60 * 60 * 1000;
 
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
-const own = <Value>(record: Record<string, Value> | undefined, key: string): Value | undefined => (record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined);
-
 /** The secrets one service keeps for the agents. */
 export class SecretStore<Use> {
 	private readonly file: string;
@@ -61,29 +60,29 @@ export class SecretStore<Use> {
 
 	/** The request whose link has `token`, while it waits. */
 	pending(token: string): SecretRequest<Use> | undefined {
-		return own(this.load().requests, hashOf(token));
+		return ownValue(this.load().requests, hashOf(token));
 	}
 
 	/** Keeps `value` as the secret the link with `token` asks for, with the use the request named, and ends the link. Returns the request, or undefined when no such link waits. */
 	submit(token: string, value: string): SecretRequest<Use> | undefined {
 		const store = this.load(true);
-		const request = own(store.requests, hashOf(token));
+		const request = ownValue(store.requests, hashOf(token));
 		if (request === undefined) return undefined;
 		delete store.requests[hashOf(token)];
-		store.secrets[request.agent] = { ...store.secrets[request.agent], [request.name]: { description: request.description, use: request.use, value } };
+		store.secrets[request.agent] = { ...ownValue(store.secrets, request.agent), [request.name]: { description: request.description, use: request.use, value } };
 		this.save(store);
 		return request;
 	}
 
 	/** The secret `name` of `agent`, with its use. */
 	get(agent: string, name: string): StoredSecret<Use> | undefined {
-		return own(this.load().secrets[agent], name);
+		return ownValue(ownValue(this.load().secrets, agent), name);
 	}
 
 	/** The secrets of `agent`, submitted or asked for, without their values. */
 	list(agent: string): { name: string; description: string; use: Use; status: "submitted" | "waits for a person" }[] {
 		const store = this.load();
-		const submitted = Object.entries(store.secrets[agent] ?? {}).map(([name, { description, use }]) => ({ name, description, use, status: "submitted" as const }));
+		const submitted = Object.entries(ownValue(store.secrets, agent) ?? {}).map(([name, { description, use }]) => ({ name, description, use, status: "submitted" as const }));
 		const waiting = Object.values(store.requests)
 			.filter((request) => request.agent === agent)
 			.map(({ name, description, use }) => ({ name, description, use, status: "waits for a person" as const }));
@@ -94,7 +93,7 @@ export class SecretStore<Use> {
 	delete(agent: string, name: string): boolean {
 		const store = this.load(true);
 		const asked = Object.entries(store.requests).filter(([, request]) => request.agent === agent && request.name === name);
-		const stored = own(store.secrets[agent], name) !== undefined;
+		const stored = ownValue(ownValue(store.secrets, agent), name) !== undefined;
 		if (!stored && asked.length === 0) return false;
 		for (const [hash] of asked) delete store.requests[hash];
 		if (stored) delete store.secrets[agent][name];

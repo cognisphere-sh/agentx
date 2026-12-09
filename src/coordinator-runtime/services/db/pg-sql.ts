@@ -1,10 +1,10 @@
 // The db service on Postgres: each agent's SQL runs on a pool of its own role's connections (pg-roles.ts), so the database holds it to the tables
-// agentx.json grants it. A call is one transaction: its statement, which must start as a query or a write does, sent with the extended protocol,
-// which takes one statement only, and read with a cursor, so no more rows come than the answer holds. The connection is reset after, so nothing a
-// statement set outlives its call.
+// agentx.json grants it. A call is one transaction: its statements, in order, each of which must start as a query or a write does, all checked before
+// any is sent, each sent with the extended protocol, which takes one statement only, and read with a cursor, so no more rows come than the answer
+// holds. The connection is reset after, so nothing a statement set outlives its call.
 //
 // The rows are read in one go: Postgres reads statement_timeout anew at each read of a cursor, so a statement that set it to 0 in its first rows
-// would run on unbounded in a later read.
+// would run on unbounded in a later read. For the same reason, each statement after the first gets the timeout again.
 
 import pg from "pg";
 import Cursor from "pg-cursor";
@@ -12,9 +12,9 @@ import type { ApiResponse } from "../../api-server.js";
 import { webSchema } from "../../project/project-config.js";
 import { deadlineMs, noDatabase } from "../shared/web-db.js";
 import { connectMs, inTransaction, quiet, timedOut, webPool } from "../shared/web-pg.js";
-import { grantHint, maxAnswer, maxRows, noGrant, notOneStatement, plainValues, ranOver, refused, Rows } from "./answers.js";
-import type { Grant } from "./grants.js";
-import { type AgentRole, grantTables, syncRoles } from "./pg-roles.js";
+import { failedCheck, grantHint, maxAnswer, maxRows, named, noGrant, notCommitted, notOneStatement, onlyThose, plainValues, ranOver, refused, Rows, statementsOf } from "./answers.js";
+import { type Grant, noTables } from "./grants.js";
+import { type AgentRole, everyTable, grantTables, syncRoles } from "./pg-roles.js";
 
 // An agent's way to the database: its role, its grant, and its pool.
 type AgentDb = AgentRole & { grant: Grant; pool: pg.Pool };
@@ -41,16 +41,10 @@ const types = {
 		asText.has(oid) ? (text: string) => text : oid === 20 ? (text: string) => BigInt(text) : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
 };
 
-// The refusal of a statement that is no SELECT, INSERT, UPDATE, DELETE or MERGE: refused before it is sent, or rolled back, as is one that made a
-// large object.
-const onlyThose =
-	"A call runs one SELECT, INSERT, UPDATE, DELETE or MERGE, each a transaction of its own: nothing else, such as BEGIN, SET, DO, CALL, COPY or a large object.";
-const notCommitted = refused(onlyThose);
-
-// Whether the role owns a large object, which lives outside any table until the next start takes it back: only the call's statement can have made
-// it, as each start takes back all a role made, and no call commits one. Named in full, as the search path finds a temporary table of the same name
-// first.
-const madeLargeObject = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_largeobject_metadata WHERE lomowner = current_user::pg_catalog.regrole) AS made";
+// Whether the role owns a large object, which lives outside any table until the next start takes it back: only the call's statements can have made
+// it, as each start takes back all a role made, and no call commits one, so it is asked once, before the commit. Named in full, as the search path
+// finds a temporary table of the same name first. The owner is compared by name: a cast of current_user to regrole folds it to lower case.
+const madeLargeObject = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_largeobject_metadata WHERE pg_catalog.pg_get_userbyid(lomowner) = current_user) AS made";
 
 // A cursor that refuses COPY, which pg-cursor does not take, should one get past the first word's check: one from the coordinator is failed, and
 // data to it is dropped, so the statement ends.
@@ -88,21 +82,38 @@ export class PgAgents {
 		if (db !== undefined) await this.granted(db);
 		const { rows: schema } = await this.coordinator.query<{ none: boolean }>("SELECT to_regnamespace($1) IS NULL AS none", [webSchema]);
 		if (schema[0].none) return refused(noDatabase);
-		const grant = db?.grant ?? { read: new Set<string>(), write: new Set<string>() };
-		const { rows } = await this.coordinator.query<{ name: string; table: string | null; sql: string | null }>(tablesSql, [[...grant.read], webSchema, db?.role ?? null]);
-		const tables = rows.flatMap(({ name, table, sql }) => (table === null ? [] : [{ name: table, access: grant.write.has(name) ? "write" : "read", sql }]));
-		return { status: 200, body: { database: "postgres", tables, missing: rows.filter(({ table }) => table === null).map(({ name }) => name) } };
+		const grant = db?.grant ?? noTables();
+		const every = grant.readAll ? (await everyTable(this.coordinator)).map(({ name }) => name) : [];
+		const { rows } = await this.coordinator.query<{ name: string; table: string | null; sql: string | null }>(tablesSql, [[...grant.read, ...every], webSchema, db?.role ?? null]);
+		// A table "*" reads that the grant names too is listed once, as named.
+		const tables = new Map<string, { name: string; access: string; update?: string[]; sql: string | null }>();
+		for (const { name, table, sql } of rows) {
+			if (table === null || (tables.has(table) && !grant.read.has(name))) continue;
+			const update = grant.update.get(name);
+			tables.set(table, { name: table, access: grant.write.has(name) ? "write" : "read", ...(update === undefined ? {} : { update: [...update] }), sql });
+		}
+		return { status: 200, body: { database: "postgres", tables: [...tables.values()], missing: rows.filter(({ table }) => table === null).map(({ name }) => name) } };
 	}
 
-	/** The query route for `agent`: `body`'s one statement, as its role. */
+	/** The query route for `agent`: `body`'s statements, as its role, in one transaction. */
 	async query(agent: string, body: Record<string, unknown> | undefined): Promise<ApiResponse> {
-		if (body === undefined || typeof body.sql !== "string") return refused('The body must be JSON: { "sql", "params"? }.');
-		const { sql, params = [] } = body;
-		if (!Array.isArray(params)) return refused('"params" is a list, for each $1, $2 and on.');
-		if (!plainValues(params)) return refused('A value in "params" is text, a number or null: write true and false as 1 and 0.');
-		const word = firstWord(sql);
-		if (word === "") return notOneStatement;
-		if (!sent.has(word)) return notCommitted;
+		const given = statementsOf(body);
+		if ("status" in given) return given;
+		const { list, statements } = given;
+		// Every statement is checked before any is sent.
+		for (const [index, { sql, params }] of statements.entries()) {
+			const word = firstWord(sql);
+			const wrong = !Array.isArray(params)
+				? refused('"params" is a list, for each $1, $2 and on.')
+				: !plainValues(params)
+					? refused('A value in "params" is text, a number or null: write true and false as 1 and 0.')
+					: word === ""
+						? notOneStatement
+						: !sent.has(word)
+							? notCommitted
+							: undefined;
+			if (wrong !== undefined) return named(list, index, wrong);
+		}
 		const db = this.agents.get(agent);
 		if (db === undefined) return noGrant;
 		await this.granted(db);
@@ -121,23 +132,37 @@ export class PgAgents {
 			if (bytes > maxBytes) stop("large");
 		};
 		client.connection.stream.on("data", count);
+		const started = Date.now();
 		const deadline = setTimeout(() => stop("late"), deadlineMs + graceMs);
 		let open = false;
 		let committing = false;
+		// The statement running, which a refusal names; none for COMMIT, such as a deferred constraint's failure.
+		let at: number | undefined;
 		try {
 			await client.query("BEGIN");
 			open = true;
-			const answer = await statement(client, sql, params);
-			if (answer.status === 200) {
-				if ((await client.query<{ made: boolean }>(madeLargeObject)).rows[0].made) return notCommitted;
-				committing = true;
-				await client.query("COMMIT");
-				open = false;
+			const rows = new Rows();
+			const results: unknown[] = [];
+			for (const [index, { sql, params, expect }] of statements.entries()) {
+				at = index;
+				// The first statement has the role's timeout; one may lift it for the rest of the transaction, so each after it has what is left of the call's.
+				if (index > 0) await client.query(`SET LOCAL statement_timeout = ${Math.max(1, deadlineMs - (Date.now() - started))}`);
+				const answer = await statement(client, sql, params as unknown[], rows);
+				const refusal = answer.status === 200 ? failedCheck(expect, answer.body) : answer;
+				if (refusal !== undefined) return named(list, index, refusal);
+				results.push(answer.body);
 			}
-			return answer;
+			at = undefined;
+			if ((await client.query<{ made: boolean }>(madeLargeObject)).rows[0].made) return named(list, undefined, notCommitted);
+			committing = true;
+			await client.query("COMMIT");
+			open = false;
+			return { status: 200, body: list ? { results } : results[0] };
 		} catch (error) {
 			if (stopped !== undefined) return committing ? notKnown : stopped === "late" ? ranOver : tooLarge;
-			return await this.refusal(error as Error & { code?: string }, db.grant);
+			const refusal = await this.refusal(error as Error & { code?: string }, db.grant);
+			// The call's own limit, not a statement's.
+			return refusal === ranOver ? refusal : named(list, at, refusal);
 		} finally {
 			clearTimeout(deadline);
 			client.connection.stream.off("data", count);
@@ -151,11 +176,13 @@ export class PgAgents {
 		await Promise.all([this.coordinator, ...[...this.agents.values()].map(({ pool }) => pool)].map((pool) => pool.end()));
 	}
 
-	// Grants the tables of `db` that were missing at its last grant, as the web app's migrations may have made them since.
+	// Grants the tables of `db` that were missing at its last grant, or lacked a column it may update, as the web app's migrations may have made them
+	// since; and with "*", each table of the web app's it may not read yet: one query finds them, and a grant comes only when there is one.
 	private async granted(db: AgentDb): Promise<void> {
-		if (db.missing.length === 0) return;
-		const missing = { read: new Set(db.missing), write: new Set(db.missing.filter((table) => db.grant.write.has(table))) };
-		db.missing = await inTransaction(this.coordinator, (client) => grantTables(client, db.role, missing));
+		const every = db.grant.readAll ? (await everyTable(this.coordinator, db.role)).filter(({ may }) => may).map(({ name }) => name) : [];
+		if (db.missing.length === 0 && every.length === 0) return;
+		const again = { ...db.grant, read: new Set([...db.missing, ...every]), readAll: false };
+		db.missing = await inTransaction(this.coordinator, (client) => grantTables(client, db.role, again));
 	}
 
 	// The refusal of `error`, with what the agent may use after one for a table, or that the web app has not made its tables yet.
@@ -176,7 +203,7 @@ const tooLarge = refused(`The answer is over ${maxAnswer / 1e6} MB: select fewer
 // The answer of a call the service ended as it committed, such as one whose many notifications made its commit long: the server may have
 // committed it or not.
 const notKnown = refused(
-	`The statement ran over ${deadlineMs / 1000} s and was stopped as it committed, so whether its change was made is not known: read the rows before you write them again.`,
+	`The call ran over ${deadlineMs / 1000} s and was stopped as it committed, so whether its change was made is not known: read the rows before you write them again.`,
 );
 
 // The first word of `sql` as Postgres reads it, after white space, semicolons, comments, a -- one ending at \n or \r and a /* */ one nesting, and
@@ -210,9 +237,9 @@ function commentEnd(sql: string, at: number): number {
 	return sql.length;
 }
 
-// Runs `sql` with `params` on `client`, in its transaction, and answers its rows within the caps, or its changes; notCommitted for another statement,
-// and notOneStatement for none.
-async function statement(client: pg.PoolClient, sql: string, params: unknown[]): Promise<ApiResponse> {
+// Runs `sql` with `params` on `client`, in its transaction, and answers its rows within what the call's caps, `rows`, leave, or its changes;
+// notCommitted for another statement, and notOneStatement for none.
+async function statement(client: pg.PoolClient, sql: string, params: unknown[], rows: Rows): Promise<ApiResponse> {
 	const cursor = client.query(new AgentCursor(sql, params, { types }));
 	// One row past the cap, so the answer knows there are more.
 	const { found, result } = await new Promise<{ found: Record<string, unknown>[]; result: pg.QueryResult }>((resolve, reject) =>
@@ -223,10 +250,7 @@ async function statement(client: pg.PoolClient, sql: string, params: unknown[]):
 	// none, such as /* /* */ */, as Postgres's comments nest.
 	if (result.command === null && found.length <= maxRows) return notOneStatement;
 	if (result.command !== null && !committed.has(result.command)) return notCommitted;
-	const rows = new Rows();
-	let last: ReturnType<Rows["add"]> = "added";
-	for (const row of found) if ((last = rows.add(row)) !== "added") break;
-	return result.fields.length === 0 ? { status: 200, body: { changes: result.rowCount ?? 0 } } : rows.answer(last);
+	return result.fields.length === 0 ? { status: 200, body: { changes: result.rowCount ?? 0 } } : rows.answer(found);
 }
 
 // Rolls back a transaction left `open`, and resets the session, so nothing an agent's statement set, such as a temporary table, a setting or an

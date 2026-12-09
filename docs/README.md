@@ -58,7 +58,7 @@ One file per module, each fact in one file. The rules for code and docs are in [
 | Doc | Covers |
 |---|---|
 | [CLI](architecture/cli.md) | The developer's commands: create, upgrade and run a project |
-| [Web app](architecture/web-app.md) | The Next.js app a project starts with: sign-in, the app launcher, Settings, and its database |
+| [Web app](architecture/web-app.md) | The Next.js app a project starts with: sign-in, the app launcher, Settings, its database, and the operations and API routes agents call |
 | [The contract](architecture/contract.md) | What passes between the coordinator and an agent; read it before either runtime |
 | [Coordinator runtime](architecture/coordinator-runtime/runtime.md) | `agentx serve`: its parts, `agentx.json`, the API server |
 | [Agents](architecture/coordinator-runtime/agents.md) | The coordinator's side: keeping the agents running, how each is, delivering events |

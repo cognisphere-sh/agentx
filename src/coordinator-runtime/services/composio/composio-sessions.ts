@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ownValue } from "../../project/config-values.js";
 import type { ComposioAgent } from "./composio-agents.js";
 import { composioCall, refusal } from "./composio-api.js";
 import { policy } from "./policy.js";
@@ -74,7 +75,7 @@ export class ComposioSessions {
 		const body = { ...policy(entry.session), user_id: entry.userId };
 		const request = JSON.stringify(body);
 		const { file } = this;
-		const kept = load(file)[agent]?.[thread];
+		const kept = ownValue(ownValue(load(file), agent), thread);
 		if (kept?.request === request) {
 			if (this.seen.has(kept.sessionId)) return kept;
 			const found = await composioCall<Answer>(this.key, "GET", `/api/v3.1/tool_router/session/${encodeURIComponent(kept.sessionId)}`, undefined, AbortSignal.timeout(sessionTimeoutMs));
@@ -90,7 +91,7 @@ export class ComposioSessions {
 		if (!sessionId) throw new Error("Composio gave no session.");
 		const session = { sessionId, request };
 		const all = load(file);
-		all[agent] = { ...all[agent], [thread]: session };
+		all[agent] = { ...ownValue(all, agent), [thread]: session };
 		writeFileSync(`${file}.new`, JSON.stringify(all, null, "\t"), { mode: 0o600 });
 		renameSync(`${file}.new`, file);
 		this.seen.add(sessionId);

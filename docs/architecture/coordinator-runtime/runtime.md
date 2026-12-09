@@ -13,7 +13,7 @@ The code is `src/coordinator-runtime/`.
 | `agents/` | Keeps the agents running and writes into their storage | [agents](agents.md) |
 | `api-server.ts` | The one HTTP server | [below](#the-api-server) |
 | `services/` | Everything else the coordinator does: the contract of a service, agentx's nine, and the project's own | [services](services/services.md) |
-| `web-app-api.ts` | Writes `.api.json`, the web app's way in | [below](#the-api-server) |
+| `web-app-api.ts` | Writes `.api.json`, the web app's way in, with the secret the web app takes from the coordinator | [below](#the-api-server) |
 
 Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `services/`, then `web-app-api.ts`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
 
@@ -32,7 +32,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
 | `apiToken` | The token of the [private routes](#the-api-server) |
 | `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
-| `ports` | The ports of the agents and the web app on `127.0.0.1`, which the CLI reads and the coordinator does not: `agentx serve` tells the coordinator its port ([ports](../cli.md#ports)) |
+| `ports` | The ports of the agents and the web app on `127.0.0.1` ([ports](../cli.md#ports)). `agentx serve` tells the coordinator its own; the coordinator reads the web app's, where the [api service](services/api.md#the-web-api) calls it |
 
 **Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own, or one named `web`, in any case ([storage](../contract.md#storage)).
 
@@ -41,7 +41,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 - Its value comes from the coordinator's environment when that sets the variable, else from `agentx/.env`. An empty value counts as none. No agent is given `agentx/.env` or a value it holds, other than its own `env` and `promptVars`.
 - It is read as a value in an object or an item in a list, such as `"chats": ["$ADMIN_CHAT"]`. So a text of a service's that starts with `$` is written so that it is not exactly `"$NAME"`.
 - A service, and an agent's `env` and `promptVars`, get the config with each value in its place, and without a key or a list item whose value is missing: `["$A", "$B"]` with `B` unset is `[<A's value>]`.
-- At start the coordinator logs each variable that has no value, but those of `backup` and `ports`, which only the CLI reads, and of `database`, as none is the SQLite file: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`, the path giving a list item's index, such as `agents.main.services.telegram.chats[1]`.
+- At start the coordinator logs each variable that has no value, but those of `backup`, which only the CLI reads, and of `ports` and `database`, as none is the default port or the SQLite file: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`, the path giving a list item's index, such as `agents.main.services.telegram.chats[1]`.
 
 **When it is read.** When `agentx serve` starts, so a change applies when it starts again. Two things are read at each use: whether an agent is in the project, and whom an agent may send to.
 
@@ -61,7 +61,7 @@ Every route is a `Route`: a `method` (`GET` or `POST`), a `path`, where a segmen
 
 People are never authenticated here. The web app signs them in and calls with the API token, such as the [bucket's `web/` routes](services/bucket.md#routes) for its files and the [webhooks' `page`](services/webhooks.md#a-call-from-a-page) for a person's call from a page.
 
-**The web app's way in.** Once the server listens, the coordinator writes its address and the API token to `agentx/storage/web/.api.json`, `{ "url", "token", "bucketPublicUrl"? }`, readable by its owner only, written beside and renamed into place (`web-app-api.ts`). `bucketPublicUrl` is the bucket's `publicUrl` from its [config](services/bucket.md#config), without a `/` last, when it has a value, for [an agent's page](../web-app.md#an-agents-page). With no `apiToken` it removes the file. The [web app](../web-app.md)'s server reads it at each call, as the port may change between starts.
+**The web app's way in.** Once the server listens, the coordinator writes `agentx/storage/web/.api.json`, `{ "url", "token"?, "secret", "bucketPublicUrl"? }`, readable by its owner only, written beside and renamed into place (`web-app-api.ts`): its address; the API token, left out when there is none; and `secret`, new at each start, with which the [api service](services/api.md#the-web-api) calls the web app for an agent. `bucketPublicUrl` is the bucket's `publicUrl` from its [config](services/bucket.md#config), without a `/` last, when it has a value, for [an agent's page](../web-app.md#an-agents-page). The [web app](../web-app.md)'s server reads it at each call, as the port and the secret change between starts.
 
 **A request and its answer:**
 

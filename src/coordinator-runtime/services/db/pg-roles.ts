@@ -86,24 +86,27 @@ const definersSql = `WITH fn AS (
 	ORDER BY t.name, r.via NULLS FIRST`;
 
 /**
- * Grants `role`, on `client`, the tables of `grant` the database has, and usage of their schemas and of the sequences of those it may write; answers
- * those it has not yet. A table the database's user may not grant, as it neither owns it nor was granted it WITH GRANT OPTION, is logged and left out,
- * as is one that is never granted (grants.ts).
+ * Grants `role`, on `client`, the tables of `grant` the database has, the columns of those it may update, and usage of their schemas and of the
+ * sequences of those it may write; with "*", then each table of the web app's that it may not read yet (everyTable). Answers those to grant again at
+ * the next call: the tables the database has not yet, and those that lack a column it may update. A table the database's user may not grant, as it
+ * neither owns it nor was granted it WITH GRANT OPTION, is logged and left out, as is one that is never granted (grants.ts).
  */
 export async function grantTables(client: pg.PoolClient, role: string, grant: Grant): Promise<string[]> {
 	// A name with no schema is the web app's, never one of Postgres's own that the search path would find first.
-	type Found = { name: string; nsp: string | null; rel: string | null; table: string | null; schema: string | null; may: boolean; sequences: string[] };
+	type Found = { name: string; nsp: string | null; rel: string | null; table: string | null; schema: string | null; may: boolean; sequences: string[]; columns: string[] };
 	const { rows } = await client.query<Found>(
 		`SELECT g.name, n.nspname AS nsp, c.relname AS rel, quote_ident(n.nspname) || '.' || quote_ident(c.relname) AS table,
 			CASE WHEN has_schema_privilege(n.oid, 'USAGE WITH GRANT OPTION') THEN quote_ident(n.nspname) END AS schema,
 			has_table_privilege(c.oid, 'SELECT WITH GRANT OPTION') AND (g.name <> ALL($3)
-				OR has_table_privilege(c.oid, 'INSERT WITH GRANT OPTION') AND has_table_privilege(c.oid, 'UPDATE WITH GRANT OPTION') AND has_table_privilege(c.oid, 'DELETE WITH GRANT OPTION')) AS may,
+				OR has_table_privilege(c.oid, 'INSERT WITH GRANT OPTION') AND has_table_privilege(c.oid, 'UPDATE WITH GRANT OPTION') AND has_table_privilege(c.oid, 'DELETE WITH GRANT OPTION'))
+				AND (g.name <> ALL($4) OR has_table_privilege(c.oid, 'UPDATE WITH GRANT OPTION')) AS may,
 			ARRAY(SELECT quote_ident(sn.nspname) || '.' || quote_ident(s.relname) FROM pg_depend d JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
 				JOIN pg_namespace sn ON sn.oid = s.relnamespace WHERE d.refobjid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
-				AND CASE WHEN s.relkind = 'S' THEN has_sequence_privilege(s.oid, 'USAGE WITH GRANT OPTION') END) AS sequences
+				AND CASE WHEN s.relkind = 'S' THEN has_sequence_privilege(s.oid, 'USAGE WITH GRANT OPTION') END) AS sequences,
+			ARRAY(SELECT a.attname FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns
 		FROM unnest($1::text[]) AS g(name) LEFT JOIN pg_class c ON c.oid = to_regclass(CASE WHEN strpos(g.name, '.') > 0 THEN g.name ELSE $2 || '.' || g.name END)
 		LEFT JOIN pg_namespace n ON n.oid = c.relnamespace`,
-		[[...grant.read], webSchema, [...grant.write]],
+		[[...grant.read], webSchema, [...grant.write], [...grant.update.keys()]],
 	);
 	const name = id(role);
 	const granted: Found[] = [];
@@ -111,19 +114,44 @@ export async function grantTables(client: pg.PoolClient, role: string, grant: Gr
 		const { nsp, rel, table } = row;
 		if (nsp === null || rel === null) continue;
 		// The table Postgres found, whatever the name's text, as grantsOf checked only the text.
-		const never = neverGranted(nsp, rel, grant.write.has(row.name));
+		const never = neverGranted(nsp, rel, grant.write.has(row.name) || grant.update.has(row.name));
 		if (never !== undefined) console.error(`db: agentx.json grants ${table}${never}.`);
 		else if (!row.may) console.error(`db: agentx.json grants ${table}, which the web app's database user may not grant, so no agent may use it: its owner grants it to that user WITH GRANT OPTION.`);
 		else granted.push(row);
 	}
+	const again = rows.filter((row) => row.table === null).map((row) => row.name);
 	// A schema the user may not grant, such as public, whose usage every role has, is left as it is.
 	for (const schema of new Set(granted.flatMap((row) => row.schema ?? []))) await client.query(`GRANT USAGE ON SCHEMA ${schema} TO ${name}`);
-	for (const { name: table, table: qualified, sequences } of granted) {
+	for (const { name: table, table: qualified, sequences, columns } of granted) {
 		const write = grant.write.has(table);
-		await client.query(`GRANT ${write ? "SELECT, INSERT, UPDATE, DELETE" : "SELECT"} ON ${qualified} TO ${name}`);
+		// A column a migration has not made yet is granted at the next call, as a table is.
+		const update = [...(grant.update.get(table) ?? [])];
+		const found = update.filter((column) => columns.includes(column));
+		if (found.length < update.length) again.push(table);
+		const privileges = write ? "SELECT, INSERT, UPDATE, DELETE" : found.length > 0 ? `SELECT, UPDATE (${found.map(id).join(", ")})` : "SELECT";
+		await client.query(`GRANT ${privileges} ON ${qualified} TO ${name}`);
 		if (write) for (const sequence of sequences) await client.query(`GRANT USAGE ON SEQUENCE ${sequence} TO ${name}`);
 	}
-	return rows.filter((row) => row.table === null).map((row) => row.name);
+	if (grant.readAll) {
+		const every = { read: new Set((await everyTable(client, role)).map((table) => table.name)), write: new Set<string>(), update: new Map<string, Set<string>>(), readAll: false };
+		if (every.read.size > 0) await grantTables(client, role, every);
+	}
+	return again;
+}
+
+/**
+ * The tables "*" reads: each of the web app's schema, by its whole name, but the private ones (grants.ts), with whether the database's user may grant
+ * it. Tables only: a view reads with its owner's rights, so one over a private table would open it. With `role`, only those it may not read yet.
+ */
+export async function everyTable(client: pg.ClientBase | pg.Pool, role?: string): Promise<{ name: string; may: boolean }[]> {
+	const { rows } = await client.query<{ name: string; rel: string; may: boolean }>(
+		`SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname) AS name, c.relname AS rel, has_table_privilege(c.oid, 'SELECT WITH GRANT OPTION') AS may
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND ($2::name IS NULL OR NOT has_table_privilege($2::name, c.oid, 'SELECT'))
+		ORDER BY c.relname`,
+		[webSchema, role ?? null],
+	);
+	return rows.filter(({ rel }) => neverGranted(webSchema, rel, false) === undefined).map(({ name, may }) => ({ name, may }));
 }
 
 /** The role of `agent` with `prefix`, its database's: the agent's name, cut and told apart by a hash when the whole would be longer than Postgres takes. */

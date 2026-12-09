@@ -3,7 +3,8 @@
 // agent may call in the agent's block, agents.<agent>.services.api.<api>; and an agent's own, whose secret a person submits through a link the agent
 // asks for, kept with the base URL, paths, methods and authentication the person saw, in agentx/storage/.api-secrets.json. An agent's processes call
 // the service's route with a path, a JSON body and files; the service checks the call against the API's scope, adds the authentication, makes the
-// request and answers with the API's status and body.
+// request and answers with the API's status and body. One name is the web app's: agentx.json grants agents its API routes, below /api at ports.web,
+// and the service adds the web app's secret and who calls.
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
@@ -24,8 +25,10 @@ const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 // The service's own routes, which no API may be named after.
 const reserved = ["request", "list", "delete"];
-const isApiName = (name: unknown): name is string => typeof name === "string" && nameRule.test(name) && !reserved.includes(name);
-const apiNameRule = `an API's name has only letters, digits and dashes, and is none of ${reserved.join(", ")}.`;
+// The web app's API, which agentx.json grants under this name, with its address and credential set by agentx; no API of an agent's own takes it.
+const webApi = "web";
+const isApiName = (name: unknown): name is string => typeof name === "string" && nameRule.test(name) && !reserved.includes(name) && name !== webApi;
+const apiNameRule = `an API's name has only letters, digits and dashes, and is none of ${reserved.join(", ")}; "${webApi}" is the web app's.`;
 
 /** What an API lets a call do: the paths below its base URL, each exact or `<path>/*` for any path below it, every path without them; and its methods. */
 interface Scope {
@@ -39,15 +42,17 @@ export interface ApiUse extends Scope {
 	auth: AuthScheme;
 }
 
-// An API as the service calls it for one agent. Without its secret's value, it is not called.
-type Api = ApiUse & { secret: string | undefined };
+// An API as the service calls it for one agent. Without its secret's value, it is not called. `web` for the web app's.
+type Api = ApiUse & { secret: string | undefined; web?: boolean };
 
-// An API of agentx.json, with the scope of each agent it lists.
+// An API of agentx.json, with the scope of each agent it lists, in a Map, so an agent named after a key every object has, such as constructor, finds
+// no scope but its own; `web` for the web app's.
 interface ListedApi {
 	baseUrl: string;
 	auth: AuthScheme;
 	secret: string | undefined;
-	agents: Record<string, Scope>;
+	agents: Map<string, Scope>;
+	web: boolean;
 }
 
 /** api: calls the outside APIs agentx.json names and the agents' own, for the agents each one is for, adding each API's authentication. */
@@ -92,9 +97,12 @@ export class ApiService extends Service {
 		const config = context.config;
 		if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error('services.api needs "<api>": { "baseUrl", "auth" } for each API, or none.');
 		for (const [name, entry] of Object.entries(config)) {
-			const { baseUrl, auth, agents } = fields(entry);
 			const where = `services.api: "${name}"`;
-			if (!isApiName(name)) throw new Error(`${where}: ${apiNameRule}`);
+			const web = name === webApi;
+			if (web && Object.keys(fields(entry)).some((key) => key !== "agents")) throw new Error(`${where} is the web app's API, whose address and credential agentx sets: it is {}.`);
+			// The web app's: its API routes, with the secret it takes as a bearer token.
+			const { baseUrl, auth, agents } = web ? { baseUrl: `${context.webUrl}/api`, auth: { type: "bearer", secret: context.webSecret }, agents: fields(entry).agents } : fields(entry);
+			if (!web && !isApiName(name)) throw new Error(`${where}: ${apiNameRule}`);
 			if (typeof baseUrl !== "string" || !/^https?:\/\//.test(baseUrl)) throw new Error(`${where} needs "baseUrl", an http or https address.`);
 			let scheme: AuthScheme;
 			try {
@@ -103,16 +111,16 @@ export class ApiService extends Service {
 				throw new Error(`${where}: for "auth", ${(error as Error).message}`);
 			}
 			const secret = fields(auth).secret;
-			const scopes: Record<string, Scope> = {};
+			const scopes = new Map<string, Scope>();
 			for (const [agent, scope] of Object.entries(fields(agents))) {
 				if (!context.agents.some((running) => running.name === agent)) throw new Error(`agents.${agent}.services.api.${name} in agentx.json names an agent agentx serve does not run.`);
 				try {
-					scopes[agent] = scopeOf(fields(scope));
+					scopes.set(agent, scopeOf(fields(scope)));
 				} catch (error) {
 					throw new Error(`agents.${agent}.services.api.${name} in agentx.json: ${(error as Error).message}`);
 				}
 			}
-			this.listed.set(name, { baseUrl: baseUrl.replace(/\/+$/, ""), auth: scheme, secret: typeof secret === "string" ? secret : undefined, agents: scopes });
+			this.listed.set(name, { baseUrl: baseUrl.replace(/\/+$/, ""), auth: scheme, secret: typeof secret === "string" ? secret : undefined, agents: scopes, web });
 		}
 	}
 
@@ -120,8 +128,8 @@ export class ApiService extends Service {
 	// with the secret a person submitted for it. Neither takes the other's secret.
 	private apiOf(agent: string, name: string): Api | undefined {
 		const listed = this.listed.get(name);
-		const scope = listed?.agents[agent];
-		if (listed !== undefined && scope !== undefined) return { baseUrl: listed.baseUrl, auth: listed.auth, secret: listed.secret, ...scope };
+		const scope = listed?.agents.get(agent);
+		if (listed !== undefined && scope !== undefined) return { baseUrl: listed.baseUrl, auth: listed.auth, secret: listed.secret, web: listed.web, ...scope };
 		const own = this.secrets.get(agent, name);
 		return own === undefined ? undefined : { ...own.use, secret: own.value };
 	}
@@ -139,7 +147,10 @@ export class ApiService extends Service {
 	}
 
 	private list(agent: ServiceAgent): ApiResponse {
-		const listed = [...this.listed].flatMap(([name, api]) => (api.agents[agent.name] === undefined ? [] : [{ name, baseUrl: api.baseUrl, ...api.agents[agent.name] }]));
+		const listed = [...this.listed].flatMap(([name, api]) => {
+			const scope = api.agents.get(agent.name);
+			return scope === undefined ? [] : [{ name, baseUrl: api.baseUrl, ...scope }];
+		});
 		return { status: 200, body: { listed, own: this.secrets.list(agent.name) } };
 	}
 
@@ -151,7 +162,7 @@ export class ApiService extends Service {
 
 	// 200 with the API's status and body, whatever the status, so the agent reads a refusal as the API gave it; 400 for a call the service does not
 	// make; 502 when the API cannot be reached.
-	private async call({ params, agent, body }: AgentRequest): Promise<ApiResponse> {
+	private async call({ params, agent, body, thread, workflow }: AgentRequest): Promise<ApiResponse> {
 		const api = this.apiOf(agent.name, params.api);
 		const refused = (why: string): ApiResponse => ({ status: 400, body: { error: `API "${params.api}" was not called: ${why}` } });
 		// The same answer for an API there is not and one the agent may not call, so an agent learns of no other's.
@@ -175,6 +186,8 @@ export class ApiService extends Service {
 		const url = URL.canParse(address) ? new URL(address) : undefined;
 		if (url === undefined || url.origin !== base.origin || !url.pathname.startsWith(`${below}/`)) return refused(`"${path}" is not a path below ${api.baseUrl}.`);
 		const relative = trimmed(url.pathname.slice(below.length));
+		// The web app decodes a segment, so an encoded slash in one, such as "ops/tracker/..%2fbilling", would reach a path the scope does not grant.
+		if (api.web && /%2f|%5c/i.test(url.pathname)) return refused(`"${path}" holds an encoded / or \\, which no path of the web app's has.`);
 		if (api.paths !== undefined && !api.paths.some((allowed) => pathAllows(allowed, relative))) {
 			return refused(`this agent may call only ${api.paths.map((one) => `"${one}"`).join(", ")} below ${api.baseUrl}.`);
 		}
@@ -188,13 +201,21 @@ export class ApiService extends Service {
 		try {
 			response = await fetch(url, {
 				method,
-				headers: { ...(sent === undefined ? {} : { "content-type": sent.type }), ...Object.fromEntries([authHeader(api.auth, api.secret, sent?.bytes ?? "")]) },
+				headers: {
+					...(sent === undefined ? {} : { "content-type": sent.type }),
+					...Object.fromEntries([authHeader(api.auth, api.secret, sent?.bytes ?? "")]),
+					// Who calls, for the web app alone: the agent, by its token; its thread and workflow, as its call names them.
+					...(api.web ? { "agentx-agent": agent.name, "agentx-thread": thread, ...(workflow === undefined ? {} : { "agentx-workflow": workflow }) } : {}),
+				},
 				body: sent?.bytes,
 				// A redirect could carry the authentication to another address.
 				redirect: "error",
 				signal: AbortSignal.timeout(timeoutMs),
 			});
 		} catch (error) {
+			if (api.web && ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code === "ECONNREFUSED") {
+				return { status: 502, body: { error: `The web app does not answer at ${base.origin}, ports.web in agentx.json: it is not running, so a person starts it.` } };
+			}
 			return { status: 502, body: { error: `API "${params.api}" could not be reached: ${(error as Error).name === "TimeoutError" ? `it did not answer in ${timeoutMs / 1000} s` : (error as Error).message}.` } };
 		}
 		const answer = await response.text();
@@ -204,6 +225,8 @@ export class ApiService extends Service {
 		} catch {
 			// Not JSON: the text as it is.
 		}
+		// The web app's list of its operations: only those the agent may call.
+		if (api.web && method === "GET" && relative === "ops" && response.ok) parsed = { operations: grantedOperations(parsed, api.paths) };
 		return { status: 200, body: { status: response.status, body: parsed } };
 	}
 }
@@ -257,6 +280,17 @@ function baseUrl(text: string): string {
 	if (url === undefined || (url.protocol !== "https:" && !local)) throw new Error(`"${text}" is not an https address.`);
 	if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") throw new Error(`"${text}" must have no user, query or fragment.`);
 	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+// Of `answer`, the web app's `{ operations: [{ name, ... }] }`, the operations whose path, `ops/<name>`, `paths` allow: each one without `paths`, and
+// none of an answer of another shape.
+function grantedOperations(answer: unknown, paths: string[] | undefined): unknown[] {
+	const { operations } = fields(answer);
+	if (!Array.isArray(operations)) return [];
+	return operations.filter((operation: unknown) => {
+		const { name } = fields(operation);
+		return typeof name === "string" && (paths === undefined || paths.some((allowed) => pathAllows(allowed, trimmed(`ops/${name}`))));
+	});
 }
 
 // Whether `allowed`, a path an API's scope lists, takes `path`: the same path, or, for `<path>/*`, any path below it. Both without the slashes around them.

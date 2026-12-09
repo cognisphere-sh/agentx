@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { create, list } from "tar";
 import { backUp, backups, findBackup, listBackups, restoreBackup } from "../dist/cli/deploy/backup.js";
-import { projectPorts } from "../dist/cli/deploy/ports.js";
+import { projectPorts } from "../dist/coordinator-runtime/project/ports.js";
 import { databaseUrl } from "../dist/coordinator-runtime/project/config-values.js";
 import { runProjectScript } from "../dist/cli/deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, caddyfile, serverDomain, unitNames, webUnit } from "../dist/cli/deploy/server-files.js";

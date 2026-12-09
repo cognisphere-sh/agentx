@@ -1,6 +1,6 @@
 # Web app
 
-`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
+`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. An agent changes its data with the app's own rules through its [operations](#operations), and calls its [API routes](#an-api-route-for-agents), through the [`api` service](coordinator-runtime/services/api.md#the-web-api). Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
 
 The code is `templates/project/web/`, which `agentx init-project` copies ([the project](cli.md#the-project)).
 
@@ -54,6 +54,57 @@ The theme follows the system until a person picks light or dark with the button 
 3. To let an agent use it, grant it in `agentx.json` ([`db` service](coordinator-runtime/services/db.md#grant-a-table)).
 
 A migration runs once and is never edited after: a change is a new file.
+
+### Operations
+
+An operation is a change with the app's own rules, such as completing a task, that only agents call, at `/api/ops/<group>/<name>`. `web/operations.ts` lists them, and their code is the app's, in `web/lib/`, so the people's pages and the agents run the same rules:
+
+```ts
+// web/operations.ts, in its list
+"tracker/complete_task": {
+	description: "Marks an open task done; a task done already is refused.",
+	input: { type: "object", required: ["taskId"], properties: { taskId: { type: "integer" } } },
+	run: ({ taskId }: { taskId: number }, caller) => completeTask(taskId, caller),
+},
+```
+
+```ts
+// web/lib/tracker.ts
+import type { Caller } from "./agent-call.ts";
+import { db } from "./db.ts";
+
+export async function completeTask(taskId: number, caller: Caller) {
+	await db.transaction([
+		["UPDATE task SET status = 'done', done_by = ? WHERE id = ? AND status = 'open'", [caller.agent, taskId], { changes: 1 }],
+		["INSERT INTO task_log (task_id, agent) VALUES (?, ?)", [taskId, caller.agent]],
+	]);
+	return { done: taskId };
+}
+```
+
+- **`input`** is the JSON Schema of the body, which the route checks first, in the part it knows: `type`, `properties`, `required`, `enum` and `items`, with a `description` for the agent. An input it refuses answers 400, saying what is wrong, such as `input.taskId is missing.`
+- **`run(input, caller)`** is async, and its value is the answer, as JSON. `caller` is the agent that calls ([an API route for agents](#an-api-route-for-agents)). Its writes are one `db.transaction()`, all or none, with no `await` inside ([the database](#the-database)).
+- **A check and its write stay one step** as a conditional write with its `expect`, such as the `UPDATE` above with `{ changes: 1 }`: no one changes the row between them. A failed check undoes the transaction and answers 422, naming the statement.
+- **A refusal** is `throw new OperationError("<why>")`, which answers 422 with its message. Any other error answers 500, and the log says why.
+- **An agent** lists the operations it may call with `GET ops`, and calls one with its input as the body. `agentx.json` grants them to it as paths, such as `"ops/tracker/*"` ([the web API](coordinator-runtime/services/api.md#the-web-api)).
+
+### An API route for agents
+
+Any route below `/api/` can take an agent's call through the `api` service, such as one that takes a file. It checks the caller with `agentCaller(request)` from `web/lib/agent-call.ts`, as a page checks its user:
+
+```ts
+// web/app/api/reports/route.ts
+import { agentCaller } from "../../../lib/agent-call.ts";
+
+export async function POST(request: Request): Promise<Response> {
+	const caller = agentCaller(request);
+	if (!caller) return Response.json({ error: "Only an agent calls this." }, { status: 403 });
+	const form = await request.formData();
+	// ...
+}
+```
+
+`caller` is `{ agent, thread, workflow? }`: the agent's name, which agentx proved, and the thread and the workflow its call names, which are its word, so a route trusts `agent` alone. A person's request has none, `null`. Each route checks it itself: `proxy.ts` only looks for a cookie or agentx's secret, and does not see a path that ends in an extension. Only paths below `/api/` take an agent's call; a page is for people.
 
 ### A public page
 
@@ -131,9 +182,11 @@ export async function attach(orderId: string, form: FormData) {
 | `components/page-frame.tsx` | The frame of a page, and its side of the bridge |
 | `lib/rate-limit.ts` | The calls per minute of a page |
 | `page-templates/` | The page templates and the kit |
-| `proxy.ts` | The first check on each request, the public pages, and the 404 of an agent's page that is not there |
-| `lib/coordinator.ts` | `callCoordinator`: a call to a private route of `agentx serve` |
+| `proxy.ts` | The first check on each request, the public pages, an agent's call, and the 404 of an agent's page that is not there |
+| `lib/coordinator.ts` | `callCoordinator`: a call to a private route of `agentx serve`; and `apiFile`, its `.api.json`, which `agentCaller` reads too |
 | `lib/files.ts` | The files in the bucket |
+| `lib/agent-call.ts` | `agentCaller`: the agent that calls, by agentx's secret |
+| `operations.ts`, `app/api/ops/` | The operations agents call: `GET /api/ops` lists them, and `POST /api/ops/<group>/<name>` checks the input and runs one |
 | `next.config.ts` | The size of an upload, `forbidden()`, and the header of an agent's page |
 | `app/login/`, `app/page.tsx` | Sign-in and the launcher |
 | `app/not-found.tsx` | Every 404: a path the app does not have, and an agent's page that is not there or is turned off |
@@ -150,7 +203,9 @@ The files `create-admin` loads, `lib/db.ts`, `lib/storage.ts`, `lib/auth.ts` and
 
 **Which one.** `AGENTX_DATABASE_URL` in the web app's environment: a `postgres://` URL is Postgres, and none, or an empty one, the SQLite file. `agentx dev` and `agentx server` set it to `database` in `agentx.json` ([values](coordinator-runtime/runtime.md#agentxjson)), the same for `next build`, and give the app nothing else of `agentx/.env`. `pnpm create-admin` runs with `node --env-file-if-exists=../agentx/.env`, so it reads the whole file, and the variable `AGENTX_DATABASE_URL` whatever `database` names. Run another way, as `next dev` in `web/` or on a host of its own, the app needs `AGENTX_DATABASE_URL` set, or it opens an empty SQLite file.
 
-**One interface** (`lib/db.ts`): `all`, `get` and `run` take one statement and its values, `transaction` a list of statements that run all or none, and `exec` a migration's file. A transaction is a list, not a function: on SQLite, Better Auth shares the one connection, so a transaction that awaited between its statements would take in what other requests write meanwhile. The SQL is written once for both: `?` placeholders, which become `$1`, `$2` on Postgres; `lower()`, not `COLLATE NOCASE`; `ON CONFLICT DO NOTHING`; `IS DISTINCT FROM`; and a row's lists, such as a group's members, read by a query of their own and put together in JavaScript (`listsBy`), as the two build JSON apart. A boolean is `INTEGER` 0 or 1, and a time ISO 8601 text in UTC, on both. Better Auth's own columns take each database's types, such as `boolean` on Postgres.
+**One interface** (`lib/db.ts`): `all`, `get` and `run` take one statement and its values, `transaction` a list of statements that run all or none, and `exec` a migration's file. A transaction is a list, not a function: on SQLite, Better Auth shares the one connection, so a transaction that awaited between its statements would take in what other requests write meanwhile. The SQL is written once for both: `?` placeholders, which become `$1`, `$2` on Postgres; `lower()`, not `COLLATE NOCASE`; `ON CONFLICT DO NOTHING`; `IS DISTINCT FROM`; and a row's lists, such as a group's members, read by a query of their own and put together in JavaScript (`listsBy`), as the two build JSON apart. A boolean is `INTEGER` 0 or 1, and a time ISO 8601 text in UTC, on both. Postgres answers a `bigint`, such as `count(*)`, as text, and SQLite as a number: `CAST(count(*) AS INTEGER)` is a number on both. Better Auth's own columns take each database's types, such as `boolean` on Postgres.
+
+**A transaction's statement** is `[sql, values, expect?]`, and the transaction answers each one's result: `{ rows }` for one that answers rows, such as a `SELECT` or a write with `RETURNING`, else `{ changes }`, the rows it changed. The list is made before any runs, so a statement cannot use an earlier one's answer: that goes in its SQL, such as `INSERT ... SELECT`. `expect`, `{ changes: n }`, `{ rows: n }` or `{ minRows: n }`, is a check: when it fails, the transaction is undone, and it throws `CheckFailed`, such as `statements[0]: the check { "changes": 1 } failed: it changed 0. Nothing was committed.` A check of the other kind, as `changes` on a statement that answers rows, is the code's error.
 
 - **SQLite**: `agentx/storage/web/.app.db`, opened with `node:sqlite` in WAL mode with foreign keys on. A write waits up to 15 s for another to end, longer than the `db` service lets an agent's call run. It holds password hashes and sessions, so the app makes it readable by the project's user only (mode 0600), and sets that mode on a file, `-wal` and `-shm` already there; SQLite gives a new `-wal` and `-shm` the file's mode.
 - **Postgres**: a `pg` pool, which Better Auth gets too. Each connection's `search_path` is the schema `agentx` alone, set before the pool hands it out, so every table of the app is there and no SQL names a schema; on Supabase, `public`, which Supabase's API serves, has none of them. The URL is a direct connection, or a session pooler, such as Supabase's on port 5432, when no agent uses the [db service](coordinator-runtime/services/db.md#limits), which needs a direct one; never a transaction pooler, Supabase's on 6543, which keeps neither the search path nor the migrations' lock. The database must answer when the web app starts: under `agentx dev` the web app stops otherwise, and starts with `agentx dev` again. **Backups**: `agentx server`'s hold `agentx/storage/` only, not this database: rely on the provider's, such as Supabase's.
@@ -200,20 +255,29 @@ The files `create-admin` loads, `lib/db.ts`, `lib/storage.ts`, `lib/auth.ts` and
 
 ### Access
 
-- **`proxy.ts`** sends a request without a session cookie to `/login?next=<path>`, or answers 401 for an API route. It leaves open `/login`, `/api/auth/*`, `/api/health`, `/pages/*` and `/api/pages/*` (which check the viewer themselves), the [public pages](#a-public-page) and files with an extension. It only looks for the cookie. It answers `/pages/<id>` with the app's 404 when the page is not there or is turned off (`pageIsOn`, one read), by a rewrite to a path no route has: `notFound()` in the page, which still checks, would answer with Next's bare error document, drawn by its script.
+- **`proxy.ts`** sends a request without a session cookie to `/login?next=<path>`, or answers 401 for an API route. It leaves open `/login`, `/api/auth/*`, `/api/health`, `/pages/*` and `/api/pages/*` (which check the viewer themselves), the [public pages](#a-public-page) and files with an extension, and lets [an agent's call](#calls-from-agents) through below `/api/`. It only looks for the cookie, and compares agentx's secret. It answers `/pages/<id>` with the app's 404 when the page is not there or is turned off (`pageIsOn`, one read), by a rewrite to a path no route has: `notFound()` in the page, which still checks, would answer with Next's bare error document, drawn by its script.
 - **`lib/access.ts`** checks the session itself, once per request. `requireUser` sends someone signed out to `/login`. `requireAdmin` and `requireApp` send a signed-in user who may not open it to the launcher, in a page, a server action or a route handler alike.
 - **Who opens what.** An admin opens every app. A user opens an app that is not `adminOnly` and that is granted to them in `web_user_app` or to one of their groups in `web_group_app`. Settings is `adminOnly`.
 - **`next`** after sign-in is followed only when it is a path on this site.
 
 ### Calling agentx serve
 
-`callCoordinator(route, body)` in `lib/coordinator.ts` POSTs JSON to a private route of `agentx serve`, such as `services/bucket/web/list`, with the API token. It reads the address and the token at each call from `agentx/storage/web/.api.json`, which `agentx serve` writes when it starts ([the API server](coordinator-runtime/runtime.md#the-api-server)). Without the file, it fails saying `agentx serve` has not started since the project was made, or `AGENTX_API_TOKEN` is not set. An error answer throws a `CoordinatorError` with the status and the coordinator's reason. `import "server-only"` stops a client component from importing it.
+`callCoordinator(route, body)` in `lib/coordinator.ts` POSTs JSON to a private route of `agentx serve`, such as `services/bucket/web/list`, with the API token. It reads the address and the token at each call from `agentx/storage/web/.api.json`, which `agentx serve` writes when it starts ([the API server](coordinator-runtime/runtime.md#the-api-server)). Without the file, or without a token in it, it fails saying `agentx serve` has not started since the project was made, or `AGENTX_API_TOKEN` is not set. An error answer throws a `CoordinatorError` with the status and the coordinator's reason. `import "server-only"` stops a client component from importing it.
+
+### Calls from agents
+
+The [`api` service](coordinator-runtime/services/api.md#the-web-api) calls the web app for an agent at `http://127.0.0.1:<port>/api/<path>`, once it has checked the agent's grants, with the secret `agentx serve` makes at each start as a bearer token, and who calls in headers. The web app does not check the grants again: it runs what is asked, for the agent named.
+
+- **`agentCaller`** reads the secret from `.api.json` at each request, as a new start of `agentx serve` changes it, and compares it in constant time. Without the secret, the headers count for nothing: anyone who reaches the app can send them.
+- **`proxy.ts`** lets a request with the secret through below `/api/` only, so the secret opens no page. The routes that are open anyway, `/api/auth/*`, `/api/pages/*` and `/api/health`, never read it, so to them an agent is a visitor signed out.
+- **`app/api/ops/`** needs a caller, for the list too. It finds an operation by its name as a key of the list's own, so no name, such as `constructor`, finds what every object has.
+- **`CheckFailed`** is known by its name, so `instanceof CheckFailed` holds whichever copy of `lib/db.ts` threw it: Next loads the file more than once, in `instrumentation.ts` and in the routes, and the database, kept on `globalThis`, throws the class of the copy that opened it.
 
 ### Files in the bucket
 
 The web app's files are in the bucket's folder `web/`, beside each agent's, through the bucket's private `web/` routes ([routes](coordinator-runtime/services/bucket.md#routes)), so the S3 keys stay with the coordinator. The coordinator takes a file by its path in `agentx/storage/web/files/`, never the bytes. So `uploadFile` writes the upload there under a name of its own, puts it, and removes the copy: the bucket keeps the file, and a copy would be in every backup too.
 
-**The size of an upload.** An upload enters through a server action. Next refuses a server action's body over `serverActions.bodySizeLimit`, 1 MB by default, with an error, and `next.config.ts` sets 26 MB: a 25 MB file and the rest of the form. `proxy.ts` makes Next keep each request's body up to `proxyClientMaxBodySize`, 10 MB by default, and cut the rest without an error. It is 30 MB, above the server action's, so a file too large is refused, never put cut. A route handler that takes a body gets it cut above 30 MB.
+**The size of an upload.** An upload enters through a server action. Next refuses a server action's body over `serverActions.bodySizeLimit`, 1 MB by default, with an error, and `next.config.ts` sets 26 MB: a 25 MB file and the rest of the form. `proxy.ts` makes Next keep each request's body up to `proxyClientMaxBodySize`, 10 MB by default, and cut the rest without an error. It is 30 MB, above the server action's, so a file too large is refused, never put cut. A route handler that takes a body gets it cut above 30 MB, as one that takes [an agent's file](#an-api-route-for-agents): a project that takes larger files raises `proxyClientMaxBodySize`.
 
 ### An agent's page
 

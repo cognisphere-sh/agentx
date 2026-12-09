@@ -54,9 +54,11 @@ test("upgrade-project adds what the templates have and the project and its agent
 	assert.match(first.stdout, /^agentx\/agents\/main\/\.pi\/settings\.json: npm:pi-web-access@0\.1\.0 -> npm:pi-web-access@/m);
 
 	const config = JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8"));
-	assert.deepEqual([config.agents.main, config.services.telegram, config.services.api], [main, services.telegram, services.api]);
+	assert.deepEqual([config.agents.main, config.services.telegram], [main, services.telegram]);
 	assert.deepEqual(config.services.composio, JSON.parse(template("project/agentx/agentx.json")).services.composio);
 	assert.deepEqual([config.services.db, config.services.pages], [{}, {}]);
+	// The web app's API joins the project's own.
+	assert.deepEqual(config.services.api, { shop, web: {} });
 	assert.equal(config.apiToken, "$AGENTX_API_TOKEN");
 	assert.equal(config.database, "$AGENTX_DATABASE_URL");
 	assert.equal(config.publicUrl, "https://agents.example.com");
