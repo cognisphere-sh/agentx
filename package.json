@@ -1,6 +1,6 @@
 {
 	"name": "@cognisphere-sh/agentx",
-	"version": "0.1.6",
+	"version": "0.1.7",
 	"description": "Creates projects with a Next.js app and pi coding agents, and runs the agents",
 	"keywords": [
 		"agents",

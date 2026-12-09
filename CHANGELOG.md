@@ -13,6 +13,16 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+### Added
+
+### Changed
+
+### Fixed
+
+## 0.1.7 - 2026-12-09
+
+### Breaking Changes
+
 - An event's metadata name with a space or a character that is not plain ASCII, such as an accented letter, or that starts with `agentX` in any case or spelling, such as `agentX_Service` or `_agentX-Service`, is refused with the rule, and a schedule with such a name is skipped until it is renamed: rename it ([an event](docs/architecture/agent-runtime/events.md#an-event)). ([#23](https://github.com/cognisphere-sh/agentx/pull/23))
 - An agent's settings for a service, such as its Telegram bot, its Composio user id or its `db` grant, are its block in its own entry of `agentx.json`, `agents.<agent>.services.<service>`, no longer `services.<service>.agents.<agent>`; an API's scope is `agents.<agent>.services.api.<api>`, no longer `services.api.<api>.agents.<agent>`. `services` keeps what is the project's. `agentx serve` leaves a service off while it has an `agents` key, even `{}`, as `composio`, `telegram`, `db` and `pages` have in every project made before, and `upgrade-project` moves nothing: by hand, move each agent's entry to its block, then delete the `agents` key and keep the service's entry, `{}` when it holds nothing else ([an agent's blocks](docs/architecture/coordinator-runtime/services/services.md#an-agents-blocks)). ([#25](https://github.com/cognisphere-sh/agentx/pull/25))
 - A `db` grant in `agentx.json` names a table by its plain name only: letters, digits and `_`, with its schema before one dot on Postgres, such as `public.orders`. A name in quotes or with spaces leaves the `db` service off, saying why: write it plain ([db service](docs/architecture/coordinator-runtime/services/db.md)). ([#24](https://github.com/cognisphere-sh/agentx/pull/24))
