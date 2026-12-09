@@ -2,7 +2,7 @@
 // processes, the agents and the web app, and the timer and unit of its backups. Pure, so a test checks them on any machine.
 
 import { basename, dirname, join } from "node:path";
-import { webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
+import { agentxPath, webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
 import { installedCli } from "../project.js";
 import type { Ports } from "../../coordinator-runtime/project/ports.js";
 
@@ -35,7 +35,7 @@ export function unitNames(root: string): { agents: string; web: string; backup: 
 /** Whether Caddy's config `config` serves `domain`, as one that `caddyfile` wrote does. */
 export const servesDomain = (config: string, domain: string) => config.includes(`\n${domain} {\n`);
 
-/** Caddy's config for the project in `root` at `domain`: HTTPS with Let's Encrypt, `/services/*` to agentx serve at `ports.agents`, everything else to the web app at `ports.web`. */
+/** Caddy's config for the project in `root` at `domain`: HTTPS with Let's Encrypt, `/agentx/*` to agentx serve at `ports.agents` without `/agentx`, everything else to the web app at `ports.web`. */
 export function caddyfile(root: string, domain: string, { agents, web }: Ports): string {
 	return `${writtenBy(root, "publicUrl in agentx/agentx.json")}
 {
@@ -44,8 +44,8 @@ export function caddyfile(root: string, domain: string, { agents, web }: Ports):
 }
 
 ${domain} {
-	# agentx serve: what outside services send, such as Telegram's messages and the agents' webhooks. Its own routes stay off the internet.
-	handle /services/* {
+	# agentx serve, without /agentx: what outside services send, such as Telegram's messages and the agents' webhooks, and its other routes.
+	handle_path ${agentxPath}/* {
 		reverse_proxy 127.0.0.1:${agents}
 	}
 	# The web app.

@@ -187,7 +187,7 @@ export async function attach(orderId: string, form: FormData) {
 | `lib/files.ts` | The files in the bucket |
 | `lib/agent-call.ts` | `agentCaller`: the agent that calls, by agentx's secret |
 | `operations.ts`, `app/api/ops/` | The operations agents call: `GET /api/ops` lists them, and `POST /api/ops/<group>/<name>` checks the input and runs one |
-| `next.config.ts` | The size of an upload, `forbidden()`, and the header of an agent's page |
+| `next.config.ts` | The size of an upload, `forbidden()`, the header of an agent's page, and `allowedDevOrigins`: the host of `AGENTX_PUBLIC_URL`, `agentx dev`'s tunnel, which `next dev` otherwise refuses its scripts to |
 | `app/login/`, `app/page.tsx` | Sign-in and the launcher |
 | `app/not-found.tsx` | Every 404: a path the app does not have, and an agent's page that is not there or is turned off |
 | `app/settings/` | The Settings app: Users, Groups, Pages |

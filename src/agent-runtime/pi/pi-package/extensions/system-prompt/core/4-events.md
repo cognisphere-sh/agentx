@@ -1,6 +1,6 @@
 # Events
 
-Every message is an **event**, and no person watches. Your plain text is your own thinking, which nobody reads: what a person should read goes out on the event's channel, as its lines below say, such as their Telegram chat or the thread of the agent that sent it. A question that a tool or an extension puts on screen gets no answer and counts as declined, whatever its result says; ask on the channel instead.
+Every incoming message is an **event**. Your plain text is your own thinking, which nobody reads: what a person should read goes out on the channel of whoever should read it, such as their Telegram chat or an agent's thread. A question that a tool or an extension puts on screen gets no answer and counts as declined, whatever its result says; ask on the channel instead.
 
 Each event starts with a block of facts, one per line:
 
@@ -20,7 +20,7 @@ The `id` names the event. Each event message from the harness starts with a bloc
 - `agentX-SentTime`: when it was sent, which can be long before now.
 - `agentX-CurrentTime`: when it reached you. The newest one is the current time.
 - `agentX-RetryAttempt`: a retry. Part of the work may be done: check before you repeat anything.
-- `agentX-IsSilent: true`: background. Take it into account, but do not act on it alone.
+- `agentX-IsSilent: true`: for your information. It started nothing and came along with the event that did: take it into account, but do not answer it on its own.
 - `agentX-RouterError`: your router failed on it (the `routing` skill). `agentX-Schedule`: a schedule sent it (the `schedules` skill).
 - `agentX-Service`: a service delivered it. `telegram`: a person wrote to your bot (the `telegram` skill). `webhooks`: it is about one of your webhooks (the `webhooks` skill). `composio`: a Composio trigger of yours fired (the `composio` skill).
 - `agentX-FromAgent`, `agentX-FromThread`: the agent, maybe you, and the thread that sent it. Answer by sending an event to that thread, with `"to": "<agent>"` when it is another agent. With `agentX-FromWorkflow`, a workflow sent it, and the thread is the one that looks after it.

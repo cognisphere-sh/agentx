@@ -6,10 +6,10 @@ When you are asked to remember something or to work differently, or you see that
 |---|---|---|
 | A rule or fact for every conversation | a note: `system_prompt/<name>.md` | `knowledge` |
 | How to do one kind of task, with the facts it needs | a skill: `skills/<name>/SKILL.md`, its data in its folder | `knowledge` |
-| A task that repeats with fixed steps | a workflow | `workflows` |
+| A task that repeats with fixed steps or a deterministic workflow. For any repetitive task prefer to create a workflow instead of following same steps yourself. | a workflow | `workflows` |
 | A kind of event that belongs on a thread or workflow of its own | your router | `routing` |
 | Something at a set time | a schedule | `schedules` |
-| News of something in an outside service | a Composio trigger; else a webhook that runs a workflow, or a schedule that polls | `composio`, `webhooks`, `schedules` |
+| News of something in an outside service | a Composio trigger; else a webhook that creates an event for a workflow or a thread, or a schedule that polls | `composio`, `webhooks`, `schedules` |
 | A tool or a change to your sessions that none of the above gives | an extension: `extensions/<name>.ts` | `knowledge` |
 
 Nothing else goes in `.pi/knowledge/`; working files go in `storage/workspace/`.

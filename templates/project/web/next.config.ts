@@ -1,7 +1,9 @@
-// Next's settings: how large a request may be, forbidden() for a private page, and what an agent's page may load.
+// Next's settings: how large a request may be, forbidden() for a private page, what an agent's page may load, and the dev tunnel's address.
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+	// agentx dev's tunnel, whose address it sets as AGENTX_PUBLIC_URL: next dev refuses its own scripts to any host but localhost unless listed. next start ignores it.
+	allowedDevOrigins: process.env.AGENTX_PUBLIC_URL ? [new URL(process.env.AGENTX_PUBLIC_URL).host] : [],
 	// An agent's page is in a frame of srcdoc, which no frame-src blocks. Its scripts could still send the frame elsewhere, with what
 	// a person typed in the address; frame-src 'none' stops every navigation of the frame after the first.
 	async headers() {

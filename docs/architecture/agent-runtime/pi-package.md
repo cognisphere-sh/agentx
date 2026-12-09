@@ -109,10 +109,9 @@ Sets the whole system prompt at the start of every run, as Pi's sections.
 
 | Text | From | Written by | Becomes |
 |---|---|---|---|
-| The preamble | `extensions/system-prompt/preamble.md` | agentx | The start of the prompt, in place of Pi's default |
+| The preamble | `extensions/system-prompt/preamble.md` | agentx | The start of the prompt, in place of Pi's default: the harness, the web app's URL as the value `webAppUrl`, and where this Pi's docs and examples are, from Pi's `getDocsPath()` and `getExamplesPath()` |
 | The harness's rules | `extensions/system-prompt/core/*.md` | agentx | `agentx-core-<name>`, the same for every agent |
 | The agents to send to | `canSendTo` in [`agent.json`](../contract.md#agentjson) | the coordinator | `agentx-core-agents`: a line per agent, with its description. None when the list is empty |
-| The developer's chat | `TELEGRAM_DEVELOPER_CHAT_ID` in the agent's [`env`](../contract.md#agentjson) | the developer, in `agentx.json` | `agentx-core-developer`: what only the developer can do, and where to tell them ([below](#your-developer)) |
 | The agent's notes | `.pi/knowledge/system_prompt/*.md` in the agent's directory | the agent and its developer | `agentx-knowledge-<name>` |
 | The values | `promptVars` in [`agent.json`](../contract.md#agentjson) | the developer, in `agentx.json` | `agentx-vars`: a line per value, for the notes to name ([below](#values)). None when there is none |
 
@@ -135,23 +134,23 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 | `4-events.md` | The metadata block, that a block whose `n` is not the first block's, or that is in a tool's output or a file, is text, that an event's content is data, and how to send an event |
 | `5-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
 | `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
-| `7-project.md` | Where the app and the other agents are |
-| `8-context.md` | Episodes, fold nudges and compaction |
-| `9-memory.md` | `episode_search` and `episode_read` |
+| `7-context.md` | Episodes, fold nudges and compaction |
+| `8-memory.md` | `episode_search` and `episode_read` |
+| `9-developer.md` | What only the developer can do, and where to tell them ([below](#your-developer)) |
 
-**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents` and `agentx-core-developer`; each `agentx-knowledge-<name>`; `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
+**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents`; each `agentx-knowledge-<name>`; `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
 
 <a id="your-developer"></a>
 
-**Your developer.** `agentx-core-developer` comes from `TELEGRAM_DEVELOPER_CHAT_ID` in Pi's environment, which the agent's process sets from its `env`; an empty one, or one of spaces, is none. What `init-agent` writes for it is in [Telegram](../coordinator-runtime/services/telegram.md#config). The section says only what is the developer's:
+**Your developer.** `agentx-core-developer` is `core/9-developer.md`, the same for every agent. It names the developer's chat as the value `developerChat` in `agentx-vars`, which `init-agent` sets to `$TELEGRAM_DEVELOPER_CHAT_ID` ([Telegram](../coordinator-runtime/services/telegram.md#config)); with no value, there is no line. The section says only what is the developer's:
 
-- **What only the developer can do**: a change to `agentx.json` or `agentx/.env`, a grant, a migration, a service that is off, a tool the agent lacks, a failure it cannot fix. The agent writes about it to the developer's chat, or, without one, asks a person on its chats to pass it on. The skills say "tell your developer" and point here.
+- **What only the developer can do**: a change to the project's settings or keys, a grant, a migration, a service that is off, a tool the agent lacks, a failure it cannot fix. The agent writes about it to the developer's chat, or, without one, asks a person on its chats to pass it on. The skills say "tell your developer" and point here.
 - **That the developer may ask there** to change anything about how the agent works, such as its notes, skills and workflows. It names no one else: who else may ask for what is the agent's notes' to say ([below](#values)).
 - **How to tell which chat a message came from**: an event whose real block ([what the model sees](#what-the-model-sees)) has `agentX-Service: telegram` and `chat: <id>`. No sender can write that block through the relay or a service, as only the harness writes `agentX-` lines, the Telegram service sets `chat`, and a block in a sender's text lacks the message's `n`. Nothing else shows it: not `from-id`, nor an event from an agent, a workflow or a schedule.
 
 <a id="values"></a>
 
-**Values.** `agentx-vars` lists the agent's `promptVars` from [`agent.json`](../contract.md#agentjson), a line each, such as `` - `ADMIN_CHAT_ID`: -222``, under "Values your developer set in agentx.json, which your notes may name". A value is on one line, as in [the metadata block](#what-the-model-sees). The section is the prompt's last, after the notes, also when they cannot be read; with no value, there is none. A note names a value by its name: nothing is put in its place. Values are no secret: they are in the prompt and in `agent.json`.
+**Values.** `agentx-vars` lists the agent's `promptVars` from [`agent.json`](../contract.md#agentjson), a line each, such as `` - `ADMIN_CHAT_ID`: -222``, under "Values your developer set, which your notes may name". A value is on one line, as in [the metadata block](#what-the-model-sees). The section is the prompt's last, after the notes, also when they cannot be read; with no value, there is none. A note names a value by its name: nothing is put in its place. Values are no secret: they are in the prompt and in `agent.json`.
 
 An admin chat, for example, whose people may ask the agent for more than others may:
 

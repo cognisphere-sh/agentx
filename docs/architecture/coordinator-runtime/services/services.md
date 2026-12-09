@@ -37,7 +37,7 @@ The context is all a service is given:
 | `config` | Its entry under `services` in [`agentx.json`](../runtime.md#agentxjson), with `agents`, each agent's block for it ([below](#an-agents-blocks)), and the value of each `"$NAME"`; `{}` when `services` does not list it. The service checks it |
 | `agents` | The agents the coordinator runs: each one's name, directory and storage folder |
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
-| `publicUrl` | The project's address from outside, when it has one |
+| `publicUrl` | The project's address from outside, when it has one: the web app's, with a service's routes at `<publicUrl>/agentx/services/<name>/` |
 | `database` | The web app's database's `postgres://` URL, password and all, when it is Postgres ([the web app's database](#the-web-apps-database)). Only agentx's own services get it, not a project's |
 | `webUrl` | The web app's address on this machine, `http://127.0.0.1:<port>`, at its [port](../../cli.md#ports) |
 | `webSecret` | The secret the web app takes from the coordinator, as in [`.api.json`](../runtime.md#the-api-server), which the [api service](api.md#the-web-api) sends with an agent's call to the web app. Only agentx's own services get it, not a project's |
@@ -151,7 +151,7 @@ A service that names a person in an event's content, such as who called a webhoo
 
 An agent meets services nobody set up for it: an API with a key, a webhook that signs its requests. It asks a person for the secret through the service that will use it, and never holds it (`secret-page.ts`, `secret-store.ts`).
 
-1. **The agent asks.** It calls the service's route with the secret's name, a `description` of what it is and where the person finds it, and `thread`, the thread that hears when it is submitted, else the one the call comes from. The answer is a link, `<publicUrl>/services/<service>/submit/<token>`. Without `publicUrl` the request is refused. A new request for a name replaces one that still waits.
+1. **The agent asks.** It calls the service's route with the secret's name, a `description` of what it is and where the person finds it, and `thread`, the thread that hears when it is submitted, else the one the call comes from. The answer is a link, `<publicUrl>/agentx/services/<service>/submit/<token>`. Without `publicUrl` the request is refused. A new request for a name replaces one that still waits.
 2. **A person opens the link.** The page shows who asks, the secret's name and description, and where the secret will go. What the agent wrote is shown as text. Opening it changes nothing, so a chat's preview does not use the link up.
 3. **The person submits.** The value, without the spaces around it and of 10,000 characters at most, is kept with the use the person saw, and the link ends. An empty one gets the page again. The agent's thread gets an event that says so, with `source: secret` and `secret: <name>` in its metadata.
 

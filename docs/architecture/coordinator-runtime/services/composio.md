@@ -100,7 +100,7 @@ The trigger routes are for every agent with a block, unless the block has `"trig
 
 ### The project's webhook
 
-A Composio project sends every trigger's event to one URL, signed with one secret. At each start, with the key and `publicUrl`, the service points that URL at `<publicUrl>/services/composio/webhook`, for `composio.trigger.message` events in version `V3`, and takes the secret from Composio's answer. Nobody copies the secret, and it is kept in memory only.
+A Composio project sends every trigger's event to one URL, signed with one secret. At each start, with the key and `publicUrl`, the service points that URL at `<publicUrl>/agentx/services/composio/webhook`, for `composio.trigger.message` events in version `V3`, and takes the secret from Composio's answer. Nobody copies the secret, and it is kept in memory only.
 
 - When the URL pointed elsewhere, the log says where.
 - When it fails, as with Composio out of reach, the log says why, the webhook answers 404, and the service tries again every 5 minutes. Tools and the trigger routes work meanwhile.

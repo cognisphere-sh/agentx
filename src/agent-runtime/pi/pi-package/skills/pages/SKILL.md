@@ -2,14 +2,14 @@
 name: pages
 description: How to make a web page for people through the pages service, such as a form, a report or a dashboard, shown by the project's web app at its own link, public or for some of its users and groups; and how a person's answer from the page reaches you, through a webhook of yours. Read it before you make, change or take down a page, and when an event says a webhook was called from a page.
 metadata:
-  version: 4
+  version: 5
 ---
 
 # Pages
 
 The `pages` service shows a page you write in the project's web app, at `/pages/<id>`, with no rebuild. Make one when a person should open something rather than read a message: a form to fill in, a report, a dashboard, a choice to make. A page can call your webhooks: a person's answer comes to you as a webhook's event.
 
-When a call says the service is off, or answers 404 for every route, the project does not let you make pages: tell your developer (see `agentx-core-developer`), who can add `"pages": {}` to your `services` in `agentx.json`.
+When a call says the service is off, or answers 404 for every route, the project does not let you make pages: tell your developer (see `agentx-core-developer`), who can turn the service on for you.
 
 ## Make one
 

@@ -35,7 +35,7 @@ In [`agentx.json`](../runtime.md#agentxjson), each agent's bot in [its block](se
 
 The project's `publicUrl` is where Telegram sends. The service needs it once a token has a value.
 
-`agentx init-agent` gives each new agent a block with `"botToken": "$TELEGRAM_BOT_TOKEN_<AGENT>"`, its name in capitals with `_` for `-`, and `"chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"]`, the developer's chat, one for the project. Its `env` has `"TELEGRAM_DEVELOPER_CHAT_ID": "$TELEGRAM_DEVELOPER_CHAT_ID"`, so [its prompt](../../agent-runtime/pi-package.md#your-developer) names the chat. A new agent has no bot until its token has a value, and hears no chat until the developer's has a value or another is listed.
+`agentx init-agent` gives each new agent a block with `"botToken": "$TELEGRAM_BOT_TOKEN_<AGENT>"`, its name in capitals with `_` for `-`, and `"chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"]`, the developer's chat, one for the project. Its `promptVars` has `"developerChat": "$TELEGRAM_DEVELOPER_CHAT_ID"`, so [its prompt](../../agent-runtime/pi-package.md#your-developer) names the chat. A new agent has no bot until its token has a value, and hears no chat until the developer's has a value or another is listed.
 
 - **A chat's id** is in the log. A message from a chat the agent does not list is dropped with `telegram: a message to agent main from chat 222, which it does not list, is dropped.`
 - **An agent without a bot**, one with no block or whose token has no value, is left out alone. The other bots work, and its calls answer 404 with why.
@@ -57,7 +57,7 @@ The model calls `bot/<method>` with its [`service` tool](../../agent-runtime/pi-
 
 ## How it works
 
-**At start**, the service calls Telegram's `setWebhook` for each bot. The address is `<publicUrl>/services/telegram/<agent>`, the updates are `message` and `callback_query` only, and the secret token is made from the bot's token, so it needs no setting. Then it calls `getMe` for the bot's username, as a mention of the bot is only the text `@<username>`. A `setWebhook` or `getMe` that does not reach Telegram is tried again three times, 0.5, 2 and 5 s apart. No other call to Telegram is tried again, as a message could go out twice.
+**At start**, the service calls Telegram's `setWebhook` for each bot. The address is `<publicUrl>/agentx/services/telegram/<agent>`, the updates are `message` and `callback_query` only, and the secret token is made from the bot's token, so it needs no setting. Then it calls `getMe` for the bot's username, as a mention of the bot is only the text `@<username>`. A `setWebhook` or `getMe` that does not reach Telegram is tried again three times, 0.5, 2 and 5 s apart. No other call to Telegram is tried again, as a message could go out twice.
 
 **A message:**
 

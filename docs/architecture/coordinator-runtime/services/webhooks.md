@@ -62,7 +62,7 @@ What `create` takes, and what the agent's file holds for each name:
 
 ### Each machine's URLs
 
-A webhook's URL is `<publicUrl>/services/webhooks/<agent>/<name>/<token>`. The service makes the token, at random, and keeps it on this machine, never in the checked-in file. So each machine that runs the project gives a webhook a URL of its own.
+A webhook's URL is `<publicUrl>/agentx/services/webhooks/<agent>/<name>/<token>`. The service makes the token, at random, and keeps it on this machine, never in the checked-in file. So each machine that runs the project gives a webhook a URL of its own.
 
 At each start the service gives out every webhook's URL, and [tells the agent](#what-the-agent-hears) of each one that is new or changed, as on a new machine or with a new tunnel's address. A plain restart tells of none. The agent sets the URL where the webhook's service calls it, as the skill says: this service registers no URL anywhere.
 

@@ -9,6 +9,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
+import { agentxPath } from "../../project/project-config.js";
 import { fields } from "../shared/auth.js";
 import { Service, type ServiceContext } from "../service.js";
 import { type ComposioAgent, composioAgents } from "./composio-agents.js";
@@ -112,7 +113,7 @@ export class ComposioService extends Service {
 			return;
 		}
 		// A failure leaves the webhook off, not the sessions, and is tried again.
-		const listen = () => this.listen(key, `${publicUrl}/services/composio/webhook`);
+		const listen = () => this.listen(key, `${publicUrl}${agentxPath}/services/composio/webhook`);
 		await listen().catch((error: unknown) => console.error(`composio: ${(error as Error).message}`));
 		context.every(subscribeRetryMs, () => (this.secret === undefined ? listen() : undefined));
 	}

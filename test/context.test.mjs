@@ -83,13 +83,13 @@ test("each skill is a section of its own with its version, read again on every r
 	// agentx's own skills are there too, from its Pi package.
 	// A how-to, such as writing a router or connecting an account, is a skill, not a section of the harness's rules.
 	for (const [skill, version] of [
-		["api", 4],
+		["api", 5],
 		["browser", 1],
 		["bucket", 4],
 		["composio", 3],
-		["db", 4],
-		["knowledge", 1],
-		["pages", 4],
+		["db", 5],
+		["knowledge", 2],
+		["pages", 5],
 		["routing", 4],
 		["schedules", 7],
 		["telegram", 5],

@@ -7,6 +7,7 @@ import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
+import { agentxPath } from "../../coordinator-runtime/project/project-config.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { askSetup } from "./ask-setup.js";
 import { backups, backupsOff, listBackups } from "./backup.js";
@@ -34,7 +35,7 @@ export async function setUpServer(agentX: string): Promise<void> {
 	console.log(settings === undefined ? backupsOff : `Backups: ${(await listBackups(settings)).length} in the bucket at ${settings.url}.`);
 	await askSetup(agentX, new Coordinator(agentX));
 	runProjectScript(root, "setup");
-	console.log(`Set up: https://${domain}/services/* goes to the agents, the rest to the web app. Start them with agentx server start.`);
+	console.log(`Set up: https://${domain}${agentxPath}/* goes to the agents, the rest to the web app. Start them with agentx server start.`);
 }
 
 // Lingering starts the user's services at boot and keeps them running after the person logs out.
@@ -91,7 +92,7 @@ sudo apt-get install -y -qq caddy > /dev/null`,
 	console.log(`Getting the certificate for ${domain} from Let's Encrypt...`);
 	for (const end = Date.now() + 120_000; Date.now() < end; ) {
 		// Any answer means the certificate is valid: until the project runs, Caddy answers 502.
-		const answered = await fetch(`https://${domain}/services/`, { signal: AbortSignal.timeout(10_000) }).then(
+		const answered = await fetch(`https://${domain}${agentxPath}/`, { signal: AbortSignal.timeout(10_000) }).then(
 			() => true,
 			() => false,
 		);

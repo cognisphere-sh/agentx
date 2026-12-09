@@ -26,12 +26,12 @@ test("a server's domain is publicUrl's host, when publicUrl is https with no por
 	}
 });
 
-test("Caddy sends /services/* to agentx serve and the rest to the web app; the units run the pinned agentx serve, draining on a stop, and next start on the named build", () => {
+test("Caddy sends /agentx/* to agentx serve without /agentx, and the rest to the web app; the units run the pinned agentx serve, draining on a stop, and next start on the named build", () => {
 	const root = "/home/deploy/my project";
 	assert.deepEqual(unitNames(root), { agents: "my-project-agents", web: "my-project-web", backup: "my-project-backup" });
 	const ports = { agents: 3100, web: 3000 };
 	const caddy = caddyfile(root, "agents.example.com", ports);
-	assert.match(caddy, /\nagents\.example\.com \{\n\t# .*\n\thandle \/services\/\* \{\n\t\treverse_proxy 127\.0\.0\.1:3100\n\t\}\n\t# The web app\.\n\thandle \{\n\t\treverse_proxy 127\.0\.0\.1:3000\n/);
+	assert.match(caddy, /\nagents\.example\.com \{\n\t# .*\n\thandle_path \/agentx\/\* \{\n\t\treverse_proxy 127\.0\.0\.1:3100\n\t\}\n\t# The web app\.\n\thandle \{\n\t\treverse_proxy 127\.0\.0\.1:3000\n/);
 	assert.match(caddy, /acme_ca https:\/\/acme-v02\.api\.letsencrypt\.org\/directory/);
 
 	const agents = agentsUnit(root, "/usr/bin/node");
@@ -99,7 +99,7 @@ test('with "ports" in agentx.json, Caddy sends to them, and the web app\'s unit 
 	const root = "/home/deploy/my project";
 	const ports = projectPorts(agentXWith({ ports: { agents: 4100, web: 4000 } }));
 	const caddy = caddyfile(root, "agents.example.com", ports);
-	assert.match(caddy, /\thandle \/services\/\* \{\n\t\treverse_proxy 127\.0\.0\.1:4100\n\t\}\n\t# The web app\.\n\thandle \{\n\t\treverse_proxy 127\.0\.0\.1:4000\n/);
+	assert.match(caddy, /\thandle_path \/agentx\/\* \{\n\t\treverse_proxy 127\.0\.0\.1:4100\n\t\}\n\t# The web app\.\n\thandle \{\n\t\treverse_proxy 127\.0\.0\.1:4000\n/);
 	assert.match(webUnit(root, "/usr/bin/node", ports.web), /^ExecStart=".*\/next" start --port 4000 --hostname 127\.0\.0\.1$/m);
 });
 

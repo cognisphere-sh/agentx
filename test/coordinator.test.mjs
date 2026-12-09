@@ -28,6 +28,9 @@ import { startFakeModel } from "./fake-model.mjs";
 import { startFakeS3 } from "./fake-s3.mjs";
 import { addAgent, agentSend, agentx, alive, background, createAgent, editConfig, events, freePort, inboxEvents, projectRoot, readAgentConfig, readConfig, relayFor, send, sendEvent, serviceAnswer, serviceCall, serviceList, until, withServices } from "./project.mjs";
 
+// The path Caddy, or agentx dev's proxy, sends agentx serve for a URL it gave out: its path without /agentx.
+const servedPath = (url) => new URL(url).pathname.replace(/^\/agentx(?=\/)/, "");
+
 let model;
 before(async () => {
 	model = await startFakeModel();
@@ -266,7 +269,7 @@ export default async function () { writeFileSync("storage/workspace/env.json", J
 	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
 	// Its blocks for the services name secrets too, which are the services' alone.
 	const blocks = { api: { shop: { paths: [] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
-	// main's env, from init-agent, names the developer's chat. Its promptVars: a "$NAME", one whose value is empty and a blank one, both none, a number, a bad name
+	// main's env, from init-agent, has nothing: the developer's chat is a prompt value. Its promptVars: a "$NAME", one whose value is empty and a blank one, both none, a number, a bad name
 	// and a value of another type.
 	const promptVars = { ADMIN_CHAT_ID: "$SALES_ADMIN_CHAT_ID", GONE: "$EMPTY_VALUE", BLANK: " ", LIMIT: 5, "bad-name": "x", LIST: ["$SALES_ADMIN_CHAT_ID"] };
 	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu" }, promptVars, services: { ...config.agents.main.services, ...blocks } } });
@@ -282,7 +285,9 @@ export default async function () { writeFileSync("storage/workspace/env.json", J
 	assert.deepEqual(Object.keys(secrets).filter((name) => name in env), []);
 	assert.ok(!Object.values(env).some((value) => Object.values(secrets).includes(value)));
 	assert.deepEqual([env.NOT_LISTED, env.MAIN_BUCKET, env.BUCKET, env.REGION, env.AGENTX_AGENT, env.HOME], [undefined, undefined, "invoices", "eu", "main", project.env.HOME]);
-	assert.equal(env.TELEGRAM_DEVELOPER_CHAT_ID, "111");
+	assert.equal(env.TELEGRAM_DEVELOPER_CHAT_ID, undefined);
+	// The project's address, as publicUrl gives it.
+	assert.equal(env.AGENTX_PUBLIC_URL, "https://agents.example.com");
 	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "agent.json"), "utf8")).promptVars, { ADMIN_CHAT_ID: "-222", LIMIT: "5" });
 	for (const name of ["bad-name", "LIST"]) assert.ok(server.output().includes(`agents.main.promptVars["${name}"] is left out: `), name);
 });
@@ -761,11 +766,11 @@ test("Composio's webhook, which the service points at itself at start with the s
 	const composio = await startFakeComposio();
 	t.after(() => composio.close());
 	const secret = "0f".repeat(32);
-	const elsewhere = "https://elsewhere.example.com/services/composio/webhook";
+	const elsewhere = "https://elsewhere.example.com/agentx/services/composio/webhook";
 	composio.subscriptions.push({ id: "whs_1", webhook_url: elsewhere, version: "V3", enabled_events: ["composio.trigger.message"], secret });
 	const server = await serve(t, { ...project, env: { ...project.env, COMPOSIO_BASE_URL: composio.url } }, `COMPOSIO_API_KEY=${composio.env.COMPOSIO_API_KEY}\nAGENTX_PUBLIC_URL=https://agents.example.com\n`);
-	assert.deepEqual(composio.subscriptions, [{ id: "whs_1", webhook_url: "https://agents.example.com/services/composio/webhook", version: "V3", enabled_events: ["composio.trigger.message"], secret }]);
-	assert.match(server.output(), /composio: the Composio project's webhook pointed at https:\/\/elsewhere\.example\.com\/services\/composio\/webhook; it points here now/);
+	assert.deepEqual(composio.subscriptions, [{ id: "whs_1", webhook_url: "https://agents.example.com/agentx/services/composio/webhook", version: "V3", enabled_events: ["composio.trigger.message"], secret }]);
+	assert.match(server.output(), /composio: the Composio project's webhook pointed at https:\/\/elsewhere\.example\.com\/agentx\/services\/composio\/webhook; it points here now/);
 	const webhook = async (body, headers) => (await fetch(`${server.address}/services/composio/webhook`, { method: "POST", body, headers })).status;
 	const composioEvent = (id, user, type = "composio.trigger.message") =>
 		JSON.stringify({
@@ -811,7 +816,7 @@ test("Composio's webhook, which the service points at itself at start with the s
 async function submitSecret(server, project, agent, service, route, body, value) {
 	const asked = await serviceCall({ ...project, agent }, service, route, JSON.stringify(body));
 	assert.equal(asked.status, 0, asked.stderr);
-	const path = new URL(JSON.parse(asked.stdout).url).pathname;
+	const path = servedPath(JSON.parse(asked.stdout).url);
 	const response = await fetch(`${server.address}${path}`, { method: "POST", body: new URLSearchParams({ value }) });
 	assert.equal(response.status, 200);
 	return path;
@@ -836,7 +841,7 @@ export default async function (event) {
 	const server = await serve(t, project);
 	const webhooks = (route, body = {}) => serviceCall(project, "webhooks", route, JSON.stringify(body));
 	const calls = { name: "calls", workflow: "call-ended", description: "Retell agent a1's webhook_url" };
-	const path = (output) => /^https:\/\/agents\.example\.com(\/services\/webhooks\/main\/[\w-]+\/[\w-]{43})$/.exec(JSON.parse(output).url)?.[1];
+	const path = (output) => /^https:\/\/agents\.example\.com\/agentx(\/services\/webhooks\/main\/[\w-]+\/[\w-]{43})$/.exec(JSON.parse(output).url)?.[1];
 
 	// Not without a workflow name that can be one, a name or a description.
 	assert.match((await webhooks("create", { ...calls, workflow: "no pe" })).stderr, /^The webhook was not made: "workflow" is the name of a workflow of yours/m);
@@ -878,7 +883,7 @@ export default async function (event) {
 	// The list shows each webhook's URL, workflow, description and its log's last line, in the agent's time zone.
 	const [listed] = JSON.parse((await webhooks("list")).stdout).webhooks;
 	assert.deepEqual([listed.name, listed.workflow, listed.description], ["calls", "call-ended", "Retell agent a1's webhook_url"]);
-	assert.equal(new URL(listed.url).pathname, first);
+	assert.equal(servedPath(listed.url), first);
 	assert.match(listed.lastRequest, /^\d{4}-\d{2}-\d{2} [\d:]+ GMT\S* 200 event [\w-]{12}$/);
 
 	// Made again, it keeps its URL; rotated, it gets a new one and the old answers 404; deleted, it answers 404.
@@ -915,7 +920,7 @@ export default async function (event) {
 	editConfig(project, (config) => ({ ...config, publicUrl: "https://other.example.com" }));
 	await serve(t, project);
 	const [moved] = await until(() => toldOf("short").length > 0 && toldOf("short"));
-	assert.match(moved.content, /^Webhook `short` has a new URL on this machine: https:\/\/other\.example\.com\/services\/webhooks\/main\/short\/[\w-]{43}\. Set it where its service calls it, as its description says: "By hand\.", with that service's Composio tool or an API of yours/);
+	assert.match(moved.content, /^Webhook `short` has a new URL on this machine: https:\/\/other\.example\.com\/agentx\/services\/webhooks\/main\/short\/[\w-]{43}\. Set it where its service calls it, as its description says: "By hand\.", with that service's Composio tool or an API of yours/);
 	assert.equal(moved.threadId, "main");
 });
 
@@ -926,7 +931,7 @@ test("a webhook that names a thread sends its requests there, and one that names
 	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/" }));
 	const server = await serve(t, project);
 	const webhooks = (route, body = {}) => serviceCall(project, "webhooks", route, JSON.stringify(body));
-	const made = async (body) => new URL(JSON.parse((await webhooks("create", body)).stdout).url).pathname;
+	const made = async (body) => servedPath(JSON.parse((await webhooks("create", body)).stdout).url);
 
 	// One target at most, and a thread's id as an event takes it.
 	assert.match((await webhooks("create", { name: "both", workflow: "note", threadId: "notes", description: "Both." })).stderr, /^The webhook was not made: it names "workflow" or "threadId", not both\./m);
@@ -950,7 +955,7 @@ test("a webhook that names a thread sends its requests there, and one that names
 
 	// Without a workflow it is as much a webhook: its secret is asked for, and it checks its requests with it.
 	assert.equal(await post(open), 503);
-	const link = new URL(JSON.parse((await webhooks("secret", { name: "open", description: "The client's token." })).stdout).url).pathname;
+	const link = servedPath(JSON.parse((await webhooks("secret", { name: "open", description: "The client's token." })).stdout).url);
 	assert.equal((await fetch(`${server.address}${link}`, { method: "POST", body: new URLSearchParams({ value: "s3cret" }) })).status, 200);
 	assert.equal(await post(open, { authorization: "Bearer wrong" }), 401);
 	assert.equal(await post(open, { authorization: "Bearer s3cret" }), 200);
@@ -969,7 +974,7 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	const verify = { type: "hmac-sha256", header: "X-Sig", prefix: "sha256=", signed: "v0:{header.x-time}:{body}" };
 	const made = await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify, respond: { status: 202, body: { ok: true } } });
 	assert.match(made.note, /Until a person submits its signing secret, its requests get 503: ask for it with this service's route secret\./);
-	const hook = new URL(made.url).pathname;
+	const hook = servedPath(made.url);
 	const post = (path, body, headers = {}) => fetch(`${server.address}${path}`, { method: "POST", body, headers });
 	const body = '{"order": 1}';
 	const sig = (key) => `sha256=${createHmac("sha256", key).update(`v0:77:${body}`).digest("hex").toUpperCase()}`;
@@ -987,7 +992,7 @@ test("a webhook checks each request with a secret a person submitted for it, and
 	// The agent asks; the link's page names the agent, the secret and its use, with what the agent wrote as text. Opening it leaves it good.
 	assert.match(await call("webhooks", "secret", { name: "a b", description: "x" }), /^The secret was not asked for: you have no webhook "a b"\.$/m);
 	const asked = await call("webhooks", "secret", { name: "signed", description: "The <b>signing</b> secret, in the shop's settings.", thread: "ops" });
-	const link = new URL(asked.url).pathname;
+	const link = servedPath(asked.url);
 	assert.match(link, /^\/services\/webhooks\/submit\/[\w-]{43}$/);
 	for (const _ of [1, 2]) {
 		const page = await fetch(`${server.address}${link}`);
@@ -1025,15 +1030,15 @@ test("a webhook checks each request with a secret a person submitted for it, and
 
 	// The secret is that webhook's alone: another one with a check has none until a person submits its own.
 	const other = await call("webhooks", "create", { name: "other", workflow: "note", description: "Another.", verify: { type: "header", header: "X-Key" } });
-	assert.equal((await post(new URL(other.url).pathname, body, { "x-key": "k3y" })).status, 503);
+	assert.equal((await post(servedPath(other.url), body, { "x-key": "k3y" })).status, 503);
 
 	// A handshake: a field of the body or of the query comes back as text, with no event; any other request is an event.
 	assert.match(await call("webhooks", "create", { name: "shake", workflow: "note", description: "Slack.", respond: { echo: "challenge" } }), /for "respond", "echo" is "body\.<field>" or "query\.<name>"\./);
-	const slack = new URL((await call("webhooks", "create", { name: "shake", workflow: "note", description: "Slack.", respond: { echo: "body.challenge" } })).url).pathname;
+	const slack = servedPath((await call("webhooks", "create", { name: "shake", workflow: "note", description: "Slack.", respond: { echo: "body.challenge" } })).url);
 	const shaken = await post(slack, '{"type": "url_verification", "challenge": "abc"}');
 	assert.deepEqual([shaken.status, shaken.headers.get("content-type"), await shaken.text()], [200, "text/plain; charset=utf-8", "abc"]);
 	assert.deepEqual(Object.keys(await (await post(slack, '{"type": "event"}')).json()), ["event"]);
-	const meta = new URL((await call("webhooks", "create", { name: "meta", workflow: "note", description: "Meta.", respond: { echo: "query.hub.challenge" } })).url).pathname;
+	const meta = servedPath((await call("webhooks", "create", { name: "meta", workflow: "note", description: "Meta.", respond: { echo: "query.hub.challenge" } })).url);
 	const echoed = await fetch(`${server.address}${meta}?hub.mode=subscribe&hub.challenge=42`);
 	assert.deepEqual([echoed.status, await echoed.text()], [200, "42"]);
 	assert.equal((await fetch(`${server.address}${meta}`)).status, 404);
@@ -1042,7 +1047,7 @@ test("a webhook checks each request with a secret a person submitted for it, and
 
 	// Deleted, a webhook's secret goes with it: made again, it waits for a new one.
 	assert.deepEqual(await call("webhooks", "delete", { name: "signed" }), { deleted: "signed", description: "A shop's order hook." });
-	const remade = new URL((await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify })).url).pathname;
+	const remade = servedPath((await call("webhooks", "create", { name: "signed", workflow: "note", description: "A shop's order hook.", verify })).url);
 	assert.equal((await post(remade, body, { "x-sig": sig("k3y"), "x-time": "77" })).status, 503);
 });
 
@@ -1086,7 +1091,7 @@ test("Telegram: each listed agent's bot gets its webhook at start, and a message
 	const server = await serve(t, project, "TELEGRAM_BOT_TOKEN_MAIN=1:main-token\n");
 	assert.match(server.output(), /with services relay, scheduler, composio, telegram/);
 	const [webhook] = telegram.calls;
-	assert.deepEqual([webhook.method, webhook.params.url, webhook.params.allowed_updates], ["setWebhook", "https://agents.example.com/services/telegram/main", ["message", "callback_query"]]);
+	assert.deepEqual([webhook.method, webhook.params.url, webhook.params.allowed_updates], ["setWebhook", "https://agents.example.com/agentx/services/telegram/main", ["message", "callback_query"]]);
 	const secret = webhook.params.secret_token;
 	const post = async (path, update, token = secret) =>
 		(await fetch(`${server.address}/services/telegram/${path}`, { method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": token } })).status;
@@ -1254,7 +1259,7 @@ test("Telegram is off without publicUrl for a bot, or when Telegram refuses the 
 	assert.ok(on.includes("telegram"));
 	assert.ok(errors.calls.some((call) => /^telegram: Telegram's setWebhook: Telegram could not be reached \([A-Z_]+\)\. Trying again in 0\.5 s\.$/.test(call.arguments[0])));
 	assert.ok(errors.calls.some((call) => call.arguments[0] === "agents.main.services.telegram.botToken in agentx.json has no value: TELEGRAM_BOT_TOKEN_MAIN is not set, in the environment or agentx/.env."));
-	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/services/telegram/b");
+	assert.equal(telegram.calls.filter((call) => call.method === "setWebhook").at(-1)?.params.url, "https://agents.example.com/agentx/services/telegram/b");
 });
 
 test('Telegram: a chat may be a "$NAME": one with a value is heard and written to, one without is left out and logged, and a bot left with no chat is logged', async (t) => {
@@ -1379,7 +1384,7 @@ test("api: an agent calls an outside API by a path and a method agentx.json list
 	assert.match((await asked(project.agent, "list", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete; "web" is the web app's\.$/m);
 	const mine = { name: "mine", description: "The key of mine.", baseUrl: `${base}/v1/`, paths: ["items", "items/*"], methods: ["GET", "PUT", "DELETE"], auth: { type: "header", header: "X-Key" } };
 	await submitSecret(server, project, project.agent, "api", "request", mine, "kk");
-	const page = await (await fetch(`${server.address}${new URL(JSON.parse((await asked(b, "later", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stdout).url).pathname}`)).text();
+	const page = await (await fetch(`${server.address}${servedPath(JSON.parse((await asked(b, "later", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stdout).url)}`)).text();
 	assert.ok(page.includes(`<p class="where">${base}/v1</p><p>For every path below it, with every method, as a bearer token, in the Authorization header. Check`), page);
 	seen.length = 0;
 	assert.deepEqual(JSON.parse((await call(project.agent, "mine", { path: "/items?x=1" })).stdout), { status: 200, body: { ok: true } });

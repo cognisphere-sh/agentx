@@ -51,7 +51,7 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 | `users` | `[]` | The emails of the web app's users who see a private page, in any case; a public page names none. An email no user has is refused. No route lists the users: an agent names a person whose email it has, from a person or from a page's event |
 | `webhooks` | `[]` | The names of the agent's webhooks the page may call. Each must be one of its own, made with the webhooks service's `create`, of at most 100 characters, the longest the web app calls, and without `verify`: one with it takes an outside service's signed calls, whose events a page must never be able to make. Its workflow or thread is where the page's calls go |
 
-`url` is `<publicUrl>/pages/<id>`, when the project has a [`publicUrl`](../runtime.md#agentxjson): on a server, the web app is at that address.
+`url` is `<publicUrl>/pages/<id>`, when the project has a [`publicUrl`](../runtime.md#agentxjson), the web app's address.
 
 ## How it works
 

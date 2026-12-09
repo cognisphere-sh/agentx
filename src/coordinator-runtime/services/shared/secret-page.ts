@@ -3,6 +3,7 @@
 // opening it changes nothing, so a chat's preview does not use the link up. Once a person submits, the agent's thread hears of it.
 
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
+import { agentxPath } from "../../project/project-config.js";
 import type { SecretRequest, SecretStore } from "./secret-store.js";
 import type { ServiceContext } from "../service.js";
 
@@ -33,7 +34,7 @@ export function askSecret<Use>(service: string, store: SecretStore<Use>, context
 	if (typeof thread !== "string" || thread === "") return notAsked('"thread" is the thread of yours that hears when it is submitted.');
 	if (context.publicUrl === undefined) return notAsked("this project has no publicUrl, the address a person opens the link at.");
 	const token = store.request(agent.name, { name, description: description.trim(), use, thread });
-	return { status: 200, body: { url: `${context.publicUrl}/services/${service}/submit/${token}` } };
+	return { status: 200, body: { url: `${context.publicUrl}${agentxPath}/services/${service}/submit/${token}` } };
 }
 
 /** The routes of the page, for the service whose `store` and `context` they read once it has started. */

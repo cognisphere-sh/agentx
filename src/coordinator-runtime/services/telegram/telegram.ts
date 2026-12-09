@@ -10,6 +10,7 @@ import { basename } from "node:path";
 import { Agent, buildConnector, FormData, fetch, type RequestInit, type Response } from "undici";
 import { withoutBlockTag } from "../../../contract/event-and-inbox.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, type Route, sameText } from "../../api-server.js";
+import { agentxPath } from "../../project/project-config.js";
 import { agentFile } from "../shared/agent-file.js";
 import { fields } from "../shared/auth.js";
 import { Service, type ServiceContext } from "../service.js";
@@ -165,7 +166,7 @@ export class TelegramService extends Service {
 			if (sharing !== undefined) throw new Error(`agents "${sharing.agent}" and "${agent}" have the same bot token; each agent needs a bot of its own.`);
 			const secret = createHmac("sha256", token).update("agentx webhook").digest("base64url");
 			const bot = { agent, token, id: token.split(":")[0], username: "", chats: chats.map(String), secret };
-			await this.callAgain(bot, "setWebhook", { url: `${context.publicUrl}/services/telegram/${agent}`, secret_token: secret, allowed_updates: ["message", "callback_query"] });
+			await this.callAgain(bot, "setWebhook", { url: `${context.publicUrl}${agentxPath}/services/telegram/${agent}`, secret_token: secret, allowed_updates: ["message", "callback_query"] });
 			bot.username = ((await this.callAgain(bot, "getMe", {})) as { username: string }).username.toLowerCase();
 			// Its chats may all be "$NAME"s with no value on this machine.
 			if (bot.chats.length === 0) console.error(`telegram: agent "${agent}" lists no chats, so its bot drops every message and writes to no chat.`);

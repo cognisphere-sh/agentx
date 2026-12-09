@@ -10,6 +10,7 @@ import { dirname } from "node:path";
 import { isThreadId, nameRule, newId, withoutBlockTag, workflowPrefix } from "../../../contract/event-and-inbox.js";
 import { type AgentRequest, type ApiRequest, type ApiResponse, jsonBody, refused, type Route, sameText } from "../../api-server.js";
 import { isObject } from "../../project/config-values.js";
+import { agentxPath } from "../../project/project-config.js";
 import { authentic } from "../shared/auth.js";
 import { oneLine } from "../shared/one-line.js";
 import { askSecret, escaped, notAsked, secretRoutes } from "../shared/secret-page.js";
@@ -141,8 +142,10 @@ export class WebhooksService extends Service {
 
 	// The URL of the agent's hook `name` on this machine at the project's address `publicUrl`, given out now, and whether it is another than the one given out before.
 	private issue(agent: ServiceAgent, name: string, publicUrl: string): { url: string; changed: boolean } {
-		const { token, changed } = issueHook(this.context.storage, agent.name, name, publicUrl);
-		return { url: `${publicUrl}/services/webhooks/${agent.name}/${name}/${token}`, changed };
+		// Issued at agentx serve's own address, so a hook given out at another path counts as moved and its agent hears of its new URL.
+		const at = `${publicUrl}${agentxPath}`;
+		const { token, changed } = issueHook(this.context.storage, agent.name, name, at);
+		return { url: `${at}/services/webhooks/${agent.name}/${name}/${token}`, changed };
 	}
 
 	private create(agent: ServiceAgent, { name, workflow, threadId, description, verify, respond }: Record<string, unknown>): unknown {
