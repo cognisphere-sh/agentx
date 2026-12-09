@@ -2,7 +2,7 @@
 name: workflows
 description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 12
+  version: 13
 ---
 
 # Workflows
@@ -38,7 +38,11 @@ export default run;
 ```
 
 - Returning means it worked; throwing means it failed. A failure is reported by itself; a success only when the script sends.
-- What it prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`.
+- What it prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`, between agentx's lines saying when the run started and how it ended. Write it for whoever fixes a failed run:
+  - Print a line for each step that changes something outside, with the ids it touched, such as `sent invoice 42 to the client`, so the fix knows what is done.
+  - Print the facts an outside answer gave that the next step uses, such as a count or an id.
+  - Throw with a message that says which step failed, on which item.
+  - Never print a secret, nor a whole message or record of a person's.
 - A workflow runs one event at a time. Each run is a new process, so an edit applies to the next event.
 - When part of the work needs judgement, do the fixed steps, then send what needs judging, the result or the error, to one of your threads, and judge it there.
 - Node runs TypeScript by stripping the types, without checking them: no `enum`, `namespace` or constructor parameter properties, and a relative import names its `.ts` file. A `.js` file is an ES module: use `import`, or name a CommonJS script `.cjs`.
