@@ -10,7 +10,7 @@ import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
-import { projectPorts } from "../deploy/ports.js";
+import { projectPorts } from "../../coordinator-runtime/project/ports.js";
 import { openTunnel } from "../deploy/tunnel.js";
 import { nextCli } from "../deploy/server-files.js";
 import { runCoordinator } from "./serve.js";

@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ownValue } from "../../project/config-values.js";
 import { type AuthScheme, authScheme, fields } from "../shared/auth.js";
 import { readPrivate, writePrivate } from "../shared/secret-store.js";
 
@@ -59,7 +60,7 @@ function saveHooks(agentRoot: string, hooks: Hooks): void {
 
 /** The settings of the hook `name` when it can take requests: it is in `hooks`, with its settings. */
 export function usableHook(hooks: Hooks, name: string): HookSettings | undefined {
-	const hook: unknown = Object.hasOwn(hooks, name) ? hooks[name] : undefined;
+	const hook: unknown = ownValue(hooks, name);
 	return typeof hook === "object" && hook !== null && !Array.isArray(hook) ? (hook as HookSettings) : undefined;
 }
 
@@ -74,7 +75,7 @@ export function pageHook(hooks: Hooks, name: string): HookSettings | "missing" |
 }
 
 /** The token of the hook `name` of `agent` on this machine, when it has one. */
-export const hookToken = (storage: string, agent: string, name: string): string | undefined => readPrivate<Tokens>(tokensFile(storage))[agent]?.[name]?.token;
+export const hookToken = (storage: string, agent: string, name: string): string | undefined => ownValue(ownValue(readPrivate<Tokens>(tokensFile(storage)), agent), name)?.token;
 
 /**
  * The token of the hook `name` of `agent`, made when it has none on this machine, as given out at the project's address `publicUrl`; and whether its
@@ -82,10 +83,10 @@ export const hookToken = (storage: string, agent: string, name: string): string 
  */
 export function issueHook(storage: string, agent: string, name: string, publicUrl: string): { token: string; changed: boolean } {
 	const tokens = readPrivate<Tokens>(tokensFile(storage), true);
-	const issued = tokens[agent]?.[name];
+	const issued = ownValue(ownValue(tokens, agent), name);
 	if (issued?.publicUrl === publicUrl) return { token: issued.token, changed: false };
 	const token = issued?.token ?? randomBytes(32).toString("base64url");
-	tokens[agent] = { ...tokens[agent], [name]: { token, publicUrl } };
+	tokens[agent] = { ...ownValue(tokens, agent), [name]: { token, publicUrl } };
 	writePrivate(tokensFile(storage), tokens);
 	return { token, changed: true };
 }
@@ -93,7 +94,7 @@ export function issueHook(storage: string, agent: string, name: string, publicUr
 /** Takes the token of the hook `name` of `agent` away, so its URL stops at once; `issueHook` gives it a new one. */
 export function dropToken(storage: string, agent: string, name: string): void {
 	const tokens = readPrivate<Tokens>(tokensFile(storage), true);
-	delete tokens[agent]?.[name];
+	delete ownValue(tokens, agent)?.[name];
 	writePrivate(tokensFile(storage), tokens);
 }
 
@@ -150,6 +151,7 @@ export function lastLogLine(storage: string, name: string): string | undefined {
 
 /** The hook `name` of `hooks`. Throws when there is no such hook. */
 export function existing(hooks: Hooks, name: string): Partial<HookSettings> {
-	if (!Object.hasOwn(hooks, name)) throw new Error(`You have no webhook "${name}".`);
-	return hooks[name];
+	const hook = ownValue(hooks, name);
+	if (hook === undefined) throw new Error(`You have no webhook "${name}".`);
+	return hook;
 }

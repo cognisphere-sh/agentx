@@ -1,9 +1,10 @@
-// A first check on every request: without a session cookie, a page goes to the sign-in page and an API route answers 401.
-// It reads only that a cookie is there; pages, server actions and route handlers check the session itself (lib/access.ts).
-// An agent's page that is not there or is turned off is the app's 404 from here.
+// A first check on every request: without a session cookie, a page goes to the sign-in page and an API route answers 401, but an agent's call
+// to an API route, with agentx's secret. It reads only that a cookie is there; pages, server actions and route handlers check the session, or
+// the agent, themselves (lib/access.ts, lib/agent-call.ts). An agent's page that is not there or is turned off is the app's 404 from here.
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 import { publicPaths } from "./app.config.ts";
+import { agentCaller } from "./lib/agent-call.ts";
 import { pageIsOn } from "./lib/pages.ts";
 
 // Open whatever publicPaths says: without them no one could sign in. An agent's page and its calls check the viewer themselves,
@@ -30,6 +31,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 	}
 	if ([...open, ...publicPaths].some((path) => matches(pathname, path))) return NextResponse.next();
 	if (getSessionCookie(request)) return NextResponse.next();
+	// agentx's api service calls below /api/ only. A route an agent may call checks the caller itself, as the proxy skips a path ending in an extension.
+	if (pathname.startsWith("/api/") && agentCaller(request)) return NextResponse.next();
 	if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
 	const login = new URL("/login", request.url);
 	if (pathname !== "/") login.searchParams.set("next", pathname + search);

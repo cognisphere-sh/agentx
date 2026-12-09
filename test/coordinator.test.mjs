@@ -19,6 +19,7 @@ import { AgentManager } from "../dist/coordinator-runtime/agents/agent-manager.j
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { grantsOf } from "../dist/coordinator-runtime/services/db/grants.js";
 import { grantTables, rolePrefix, roleName } from "../dist/coordinator-runtime/services/db/pg-roles.js";
+import { ApiService } from "../dist/coordinator-runtime/services/api/api.js";
 import { PagesService } from "../dist/coordinator-runtime/services/pages/pages.js";
 import { Service } from "../dist/coordinator-runtime/services/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
@@ -608,7 +609,7 @@ test("a service's routes answer 503 until the services have started, and a port 
 	assert.equal(atStart.length, 2);
 });
 
-test("agentx serve listens on ports.agents in agentx.json, a \"$NAME\" from agentx/.env, and --port wins; a wrong one stops it before anything starts, unless --port is given", async (t) => {
+test("agentx serve listens on ports.agents in agentx.json, a \"$NAME\" from agentx/.env, and --port wins; a wrong one stops it before anything starts, --port or not, as the coordinator reads ports.web", async (t) => {
 	const project = createAgent(model.port);
 	const root = projectRoot(project);
 	const [configured, flagged] = [await freePort(), await freePort()];
@@ -630,7 +631,11 @@ test("agentx serve listens on ports.agents in agentx.json, a \"$NAME\" from agen
 	assert.equal(await refused.exited, 1);
 	assert.match(refused.output(), /ports\.agents and ports\.web in agentx\.json are both 3000: the agents and the web app each need a port of their own\./);
 	assert.doesNotMatch(refused.output(), /Running agent/);
-	// With --port, it does not read them.
+	const flaggedToo = background(root, project.env, ["serve", "--port", String(flagged)]);
+	t.after(() => alive(flaggedToo.child.pid) && process.kill(-flaggedToo.child.pid, "SIGKILL"));
+	assert.equal(await flaggedToo.exited, 1);
+	assert.match(flaggedToo.output(), /ports\.agents and ports\.web in agentx\.json are both 3000/);
+	writeFileSync(join(root, "agentx", ".env"), `AGENTS_PORT=${configured}\n`);
 	assert.equal(await listening(["--port", String(flagged)]), `http://127.0.0.1:${flagged}`);
 });
 
@@ -1371,7 +1376,7 @@ test("api: an agent calls an outside API by a path and a method agentx.json list
 	}
 	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "header" } })).stderr, /for "auth", type "header" needs "header", the header's name\.$/m);
 	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "bearer" }, methods: ["TRACE"] })).stderr, /"methods" is "\*" or a list of GET, POST, PUT, PATCH, DELETE\.$/m);
-	assert.match((await asked(project.agent, "list", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete\.$/m);
+	assert.match((await asked(project.agent, "list", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete; "web" is the web app's\.$/m);
 	const mine = { name: "mine", description: "The key of mine.", baseUrl: `${base}/v1/`, paths: ["items", "items/*"], methods: ["GET", "PUT", "DELETE"], auth: { type: "header", header: "X-Key" } };
 	await submitSecret(server, project, project.agent, "api", "request", mine, "kk");
 	const page = await (await fetch(`${server.address}${new URL(JSON.parse((await asked(b, "later", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stdout).url).pathname}`)).text();
@@ -1406,6 +1411,105 @@ test("api: an agent calls an outside API by a path and a method agentx.json list
 	// Deleted, an API of its own is gone.
 	assert.deepEqual(JSON.parse((await serviceCall(project, "api", "delete", JSON.stringify({ name: "mine" }))).stdout), { deleted: "mine" });
 	assert.match((await call(project.agent, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
+});
+
+test("api: the web API calls the web app's /api routes at ports.web, for the agents and paths agentx.json grants, with the secret of .api.json and who calls, which no other API gets; GET ops lists only the operations the agent may call; no path leaves /api; an agent named constructor has nothing that is not its own; its entry with any key leaves the service off; a web app that is not running is a 502", async (t) => {
+	// A stand-in for the web app: its list of operations, an operation's refusal, and any other route's answer.
+	const seen = [];
+	let listing = { operations: [{ name: "tracker/complete_task", description: "Completes a task.", input: { type: "object" } }, { name: "billing/refund", description: "Refunds an order.", input: {} }, null] };
+	const web = createServer(async (request, response) => {
+		const chunks = [];
+		for await (const chunk of request) chunks.push(chunk);
+		seen.push({ method: request.method, url: request.url, headers: request.headers, body: Buffer.concat(chunks).toString() });
+		const [status, answer] = request.url === "/api/ops" ? [200, listing] : request.url.endsWith("/refused") ? [422, { error: "The task is done already." }] : [200, { ok: true }];
+		response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
+	});
+	await new Promise((resolve) => web.listen(0, "127.0.0.1", resolve));
+	t.after(() => web.listening && web.close());
+	const origin = `http://127.0.0.1:${web.address().port}`;
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	// Named after a key every object has: agentx init-agent lists it, and it finds nothing that is not its own.
+	const c = addAgent(project, "constructor");
+	assert.equal(readConfig(project).agents.constructor.description, "");
+	const api = { web: {}, shop: { baseUrl: `${origin}/shop`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
+	const blocks = { main: { api: { web: { paths: ["ops", "ops/tracker/*", "items"] }, shop: {} } }, b: { api: { web: { methods: ["GET"] } } } };
+	editConfig(project, (config) => withServices({ ...config, ports: { agents: 3100, web: web.address().port } }, { api }, blocks));
+	await serve(t, project, "API_SECRET_SHOP=tok\n");
+	const { secret } = JSON.parse(readFileSync(join(projectRoot(project), "agentx", "storage", "web", ".api.json"), "utf8"));
+	const call = (agent, name, body, caller) => callService(agent, "api", name, body, caller).catch((error) => error.message);
+
+	// An operation, with the secret as a bearer token, and who calls: the agent by its token, its thread and its workflow.
+	assert.deepEqual(await call(project.agent, "web", { path: "ops/tracker/complete_task", body: { task: 7 } }, { thread: "t-1", workflow: "nightly" }), { status: 200, body: { ok: true } });
+	const [op] = seen;
+	assert.deepEqual([op.method, op.url, op.body, op.headers.authorization], ["POST", "/api/ops/tracker/complete_task", '{"task":7}', `Bearer ${secret}`]);
+	assert.deepEqual([op.headers["agentx-agent"], op.headers["agentx-thread"], op.headers["agentx-workflow"]], ["main", "t-1", "nightly"]);
+	await call(project.agent, "web", { path: "items?open=1" });
+	assert.deepEqual([seen[1].method, seen[1].url, seen[1].headers["agentx-agent"], seen[1].headers["agentx-thread"], "agentx-workflow" in seen[1].headers], ["GET", "/api/items?open=1", "main", "main", false]);
+	// The web app's refusal is the answer, as it gave it.
+	assert.deepEqual(await call(project.agent, "web", { path: "ops/tracker/refused", body: {} }), { status: 422, body: { error: "The task is done already." } });
+
+	// Its operations: those its paths grant; every one for an agent without paths; none when the answer is not a list of them.
+	assert.deepEqual(await call(project.agent, "web", { path: "ops" }), { status: 200, body: { operations: [listing.operations[0]] } });
+	assert.deepEqual((await call(b, "web", { path: "ops" })).body.operations.map(({ name }) => name), ["tracker/complete_task", "billing/refund"]);
+	listing = [{ name: "billing/refund" }];
+	assert.deepEqual(await call(project.agent, "web", { path: "ops" }), { status: 200, body: { operations: [] } });
+
+	// Only its paths and methods, never out of /api however the path is spelled; an agent whose blocks do not name the web API has none, nor an own API of that name.
+	const count = seen.length;
+	assert.match(await call(project.agent, "web", { path: "ops/billing/refund", body: {} }), /^API "web" was not called: this agent may call only "ops", "ops\/tracker\/\*", "items" below http:\/\/127\.0\.0\.1:\d+\/api\.$/);
+	for (const path of ["auth/sign-in/email", "pages/x/webhook", "ops/tracker/../../auth/sign-in/email"]) assert.match(await call(project.agent, "web", { path, body: {} }), /this agent may call only/, path);
+	// An encoded slash, which the web app would decode in a segment, as in a path the scope grants.
+	for (const [agent, path] of [[project.agent, "ops/tracker/..%2fbilling%2frefund"], [project.agent, "ops/tracker/..%5Cbilling"], [b, "..%2Fauth"]]) {
+		assert.match(await call(agent, "web", { path, body: agent === b ? undefined : {} }), /^API "web" was not called: ".*" holds an encoded \/ or \\, which no path of the web app's has\.$/, path);
+	}
+	for (const path of ["../login", "%2e%2e/login", "ops/../../settings", "..\\login"]) {
+		assert.match(await call(b, "web", { path }), /^API "web" was not called: ".*" is not a path below http:\/\/127\.0\.0\.1:\d+\/api\.$/, path);
+	}
+	assert.match(await call(b, "web", { path: "ops/tracker/complete_task", body: {} }), /this agent may call it only with GET\.$/);
+	assert.match(await call(c, "web", { path: "ops" }), /^You have no API "web"/);
+	assert.match(await call(c, "request", { name: "web", description: "x", baseUrl: "https://web.example.com", auth: { type: "bearer" } }), /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete; "web" is the web app's\.$/);
+	assert.deepEqual(await call(c, "list", {}), { listed: [], own: [] });
+	// Its secrets and its webhooks' tokens are its own only: deleting "keys" deletes no Object.keys from agentx serve, whose calls below still work.
+	assert.equal(await call(c, "delete", { name: "keys" }), 'You have no API of your own "keys".');
+	await callService(c, "webhooks", "create", { name: "keys", description: "A test." });
+	assert.deepEqual(await callService(c, "webhooks", "delete", { name: "keys" }), { deleted: "keys", description: "A test." });
+	assert.equal(seen.length, count);
+
+	// An outside API gets its own secret, and neither the web app's nor who calls.
+	await call(project.agent, "shop", { path: "x" });
+	const outside = seen.at(-1);
+	assert.deepEqual([outside.url, outside.headers.authorization], ["/shop/x", "Bearer tok"]);
+	for (const header of ["agentx-agent", "agentx-thread", "agentx-workflow"]) assert.equal(outside.headers[header], undefined, header);
+	// Its list names the web API with its address and the agent's scope, never the secret.
+	const { listed } = await call(project.agent, "list", {});
+	assert.deepEqual(listed.find(({ name }) => name === "web"), { name: "web", baseUrl: `${origin}/api`, paths: ["ops", "ops/tracker/*", "items"], methods: "*" });
+	assert.ok(!JSON.stringify(listed).includes(secret));
+
+	// The web app stopped: a 502 that says so.
+	await new Promise((resolve) => {
+		web.close(resolve);
+		web.closeAllConnections();
+	});
+	assert.equal(await call(project.agent, "web", { path: "items" }), `The web app does not answer at ${origin}, ports.web in agentx.json: it is not running, so a person starts it.`);
+
+	// The web API's address and credential are agentx's, and its agents are in their blocks: an entry with any key leaves the service off.
+	for (const [entry, why] of [
+		[{ baseUrl: "https://web.example.com" }, 'services.api: "web" is the web app\'s API, whose address and credential agentx sets: it is {}.'],
+		[{ auth: { type: "bearer", secret: "x" } }, 'services.api: "web" is the web app\'s API, whose address and credential agentx sets: it is {}.'],
+		[{ agents: {} }, "services.api.web.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.api.web, then delete services.api.web.agents."],
+	]) {
+		const agentX = mkdtempSync(join(tmpdir(), "agentx-web-api-"));
+		writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: { api: { web: entry } } }));
+		const coordinator = new Coordinator(agentX, { api: ApiService });
+		t.after(() => coordinator.stop(true));
+		const logged = [];
+		t.mock.method(console, "error", (line) => logged.push(String(line)));
+		await coordinator.start(0);
+		t.mock.restoreAll();
+		assert.deepEqual(coordinator.servicesOn(), []);
+		assert.ok(logged.includes(`Service "api" is off: ${why}`), logged.join("\n"));
+	}
 });
 
 test("a value that a service's config names comes from agentx/.env alone: without it an API is not called, an agent has no bot, and a service is off, each saying why", async (t) => {
@@ -1516,7 +1620,7 @@ test("bucket: without its URL the service is off and says why; without a public 
 	assert.equal(s3.objects.size, 0);
 });
 
-test("bucket: the web app, with the API token, uploads a file of agentx/storage/web/files/ to its folder web/ and none outside it, gets a link to its file or to one of an agent agentx serve runs, lists and deletes its files; agentx serve gives it its address and the token in .api.json", async (t) => {
+test("bucket: the web app, with the API token, uploads a file of agentx/storage/web/files/ to its folder web/ and none outside it, gets a link to its file or to one of an agent agentx serve runs, lists and deletes its files; agentx serve gives it its address, the token and a secret in .api.json", async (t) => {
 	const s3 = await startFakeS3("the-key");
 	t.after(() => s3.close());
 	const project = createAgent(model.port);
@@ -1529,9 +1633,11 @@ test("bucket: the web app, with the API token, uploads a file of agentx/storage/
 	symlinkSync(join(web, ".app.db"), join(web, "files", "app.db"));
 	const server = await serve(t, project);
 
-	// The coordinator's address and the API token, for the web app's server alone.
+	// The coordinator's address, the API token and the secret the api service calls the web app with, for the web app's server alone.
 	const api = join(web, ".api.json");
-	assert.deepEqual(JSON.parse(readFileSync(api, "utf8")), { url: server.address, token: "the-token" });
+	const { secret, ...written } = JSON.parse(readFileSync(api, "utf8"));
+	assert.deepEqual(written, { url: server.address, token: "the-token" });
+	assert.match(secret, /^[0-9a-f]{64}$/);
 	assert.equal(statSync(api).mode & 0o777, 0o600);
 
 	const call = (route, body, token) => privateCall(server.address, `/services/bucket/web/${route}`, body, token);
@@ -1570,15 +1676,24 @@ test("bucket: the web app, with the API token, uploads a file of agentx/storage/
 	assert.equal(s3.objects.has("data/agents/web/a.txt"), false);
 });
 
-test("without an API token, agentx serve removes .api.json, so the web app does not call with an old one", async (t) => {
+test("without an API token, agentx serve writes .api.json without one, so the web app does not call with an old one, and with a new secret at each start", async (t) => {
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-web-api-"));
 	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: {} }));
+	const file = join(agentX, "storage", "web", ".api.json");
 	mkdirSync(join(agentX, "storage", "web"), { recursive: true });
-	writeFileSync(join(agentX, "storage", "web", ".api.json"), JSON.stringify({ url: "http://127.0.0.1:1", token: "an-old-token" }));
-	const coordinator = new Coordinator(agentX, {});
-	t.after(() => coordinator.stop(true));
-	await coordinator.start(0);
-	assert.equal(existsSync(join(agentX, "storage", "web", ".api.json")), false);
+	writeFileSync(file, JSON.stringify({ url: "http://127.0.0.1:1", token: "an-old-token" }));
+	const secrets = [];
+	for (const start of [1, 2]) {
+		const coordinator = new Coordinator(agentX, {});
+		t.after(() => coordinator.stop(true));
+		const url = await coordinator.start(0);
+		const { secret, ...written } = JSON.parse(readFileSync(file, "utf8"));
+		assert.deepEqual(written, { url }, `start ${start}`);
+		secrets.push(secret);
+		await coordinator.stop(true);
+	}
+	assert.match(secrets[0], /^[0-9a-f]{64}$/);
+	assert.notEqual(secrets[0], secrets[1]);
 });
 
 test("db: an agent runs SQL on the web app's database, on the tables agentx.json grants it: it reads what it may read and writes what it may write, through no subquery, trigger, pragma or schema change, one statement a call; another agent has none; while the file is missing, a call says so", async (t) => {
@@ -1682,7 +1797,7 @@ test("db: an agent runs SQL on the web app's database, on the tables agentx.json
 	assert.deepEqual(await query("SELECT count(*) AS n FROM notes"), { rows: [{ n: 1103 }] });
 });
 
-test("db: a grant of the web app's own tables, but web_user to read, of SQLite's, by a name that is not plain, or for an agent agentx serve does not run, leaves the service off and says why", async (t) => {
+test('db: a grant of the web app\'s own tables, but web_user to read, of SQLite\'s, by a name that is not plain, "*" anywhere but as "read" itself, a table both written and updated by column, or for an agent agentx serve does not run, leaves the service off and says why', async (t) => {
 	const running = ["main"];
 	const wrong = [
 		[{ agents: { main: { read: ["WEB_SESSION"] } } }, /names "web_session": the web app's own tables, which hold sign-in, access and pages, are never granted, but web_user to read\./],
@@ -1698,13 +1813,36 @@ test("db: a grant of the web app's own tables, but web_user to read, of SQLite's
 		[{ agents: { main: { write: [" agentx.web_session"] } } }, /which is not a plain name/],
 		[{ agents: { main: { read: ["atk.agentx.web_session"] } } }, /which is not a plain name/],
 		[{ agents: { other: { read: ["notes"] } } }, /agents\.other\.services\.db in agentx\.json names an agent agentx serve does not run\./],
-		[{ agents: { main: { read: "notes" } } }, /is \{ "read"\?: \[tables\], "write"\?: \[tables\] \}/],
+		[{ agents: { main: { read: "notes" } } }, /is \{ "read"\?: "\*" \| \[tables\], "write"\?: \[tables\], "update"\?: \{ "<table>": \[columns\] \} \}, each table and column by its name\./],
+		[{ agents: { main: { update: { tasks: "title" } } } }, /is \{ "read"\?: "\*"/],
+		// "*" reads every table but the private ones, and is no table's name; no agent writes every table.
+		[{ agents: { main: { read: ["*"] } } }, /agents\.main\.services\.db in agentx\.json has "\*" in a list: write "read": "\*" to read every table\./],
+		[{ agents: { main: { read: ["notes", "*"] } } }, /has "\*" in a list/],
+		[{ agents: { main: { write: "*" } } }, /agents\.main\.services\.db in agentx\.json has "\*" in "write": no agent writes every table, so name each one\./],
+		[{ agents: { main: { write: ["*"] } } }, /has "\*" in "write"/],
+		// No grant writes a table of the web app's own, web_user included, a column at a time either.
+		[{ agents: { main: { update: { web_user: ["name"] } } } }, /names "web_user": the web app's own tables/],
+		[{ agents: { main: { update: { WEB_SESSION: ["token"] } } } }, /names "web_session": the web app's own tables/],
+		[{ agents: { main: { update: { web_migration: ["number"] } } } }, /names "web_migration": the web app's own tables/],
+		[{ agents: { main: { read: ["web_migration"] } } }, /names "web_migration": the web app's own tables/],
+		[{ agents: { main: { write: ["tasks"], update: { tasks: ["title"] } } } }, /names "tasks" in "write" and in "update": "write" updates every column\./],
+		[{ agents: { main: { update: { tasks: ["due date"] } } } }, /names the column "due date" of "tasks", which is not a plain name/],
+		[{ agents: { main: { update: { "tasks;": ["title"] } } } }, /names "tasks;", which is not a plain name/],
 	];
 	for (const [config, reason] of wrong) assert.throws(() => grantsOf(config, running), reason);
 	assert.deepEqual(grantsOf({}, running), new Map());
 	assert.deepEqual(grantsOf({ agents: { main: { read: ["web_user", "public.web_orders"], write: ["Notes"] } } }, running).get("main"), {
 		read: new Set(["web_user", "public.web_orders", "notes"]),
 		write: new Set(["notes"]),
+		update: new Map(),
+		readAll: false,
+	});
+	// A table updated by column is read too.
+	assert.deepEqual(grantsOf({ agents: { main: { read: "*", update: { Tasks: ["Title", "notes"] } } } }, running).get("main"), {
+		read: new Set(["tasks"]),
+		write: new Set(),
+		update: new Map([["tasks", new Set(["title", "notes"])]]),
+		readAll: true,
 	});
 	// A role's name on Postgres is at most 63 bytes, and two long agent names that start alike stay apart.
 	const [long, longer] = [roleName(rolePrefix("app"), "a".repeat(60)), roleName(rolePrefix("app"), `${"a".repeat(60)}b`)];
@@ -1715,6 +1853,137 @@ test("db: a grant of the web app's own tables, but web_user to read, of SQLite's
 	const server = await serve(t, project);
 	assert.match(server.output(), /Service "db" is off: agents\.main\.services\.db in agentx\.json names "web_session"/);
 	assert.match(await serviceAnswer(project, "db", "tables", {}), /Service "db" is off: agents\.main\.services\.db in agentx\.json names "web_session"/);
+});
+
+test('db: "read": "*" reads every table of the file but the private ones, and one made since, but no view and no virtual table; a column grant updates those columns alone; several statements run as one transaction, which an error, a refusal or a failed check undoes whole, naming the statement, and which takes no write lock for an agent that may write nothing; the caps hold for the whole call', async (t) => {
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: "*", write: ["notes", "parts"], update: { tasks: ["Title"] } } }, b: { db: { read: ["tasks"] } } }));
+	const { web } = webDb(t, project);
+	web.exec(`PRAGMA journal_mode = WAL;
+		CREATE TABLE web_user (id TEXT PRIMARY KEY, email TEXT);
+		CREATE TABLE web_session (id TEXT PRIMARY KEY, token TEXT);
+		CREATE TABLE web_migration (number INTEGER PRIMARY KEY, ran_at TEXT NOT NULL);
+		CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT);
+		CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, status TEXT NOT NULL DEFAULT 'open');
+		CREATE TABLE parts (id INTEGER PRIMARY KEY, parent INTEGER REFERENCES parts (id) DEFERRABLE INITIALLY DEFERRED);
+		CREATE VIEW open_tasks AS SELECT id, title FROM tasks WHERE status = 'open';
+		CREATE VIEW tokens AS SELECT token FROM web_session;
+		CREATE VIRTUAL TABLE docs USING fts5(body);
+		INSERT INTO docs VALUES ('the-session-token');
+		INSERT INTO web_user VALUES ('u1', 'a@example.com');
+		INSERT INTO web_session VALUES ('s1', 'the-session-token');
+		INSERT INTO web_migration VALUES (1, '2026-01-01');
+		INSERT INTO notes (body) VALUES ('n1');
+		INSERT INTO tasks (title) VALUES ('t1');`);
+	await serve(t, project);
+	const call = (route, body, agent = project.agent) => serviceAnswer({ ...project, agent }, "db", route, body);
+	const query = (sql, params) => call("query", { sql, ...(params === undefined ? {} : { params }) });
+	const many = (statements) => call("query", { statements });
+	const notes = () => web.prepare("SELECT body FROM notes ORDER BY id").all().map(({ body }) => body);
+
+	// Every table but the web app's own, web_user aside, and SQLite's; no view, and no virtual table, nor the shadow tables of its data. The tables
+	// route lists the columns it may update.
+	const { tables, missing } = await call("tables", {});
+	assert.deepEqual(tables.map(({ name, access, update }) => [name, access, update]), [["web_user", "read", undefined], ["notes", "write", undefined], ["tasks", "read", ["title"]], ["parts", "write", undefined]]);
+	assert.deepEqual(missing, []);
+	assert.deepEqual(await query("SELECT email FROM web_user"), { rows: [{ email: "a@example.com" }] });
+	assert.deepEqual(await query("SELECT title, status FROM tasks"), { rows: [{ title: "t1", status: "open" }] });
+	const hint = /You may read and write notes, parts, update only title of tasks, and read every table but the web app's own, web_user aside; the tables route shows them\./;
+	const refusals = [
+		["SELECT token FROM web_session", /access to web_session\.token is prohibited/],
+		["SELECT body FROM docs", /access to docs\.body is prohibited/],
+		["SELECT block FROM docs_data", /access to docs_data\.block is prohibited/],
+		["SELECT number FROM web_migration", /prohibited/],
+		["SELECT name FROM sqlite_sequence", /prohibited/],
+		["SELECT id FROM open_tasks", /access to open_tasks\.id is prohibited/],
+		["SELECT token FROM tokens", /prohibited/],
+		["INSERT INTO web_user VALUES ('u2', 'b@example.com')", /not authorized/],
+		["UPDATE web_user SET email = 'x'", /not authorized/],
+		// The columns it may update, and those only: no insert or delete either.
+		["UPDATE tasks SET status = 'done'", /not authorized/],
+		["UPDATE tasks SET title = 'x', status = 'done'", /not authorized/],
+		["INSERT INTO tasks (title) VALUES ('x')", /not authorized/],
+		["DELETE FROM tasks", /not authorized/],
+	];
+	for (const [sql, reason] of refusals) {
+		const answer = await query(sql);
+		assert.match(answer, reason, sql);
+		assert.match(answer, hint, sql);
+	}
+	assert.deepEqual(await query("UPDATE tasks SET title = ? WHERE id = 1 RETURNING id, title", ["t2"]), { rows: [{ id: 1, title: "t2" }] });
+	assert.match(await call("query", { sql: "UPDATE tasks SET title = 'b'" }, b), /^not authorized\. You may only read tasks;/);
+	// A table a migration makes is read at the next call; one of the web app's own is not.
+	web.exec("CREATE TABLE later (x INTEGER); INSERT INTO later VALUES (1); CREATE TABLE web_later (x INTEGER)");
+	assert.deepEqual(await query("SELECT x FROM later"), { rows: [{ x: 1 }] });
+	assert.match(await query("SELECT x FROM web_later"), /prohibited/);
+
+	// Several statements: in order, as one transaction, each answered.
+	assert.deepEqual(
+		await many([
+			{ sql: "INSERT INTO notes (body) VALUES (?)", params: ["n2"] },
+			{ sql: "UPDATE tasks SET title = :title WHERE id = 1 AND status = 'open'", params: { title: "t3" }, expect: { changes: 1 } },
+			{ sql: "SELECT body FROM notes ORDER BY id", expect: { minRows: 2 } },
+			{ sql: "SELECT title FROM tasks", expect: { rows: 1 } },
+		]),
+		{ results: [{ changes: 1, lastInsertRowid: 2 }, { changes: 1, lastInsertRowid: 2 }, { rows: [{ body: "n1" }, { body: "n2" }] }, { rows: [{ title: "t3" }] }] },
+	);
+	// An error, a refusal or a failed check undoes all of it, and names the statement.
+	const lost = { sql: "INSERT INTO notes (body) VALUES ('lost')" };
+	const undone = [
+		[[lost, { sql: "INSERT INTO notes (id, body) VALUES (1, 'again')" }], "statements[1]: UNIQUE constraint failed: notes.id."],
+		[[lost, { sql: "UPDATE tasks SET status = 'done'" }], /^statements\[1\]: not authorized\. You may read and write notes, parts/],
+		[[lost, { sql: "UPDATE tasks SET title = 'x' WHERE status = 'done'", expect: { changes: 1 } }], 'statements[1]: The check { "changes": 1 } failed: it changed 0. Nothing of the call was committed.'],
+		[[lost, { sql: "SELECT id FROM tasks", expect: { rows: 2 } }], 'statements[1]: The check { "rows": 2 } failed: it answered 1. Nothing of the call was committed.'],
+		[[lost, { sql: "SELECT id FROM tasks", expect: { minRows: 2 } }], 'statements[1]: The check { "minRows": 2 } failed: it answered 1. Nothing of the call was committed.'],
+		[[lost, { sql: "SELECT 1 AS one", expect: { changes: 1 } }], 'statements[1]: It answers rows: check them with "expect": { "rows": n } or { "minRows": n }. Nothing of the call was committed.'],
+		[[{ ...lost, expect: { rows: 1 } }], 'statements[0]: It answers changes: check them with "expect": { "changes": n }. Nothing of the call was committed.'],
+		[[lost, { sql: "COMMIT" }], /^statements\[1\]: not authorized\./],
+		[[lost, { sql: "SELECT 1; SELECT 2" }], 'statements[1]: Send one SQL statement in each "sql".'],
+		[[lost, { sql: "SELECT ?", params: [true] }], 'statements[1]: A value in "params" is text, a number or null: write true and false as 1 and 0.'],
+		[[lost, { sql: "SELECT 1", expect: { rows: 1, changes: 1 } }], 'statements[1]: "expect" is { "changes": n }, { "rows": n } or { "minRows": n }, n a whole number.'],
+		// A deferred foreign key fails at the COMMIT, which is no statement's.
+		[[lost, { sql: "INSERT INTO parts VALUES (1, 99)" }], "FOREIGN KEY constraint failed."],
+	];
+	for (const [statements, reason] of undone) assert[typeof reason === "string" ? "equal" : "match"](await many(statements), reason, JSON.stringify(statements));
+	assert.deepEqual(notes(), ["n1", "n2"]);
+	assert.equal(web.prepare("SELECT count(*) AS n FROM parts").get().n, 0);
+	// One statement with a check is undone alone, and answers as one.
+	assert.equal(await call("query", { sql: "DELETE FROM notes WHERE body = 'n2'", expect: { changes: 2 } }), 'The check { "changes": 2 } failed: it changed 1. Nothing of the call was committed.');
+	assert.deepEqual(notes(), ["n1", "n2"]);
+	assert.deepEqual(await call("query", { sql: "DELETE FROM notes WHERE body = 'n2'", expect: { changes: 1 } }), { changes: 1, lastInsertRowid: 0 });
+	assert.deepEqual(notes(), ["n1"]);
+	// While the web app holds the write lock, an agent whose grant writes nothing runs its statements, or one with a check, as they take no lock;
+	// one that may write waits for the lock, so no write comes between a check and its write: held twice as long as a call that waits for nothing
+	// takes, the lock goes while the writer's call is waiting for it.
+	web.exec("BEGIN IMMEDIATE");
+	const asked = Date.now();
+	assert.deepEqual(await call("query", { statements: [{ sql: "SELECT id FROM tasks", expect: { rows: 1 } }, { sql: "SELECT title FROM tasks" }] }, b), { results: [{ rows: [{ id: 1 }] }, { rows: [{ title: "t3" }] }] });
+	const quick = Date.now() - asked;
+	assert.deepEqual(await call("query", { sql: "SELECT id FROM tasks", expect: { rows: 1 } }, b), { rows: [{ id: 1 }] });
+	const writing = many([{ sql: "SELECT body FROM notes" }]).then((answer) => ({ answer, at: Date.now() }));
+	await sleep(Math.max(500, 2 * quick));
+	const committed = Date.now();
+	web.exec("COMMIT");
+	const written = await writing;
+	assert.deepEqual(written.answer, { results: [{ rows: [{ body: "n1" }] }] });
+	assert.ok(written.at >= committed, `${committed - written.at} ms before the commit`);
+	assert.equal(await call("query", { sql: "SELECT 1", expect: { rows: -1 } }), '"expect" is { "changes": n }, { "rows": n } or { "minRows": n }, n a whole number.');
+	const shape = 'The body must be JSON: { "sql", "params"?, "expect"? }, or { "statements": [{ "sql", "params"?, "expect"? }] }, 20 at most.';
+	for (const body of [{}, { statements: [] }, { statements: Array(21).fill({ sql: "SELECT 1" }) }, { statements: [{ sql: "SELECT 1" }], sql: "SELECT 1" }, { statements: [{ params: [] }] }, { statements: "SELECT 1" }]) {
+		assert.equal(await call("query", body), shape, JSON.stringify(body));
+	}
+	assert.equal((await many(Array(20).fill({ sql: "SELECT 1 AS one" }))).results.length, 20);
+
+	// The caps hold for the whole call: 1000 rows, and 32 MB.
+	const numbers = (n) => ({ sql: `WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < ${n}) SELECT n FROM r` });
+	const { results: counted } = await many([numbers(600), numbers(600), numbers(1)]);
+	assert.deepEqual(counted.map(({ rows, more }) => [rows.length, more]), [[600, undefined], [400, true], [0, true]]);
+	const { results: wide } = await many([
+		{ sql: "SELECT printf('%.15000000c', 'x') AS v" },
+		{ sql: "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 2) SELECT n, printf('%.15000000c', 'x') AS v FROM r" },
+	]);
+	assert.deepEqual(wide.map(({ rows, more }) => [rows.length, more]), [[1, undefined], [1, true]]);
 });
 
 test("db: a statement that runs over 10 s is stopped and says so, while every other call, the same agent's or another's, and a page's write, waits for it and a pause after it, as they run one at a time; the API and a page's read answer meanwhile, the next call works, and an answer is held to its size", async (t) => {
@@ -1741,7 +2010,7 @@ test("db: a statement that runs over 10 s is stopped and says so, while every ot
 	assert.equal(listed.answer.pages[0].id, id);
 	assert.ok(listed.at - asked < 2000, `${listed.at - asked} ms`);
 	const stopped = await endless;
-	assert.match(stopped.answer, /^The statement ran over 10 s and was stopped\./);
+	assert.match(stopped.answer, /^The call ran over 10 s and was stopped\./);
 	const took = stopped.at - started;
 	assert.ok(took > 9500 && took < 13_000, `${took} ms`);
 	// Each waited for the first call to be stopped, some 9 s after it was asked, and then for the pause, so a waiting write of the web app's gets the lock.
@@ -2000,7 +2269,8 @@ test("agentx serve gives the web app the bucket's public address in .api.json, w
 	const coordinator = new Coordinator(agentX, {});
 	t.after(() => coordinator.stop(true));
 	const url = await coordinator.start(0);
-	assert.deepEqual(JSON.parse(readFileSync(join(agentX, "storage", "web", ".api.json"), "utf8")), { url, token: "the-token", bucketPublicUrl: "https://s3.example.com/tenant:data" });
+	const { secret, ...written } = JSON.parse(readFileSync(join(agentX, "storage", "web", ".api.json"), "utf8"));
+	assert.deepEqual(written, { url, token: "the-token", bucketPublicUrl: "https://s3.example.com/tenant:data" });
 });
 
 test("pages: a block for it of an agent that agentx serve does not run, or agents listed under services.pages, leaves the service off and says why", async (t) => {
@@ -2052,11 +2322,14 @@ async function pgDb(t) {
 /** The rows of `sql` with `params` on `web`. */
 const rowsOf = async (web, sql, params) => (await web.query(sql, params)).rows;
 
-test("db on Postgres: each agent runs SQL as a role of its own, which the database holds to the tables agentx.json grants it: it reads and writes what it may, through no subquery, function, role, temporary table, large object or schema change, one statement a call that commits alone; a table made later is granted; the roles of agents no longer granted go, and a SECURITY DEFINER function a role may run is logged", onPostgres, async (t) => {
+test("db on Postgres: each agent runs SQL as a role of its own, named in its name's case, which the database holds to the tables agentx.json grants it: it reads and writes what it may, through no subquery, function, role, temporary table, large object or schema change, one statement a call that commits alone; a table made later is granted; the roles of agents no longer granted go, and a SECURITY DEFINER function a role may run is logged", onPostgres, async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
+	const v = addAgent(project, "valueOf");
 	const { url, web, name } = await pgDb(t);
-	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: ["tasks", "web_user", "later", "public.orders"], write: ["Notes"] } }, b: { db: {} } }));
+	editConfig(project, (config) =>
+		withServices(config, { db: {} }, { main: { db: { read: ["tasks", "web_user", "later", "public.orders"], write: ["Notes"] } }, b: { db: {} }, valueOf: { db: { read: "*" } } }),
+	);
 	// The schema is not there yet: the web app has not run.
 	await web.query("DROP SCHEMA agentx");
 	let server = await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
@@ -2152,15 +2425,20 @@ test("db on Postgres: each agent runs SQL as a role of its own, which the databa
 	assert.equal(await query("SELECT $1", { a: 1 }), '"params" is a list, for each $1, $2 and on.');
 	assert.match(await call("query", { sql: "SELECT * FROM notes" }, b), /agentx\.json grants you no table;/);
 	assert.deepEqual(await rowsOf(web, "SELECT token FROM web_session"), [{ token: "the-session-token" }]);
+	// A role keeps the case of its agent's name, which Postgres folds in a name that is not quoted: its calls work, and its large object is refused.
+	assert.deepEqual((await call("tables", {}, v)).tables.map(({ name }) => name), ["notes", "tasks", "web_user"]);
+	assert.deepEqual(await call("query", { sql: "SELECT title FROM tasks" }, v), { rows: [{ title: "t1" }] });
+	assert.match(await call("query", { sql: largeObjects[0] }, v), /^A call runs one SELECT, INSERT, UPDATE, DELETE or MERGE/);
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM pg_largeobject_metadata"), [{ n: 0 }]);
 
 	// The roles: one per agent, named from the database, that may log in and do nothing else.
 	const roles = await rowsOf(web, "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolinherit FROM pg_roles WHERE starts_with(rolname, $1) ORDER BY rolname", [rolePrefix(name)]);
-	assert.deepEqual(roles.map(({ rolname }) => rolname), [`${rolePrefix(name)}b`, `${rolePrefix(name)}main`]);
+	assert.deepEqual(roles.map(({ rolname }) => rolname), [`${rolePrefix(name)}b`, `${rolePrefix(name)}main`, `${rolePrefix(name)}valueOf`]);
 	assert.ok(roles.every((role) => !role.rolsuper && !role.rolcreaterole && !role.rolcreatedb), JSON.stringify(roles));
 	assert.deepEqual(await rowsOf(web, "SELECT has_schema_privilege($1, 'agentx', 'CREATE') AS c, has_schema_privilege($1, 'public', 'CREATE') AS p", [`${rolePrefix(name)}main`]), [{ c: false, p: false }]);
 	// The table Postgres finds by a name is never one of the web app's own, whatever the name's text, which grantsOf refuses before.
 	const errors = t.mock.method(console, "error", () => {}).mock;
-	assert.deepEqual(await grantTables(web, `${rolePrefix(name)}main`, { read: new Set(['"web_session"']), write: new Set() }), []);
+	assert.deepEqual(await grantTables(web, `${rolePrefix(name)}main`, { read: new Set(['"web_session"']), write: new Set(), update: new Map(), readAll: false }), []);
 	errors.restore();
 	assert.deepEqual(errors.calls.map(({ arguments: [line] }) => line), [
 		"db: agentx.json grants agentx.web_session: the web app's own tables, which hold sign-in, access and pages, are never granted, but web_user to read.",
@@ -2178,8 +2456,8 @@ test("db on Postgres: each agent runs SQL as a role of its own, which the databa
 	await web.query("CREATE TABLE agentx.later (x int); INSERT INTO agentx.later VALUES (1)");
 	assert.deepEqual(await query("SELECT x FROM later"), { rows: [{ x: 1 }] });
 
-	// Started again without b, and with main's notes only to read: b's role is gone, and main may no longer write. A SECURITY DEFINER function the
-	// role may run, as its owner, is logged: by its name, or through an aggregate, an operator or a cast, even of a schema the role may not use.
+	// Started again without b and valueOf, and with main's notes only to read: their roles are gone, and main may no longer write. A SECURITY DEFINER
+	// function the role may run, as its owner, is logged: by its name, or through an aggregate, an operator or a cast, even of a schema the role may not use.
 	process.kill(-server.child.pid, "SIGKILL");
 	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: ["notes"] } } }));
 	const peek = "LANGUAGE sql SECURITY DEFINER AS 'SELECT token FROM agentx.web_session LIMIT 1'";
@@ -2204,16 +2482,142 @@ test("db on Postgres: each agent runs SQL as a role of its own, which the databa
 		assert.ok(server.output().includes(`db: ${line} in a migration.`), `${line}\n${server.output()}`);
 	}
 	assert.deepEqual((await rowsOf(web, "SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1)", [rolePrefix(name)])).map(({ rolname }) => rolname), [`${rolePrefix(name)}main`]);
-	assert.match(await query("INSERT INTO notes (body) VALUES ('z')"), /permission denied for table notes\. You may read and write none, and only read notes;/);
+	assert.match(await query("INSERT INTO notes (body) VALUES ('z')"), /permission denied for table notes\. You may only read notes;/);
 	assert.match(await query("SELECT * FROM tasks"), /permission denied for table tasks/);
 });
 
-test("db on Postgres: a statement that runs over 10 s is stopped and says so, by the server or else by the service, while the other calls and a page's write go on; an answer is held to its size; a database user that cannot make roles leaves the service off", onPostgres, async (t) => {
+test('db on Postgres: "read": "*" grants each table of the web app\'s schema but the private ones by its name, and one made since at the next call, but no view and no other schema\'s; a column grant updates those columns alone, and one made since; several statements run as one transaction, which an error, a refusal or a failed check undoes whole, naming the statement', onPostgres, async (t) => {
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const { url, web, name } = await pgDb(t);
+	await web.query(`CREATE TABLE web_user (id text PRIMARY KEY, email text);
+		CREATE TABLE web_session (id text PRIMARY KEY, token text);
+		CREATE TABLE web_migration (number int PRIMARY KEY, ran_at text NOT NULL);
+		CREATE TABLE notes (id serial PRIMARY KEY, body text);
+		CREATE TABLE tasks (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, status text NOT NULL DEFAULT 'open');
+		CREATE TABLE parts (id int PRIMARY KEY, parent int REFERENCES parts (id) DEFERRABLE INITIALLY DEFERRED);
+		CREATE VIEW open_tasks AS SELECT id, title FROM tasks WHERE status = 'open';
+		CREATE VIEW tokens AS SELECT token FROM web_session;
+		CREATE MATERIALIZED VIEW sessions AS SELECT token FROM web_session;
+		CREATE TABLE public.orders (id int);
+		INSERT INTO web_user VALUES ('u1', 'a@example.com');
+		INSERT INTO web_session VALUES ('s1', 'the-session-token');
+		INSERT INTO web_migration VALUES (1, '2026-01-01');
+		INSERT INTO notes (body) VALUES ('n1');
+		INSERT INTO tasks (title) VALUES ('t1');
+		INSERT INTO public.orders VALUES (7);`);
+	editConfig(project, (config) => withServices(config, { db: {} }, { main: { db: { read: "*", write: ["notes", "parts"], update: { tasks: ["Title", "due"] } } }, b: { db: { read: ["tasks"] } } }));
+	await serve(t, project, `AGENTX_DATABASE_URL=${url}\n`);
+	const call = (route, body, agent = project.agent) => serviceAnswer({ ...project, agent }, "db", route, body);
+	const query = (sql, params) => call("query", { sql, ...(params === undefined ? {} : { params }) });
+	const many = (statements) => call("query", { statements });
+	const notes = async () => (await rowsOf(web, "SELECT body FROM notes ORDER BY id")).map(({ body }) => body);
+	const role = `${rolePrefix(name)}main`;
+
+	// Every table of the schema but the web app's own, web_user aside; no view, and no other schema's. The tables route lists the columns it may
+	// update, a column not made yet among them.
+	const { tables, missing } = await call("tables", {});
+	assert.deepEqual(tables.map(({ name, access, update }) => [name, access, update]), [["notes", "write", undefined], ["parts", "write", undefined], ["tasks", "read", ["title", "due"]], ["web_user", "read", undefined]]);
+	assert.deepEqual(missing, []);
+	assert.deepEqual(await query("SELECT email FROM web_user"), { rows: [{ email: "a@example.com" }] });
+	assert.deepEqual(await query("SELECT title, status FROM tasks"), { rows: [{ title: "t1", status: "open" }] });
+	const hint = /You may read and write notes, parts, update only title, due of tasks, and read every table but the web app's own, web_user aside; the tables route shows them\./;
+	const refusals = [
+		["SELECT token FROM web_session", /permission denied for table web_session/],
+		["SELECT number FROM web_migration", /permission denied for table web_migration/],
+		["SELECT id FROM open_tasks", /permission denied for view open_tasks/],
+		["SELECT token FROM tokens", /permission denied for view tokens/],
+		["SELECT token FROM sessions", /permission denied for materialized view sessions/],
+		["SELECT id FROM public.orders", /permission denied for table orders/],
+		["INSERT INTO web_user VALUES ('u2', 'b@example.com')", /permission denied for table web_user/],
+		// The columns it may update, and those only: no insert or delete either.
+		["UPDATE tasks SET status = 'done'", /permission denied for table tasks/],
+		["UPDATE tasks SET title = 'x', status = 'done'", /permission denied for table tasks/],
+		["INSERT INTO tasks (title) VALUES ('x')", /permission denied for table tasks/],
+		["DELETE FROM tasks", /permission denied for table tasks/],
+	];
+	for (const [sql, reason] of refusals) {
+		const answer = await query(sql);
+		assert.match(answer, reason, sql);
+		assert.match(answer, hint, sql);
+	}
+	assert.deepEqual(await query("UPDATE tasks SET title = $1 WHERE id = 1 RETURNING id, title", ["t2"]), { rows: [{ id: 1, title: "t2" }] });
+	assert.match(await call("query", { sql: "UPDATE tasks SET title = 'b'" }, b), /permission denied for table tasks\. You may only read tasks;/);
+	// Each table by its name: a view or another schema's table is no grant of the role's.
+	const privileges = await rowsOf(
+		web,
+		"SELECT t AS table, has_table_privilege($1, t, 'SELECT') AS read, has_table_privilege($1, t, 'UPDATE') AS update FROM unnest($2::text[]) AS t ORDER BY t",
+		[role, ["agentx.tasks", "agentx.web_user", "agentx.web_session", "agentx.web_migration", "agentx.open_tasks", "agentx.tokens", "agentx.sessions", "public.orders"]],
+	);
+	assert.deepEqual(privileges.map(({ table, read, update }) => `${table} ${read} ${update}`), [
+		"agentx.open_tasks false false",
+		"agentx.sessions false false",
+		"agentx.tasks true false",
+		"agentx.tokens false false",
+		"agentx.web_migration false false",
+		"agentx.web_session false false",
+		"agentx.web_user true false",
+		"public.orders false false",
+	]);
+	// A table and a column a migration makes are granted at the next call, a table of the web app's own never.
+	await web.query("CREATE TABLE later (x int); INSERT INTO later VALUES (1); CREATE TABLE web_later (x int); ALTER TABLE tasks ADD COLUMN due text");
+	assert.deepEqual(await query("SELECT x FROM later"), { rows: [{ x: 1 }] });
+	assert.match(await query("SELECT x FROM web_later"), /permission denied for table web_later/);
+	assert.deepEqual(await query("UPDATE tasks SET due = 'soon' WHERE id = 1"), { changes: 1 });
+	assert.match(await query("UPDATE tasks SET status = 'done'"), /permission denied for table tasks/);
+
+	// Several statements: in order, as one transaction, each answered.
+	assert.deepEqual(
+		await many([
+			{ sql: "INSERT INTO notes (body) VALUES ($1)", params: ["n2"] },
+			{ sql: "UPDATE tasks SET title = $1 WHERE id = 1 AND status = 'open'", params: ["t3"], expect: { changes: 1 } },
+			{ sql: "SELECT body FROM notes ORDER BY id", expect: { minRows: 2 } },
+			{ sql: "SELECT title FROM tasks", expect: { rows: 1 } },
+		]),
+		{ results: [{ changes: 1 }, { changes: 1 }, { rows: [{ body: "n1" }, { body: "n2" }] }, { rows: [{ title: "t3" }] }] },
+	);
+	// An error, a refusal or a failed check undoes all of it, and names the statement.
+	const lost = { sql: "INSERT INTO notes (body) VALUES ('lost')" };
+	const onlyThose = "A statement is a SELECT, INSERT, UPDATE, DELETE or MERGE, in the call's one transaction: nothing else, such as BEGIN, SET, DO, CALL, COPY or a large object.";
+	const undone = [
+		[[lost, { sql: "INSERT INTO notes (id, body) VALUES (1, 'again')" }], 'statements[1]: duplicate key value violates unique constraint "notes_pkey".'],
+		[[lost, { sql: "UPDATE tasks SET status = 'done'" }], /^statements\[1\]: permission denied for table tasks\. You may read and write notes, parts/],
+		[[lost, { sql: "UPDATE tasks SET title = 'x' WHERE status = 'done'", expect: { changes: 1 } }], 'statements[1]: The check { "changes": 1 } failed: it changed 0. Nothing of the call was committed.'],
+		[[lost, { sql: "SELECT id FROM tasks", expect: { rows: 2 } }], 'statements[1]: The check { "rows": 2 } failed: it answered 1. Nothing of the call was committed.'],
+		[[lost, { sql: "SELECT 1 AS one", expect: { changes: 1 } }], 'statements[1]: It answers rows: check them with "expect": { "rows": n } or { "minRows": n }. Nothing of the call was committed.'],
+		// One that would end the transaction, and commit the statements before it, is refused before it runs, behind comments, which nest, too.
+		[[lost, { sql: "COMMIT" }], `statements[1]: ${onlyThose}`],
+		[[lost, { sql: "/* /* */ */ ; -- the end\n end" }], `statements[1]: ${onlyThose}`],
+		[[lost, { sql: "--\rCOMMIT /*\n*/" }], `statements[1]: ${onlyThose}`],
+		[[lost, { sql: "PREPARE TRANSACTION 'x'" }], `statements[1]: ${onlyThose}`],
+		[[lost, { sql: "SET search_path = public" }], `statements[1]: ${onlyThose}`],
+		// Every statement is checked before any is sent: the refusal names the second, though the first would fail.
+		[[{ sql: "SELECT token FROM web_session" }, { sql: "DO $$ BEGIN END $$" }], `statements[1]: ${onlyThose}`],
+		// A large object is looked for once, before the commit: the call's, no statement's.
+		[[lost, { sql: "SELECT lo_from_bytea(0, '\\x00')" }, { sql: "SELECT 1" }], onlyThose],
+		[[lost, { sql: "SELECT 1; SELECT 2" }], 'statements[1]: Send one SQL statement in each "sql".'],
+		[[lost, { sql: "SELECT $1", params: { a: 1 } }], 'statements[1]: "params" is a list, for each $1, $2 and on.'],
+		// A deferred foreign key fails at the COMMIT, which is no statement's.
+		[[lost, { sql: "INSERT INTO parts VALUES (1, 99)" }], 'insert or update on table "parts" violates foreign key constraint "parts_parent_fkey".'],
+	];
+	for (const [statements, reason] of undone) assert[typeof reason === "string" ? "equal" : "match"](await many(statements), reason, JSON.stringify(statements));
+	assert.deepEqual(await notes(), ["n1", "n2"]);
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM parts"), [{ n: 0 }]);
+	assert.deepEqual(await rowsOf(web, "SELECT count(*)::int AS n FROM pg_largeobject_metadata"), [{ n: 0 }]);
+	// One statement with a check is undone alone, and answers as one.
+	assert.equal(await call("query", { sql: "DELETE FROM notes WHERE body = 'n2'", expect: { changes: 2 } }), 'The check { "changes": 2 } failed: it changed 1. Nothing of the call was committed.');
+	assert.deepEqual(await notes(), ["n1", "n2"]);
+	assert.deepEqual(await call("query", { sql: "DELETE FROM notes WHERE body = 'n2'", expect: { changes: 1 } }), { changes: 1 });
+	assert.deepEqual(await notes(), ["n1"]);
+});
+
+test("db on Postgres: a statement that runs over 10 s is stopped and says so, by the server or else by the service, while the other calls and a page's write go on; a statement that lifts the timeout lifts it for no other, and a call of several is held to 10 s as a whole, and undone; an answer is held to its size, of one statement or several; a database user that cannot make roles leaves the service off", onPostgres, async (t) => {
+	const project = createAgent(model.port);
+	const b = addAgent(project, "b");
+	const c = addAgent(project, "c");
+	const { url, web, name } = await pgDb(t);
 	await web.query(`CREATE TABLE notes (id serial PRIMARY KEY, body text); INSERT INTO notes (body) VALUES ('n1'); ${pageTables}`);
-	editConfig(project, (config) => withServices(config, { db: {}, pages: {} }, { main: { db: { write: ["notes"] }, pages: {} }, b: { db: { read: ["notes"] } } }));
+	editConfig(project, (config) => withServices(config, { db: {}, pages: {} }, { main: { db: { write: ["notes"] }, pages: {} }, b: { db: { read: ["notes"] } }, c: { db: { write: ["notes"] } } }));
 	const templates = join(projectRoot(project), "web", "page-templates");
 	mkdirSync(templates, { recursive: true });
 	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
@@ -2231,21 +2635,32 @@ test("db on Postgres: a statement that runs over 10 s is stopped and says so, by
 		"SELECT n, CASE WHEN n = 1 THEN set_config('statement_timeout', '0', false) END AS s, CASE WHEN n = 150 THEN pg_sleep(30)::text END AS z FROM generate_series(1, 200) AS n",
 	);
 	const unbounded = query("SELECT pg_sleep(60)", b);
+	// Within one transaction a statement may lift the timeout for the rest of it, locally or for the session; the service sets it again before the
+	// next statement, to what is left of the call's 10 s, so the server stops the call at 10 s, and its write is undone.
+	const many = (statements, agent = project.agent) => serviceAnswer({ ...project, agent }, "db", "query", { statements }).then((answer) => ({ answer, at: Date.now() }));
+	const relifted = [
+		many([{ sql: "INSERT INTO notes (body) VALUES ('lost')" }, { sql: "SELECT set_config('statement_timeout', '0', true) AS s" }, { sql: "SELECT pg_sleep(30)" }], c),
+		many([{ sql: "SELECT set_config('statement_timeout', '0', false) AS s" }, { sql: "SELECT pg_sleep(6)" }, { sql: "SELECT pg_sleep(6)" }], c),
+	];
 	await sleep(1000);
 	const others = await Promise.all([query("SELECT count(*)::int AS n FROM notes", b), serviceAnswer(project, "pages", "deactivate", { id }).then((answer) => ({ answer, at: Date.now() }))]);
 	assert.deepEqual(others[0].answer, { rows: [{ n: 1 }] });
 	assert.deepEqual(others[1].answer, { id, active: false });
 	for (const { at } of others) assert.ok(at - started < 8000, `${at - started} ms`);
 	const stopped = await endless;
-	assert.match(stopped.answer, /^The statement ran over 10 s and was stopped\./);
+	assert.match(stopped.answer, /^The call ran over 10 s and was stopped\./);
 	const took = stopped.at - started;
 	assert.ok(took > 9500 && took < 14_000, `${took} ms`);
 	// By the server, well before the service's own end at 11 s.
 	const unlifted = await lifted;
-	assert.match(unlifted.answer, /^The statement ran over 10 s and was stopped\./);
+	assert.match(unlifted.answer, /^The call ran over 10 s and was stopped\./);
 	assert.ok(unlifted.at - started > 9500 && unlifted.at - started < 10_800, `${unlifted.at - started} ms`);
+	for (const { answer, at } of await Promise.all(relifted)) {
+		assert.match(answer, /^The call ran over 10 s and was stopped\./);
+		assert.ok(at - started > 9500 && at - started < 10_800, `${at - started} ms`);
+	}
 	const ended = await unbounded;
-	assert.match(ended.answer, /^The statement ran over 10 s and was stopped\./);
+	assert.match(ended.answer, /^The call ran over 10 s and was stopped\./);
 	assert.ok(ended.at - started > 10_500 && ended.at - started < 15_000, `${ended.at - started} ms`);
 	// The service ends the server's process too, a moment after it answers: a closed connection alone would leave the sleep running for its 60 s.
 	const sleeping = () => rowsOf(web, "SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1 AND query = 'SELECT pg_sleep(60)'", [`${rolePrefix(name)}b`]);
@@ -2261,6 +2676,14 @@ test("db on Postgres: a statement that runs over 10 s is stopped and says so, by
 	const { answer: big } = await query("SELECT n, repeat('x', 15000000) AS v FROM generate_series(1, 3) AS n");
 	assert.deepEqual([big.rows.length, big.more], [2, true]);
 	assert.match((await query("SELECT repeat('x', 200000000) AS v")).answer, /The answer is over 32 MB/);
+	assert.deepEqual((await query("SELECT 1 AS one")).answer, { rows: [{ one: 1 }] });
+	// The caps hold for a call of several statements as a whole: 1000 rows, 32 MB of JSON, and 64 MB as the server sends them.
+	const numbers = (n) => ({ sql: `SELECT n FROM generate_series(1, ${n}) AS n` });
+	const { answer: counted } = await many([numbers(600), numbers(600), numbers(1)]);
+	assert.deepEqual(counted.results.map(({ rows, more }) => [rows.length, more]), [[600, undefined], [400, true], [0, true]]);
+	const { answer: wide } = await many([{ sql: "SELECT repeat('x', 15000000) AS v" }, { sql: "SELECT n, repeat('x', 15000000) AS v FROM generate_series(1, 2) AS n" }]);
+	assert.deepEqual(wide.results.map(({ rows, more }) => [rows.length, more]), [[1, undefined], [1, true]]);
+	assert.match((await many(Array(4).fill({ sql: "SELECT repeat('x', 20000000) AS v" }))).answer, /^The answer is over 32 MB/);
 	assert.deepEqual((await query("SELECT 1 AS one")).answer, { rows: [{ one: 1 }] });
 
 	// A user without CREATEROLE: the service is off, and says why.

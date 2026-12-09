@@ -39,6 +39,8 @@ The context is all a service is given:
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
 | `publicUrl` | The project's address from outside, when it has one |
 | `database` | The web app's database's `postgres://` URL, password and all, when it is Postgres ([the web app's database](#the-web-apps-database)). Only agentx's own services get it, not a project's |
+| `webUrl` | The web app's address on this machine, `http://127.0.0.1:<port>`, at its [port](../../cli.md#ports) |
+| `webSecret` | The secret the web app takes from the coordinator, as in [`.api.json`](../runtime.md#the-api-server), which the [api service](api.md#the-web-api) sends with an agent's call to the web app. Only agentx's own services get it, not a project's |
 | `stopping()` | Whether `agentx serve` is stopping: the agents drain, and the services still run |
 | `deliver(agent, event, files?, sentAt?)` | Puts an event into an agent's inbox and returns its id ([delivering](../agents.md#delivering-an-event)). The event gets the fact `agentX-Service: <name>`, so no sender can claim a service sent it. Its `key` is the service's own id for what it delivers, so the same thing delivered twice is one event. A file is a path, or a name with its content |
 | `every(ms, work)` | Runs `work` every `ms` until the service stops |
@@ -75,7 +77,7 @@ What a service keeps for one agent, such as its Telegram bot or its `db` grants,
 }
 ```
 
-- **A service gets them as one config** (`project/service-config.ts`): `services.<service>` with `agents`, `{ "<agent>": <its block> }`, from each agent `agents` lists that has a block, run or not. The `api` service's are per API: each API of `services.api` gets `agents` from `agents.<agent>.services.api.<api>`. agentx's services and a project's own read their config so.
+- **A service gets them as one config** (`project/service-config.ts`): `services.<service>` with `agents`, `{ "<agent>": <its block> }`, from each agent `agents` lists that has a block, run or not. The `api` service's are per API: each API of `services.api` gets `agents` from `agents.<agent>.services.api.<api>`. agentx's services and a project's own read their config so, and find an agent's block by its own key, as with `Object.hasOwn` or a `Map`: an agent may be named after a key every object has, such as `constructor`.
 - **Only a service that `services` lists gets the blocks**, agentx's too. A block for another service, or for an API that `services.api` does not list, and a `services` in an agent's entry that is not an object, are logged at start and not read.
 - **The relay, the scheduler, webhooks and the bucket keep nothing for one agent**: a block for one of them is logged at start and not read, whether `services` lists it or not.
 - **`agents` under `services.<service>`**, or under `services.api.<api>`, is not read: it leaves that service off, even `{}`, and the log and the service's routes say to move each agent's entry to its block and delete the key.

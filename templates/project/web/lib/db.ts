@@ -12,8 +12,27 @@ export const schema = "agentx";
 /** A value a query binds, of the types SQLite and Postgres read alike: a boolean is INTEGER 0 or 1, a time ISO 8601 text. */
 export type Param = string | number | null;
 
-/** One statement and its values, for a transaction. */
-export type Statement = [sql: string, params: Param[]];
+/** A statement's check in a transaction: the rows a write changes, or the rows a read answers, exactly or at least. */
+export type Expect = { changes: number } | { rows: number } | { minRows: number };
+
+/** One statement of a transaction: its SQL, its values, and its check, whose failure undoes the transaction. */
+export type Statement = [sql: string, params: Param[], expect?: Expect];
+
+/** A row a statement answers, by its columns' names. */
+export type Row = Record<string, unknown>;
+
+/** What a statement of a transaction answers: its rows, for one that answers rows, as a SELECT or a write's RETURNING does; else the rows it changed. */
+export type Result = { rows: Row[]; changes?: undefined } | { changes: number; rows?: undefined };
+
+/** The failed check of a statement, which undid its transaction. Its message names the statement by its place in the list. */
+export class CheckFailed extends Error {
+	name = "CheckFailed";
+
+	// Told by its name: the database is kept on globalThis, so the error may come from another copy of this file, as Next loads it more than once.
+	static [Symbol.hasInstance](value: unknown): boolean {
+		return value instanceof Error && value.name === "CheckFailed";
+	}
+}
 
 /** Queries on the database, or in a transaction. */
 export type Queries = {
@@ -32,8 +51,8 @@ export type Database = Queries & {
 	dialect: "sqlite" | "postgres";
 	/** The connection Better Auth takes: node:sqlite's, or the pg pool. */
 	native: DatabaseSync | pg.Pool;
-	/** Runs the statements in one transaction, all or none. */
-	transaction(statements: Statement[]): Promise<void>;
+	/** Runs the statements in one transaction, all or none, and answers each one's result. A failed check undoes it and throws CheckFailed. */
+	transaction(statements: Statement[]): Promise<Result[]>;
 	/**
 	 * Runs work while no other process runs locked work, for the migrations, before the app serves. On SQLite it is one transaction,
 	 * BEGIN IMMEDIATE, which every query on the one connection joins while work awaits, Better Auth's too. On Postgres an advisory
@@ -43,6 +62,16 @@ export type Database = Queries & {
 	/** Closes the connection, or every connection of the pool. */
 	close(): Promise<void>;
 };
+
+// Throws CheckFailed when `result`, of the statement at `index`, fails its check, `expect`; an Error when the check is of the wrong kind for it, the code's mistake.
+function check(index: number, expect: Expect | undefined, result: Result): void {
+	if (expect === undefined) return;
+	const [[key, n]] = Object.entries(expect);
+	const found = key === "changes" ? result.changes : result.rows?.length;
+	if (found === undefined) throw new Error(`statements[${index}] answers ${key === "changes" ? "rows" : "changes"}, so its check is ${key === "changes" ? "{ rows } or { minRows }" : "{ changes }"}.`);
+	if (key === "minRows" ? found >= n : found === n) return;
+	throw new CheckFailed(`statements[${index}]: the check { "${key}": ${n} } failed: it ${key === "changes" ? "changed" : "answered"} ${found}. Nothing was committed.`);
+}
 
 function sqliteQueries(native: DatabaseSync): Queries {
 	return {
@@ -77,8 +106,14 @@ function openSqlite(): Database {
 		transaction: async (statements) => {
 			begin();
 			try {
-				for (const [sql, params] of statements) native.prepare(sql).run(...params);
+				const results = statements.map(([sql, params, expect], index): Result => {
+					const statement = native.prepare(sql);
+					const result = statement.columns().length > 0 ? { rows: statement.all(...params) as Row[] } : { changes: Number(statement.run(...params).changes) };
+					check(index, expect, result);
+					return result;
+				});
 				native.exec("COMMIT");
+				return results;
 			} catch (error) {
 				native.exec("ROLLBACK");
 				throw error;
@@ -134,9 +169,15 @@ function openPostgres(url: string): Database {
 			const client = await pool.connect();
 			try {
 				await client.query("BEGIN");
-				for (const [sql, params] of statements) await client.query(numbered(sql), params);
+				const results: Result[] = [];
+				for (const [index, [sql, params, expect]] of statements.entries()) {
+					const { fields, rows, rowCount } = await client.query(numbered(sql), params);
+					results.push(fields.length > 0 ? { rows } : { changes: rowCount ?? 0 });
+					check(index, expect, results[index]);
+				}
 				await client.query("COMMIT");
 				client.release();
+				return results;
 			} catch (error) {
 				await client.query("ROLLBACK").then(
 					() => client.release(),

@@ -1,8 +1,8 @@
-// The ports of a project's two processes on 127.0.0.1, the agents (agentx serve) and the web app: "ports" in agentx.json, which the CLI reads and
-// the coordinator does not. agentx serve listens on the agents' port, agentx dev and agentx server send to both, and the project's deploy scripts get them.
+// The ports of a project's two processes on 127.0.0.1, the agents (agentx serve) and the web app: "ports" in agentx.json. agentx serve listens on the
+// agents' port, the coordinator calls the web app at its port for the agents, agentx dev and agentx server send to both, and the project's deploy scripts get them.
 
-import { envValues, isObject, resolved, variableOf } from "../../coordinator-runtime/project/config-values.js";
-import { projectConfig } from "../../coordinator-runtime/project/project-config.js";
+import { envValues, isObject, resolved, variableOf } from "./config-values.js";
+import { projectConfig } from "./project-config.js";
 
 /** The ports of the project's agents and web app. */
 export interface Ports {

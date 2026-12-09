@@ -3,7 +3,8 @@
 // which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with each agent's block for it (service-config.ts),
 // and its "$NAME" values (config-values.ts). It owns the API server: its own routes, which say how the agents are, and each service's routes under
 // /services/<name>/. It is the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it
-// makes every agent a token of its own, and it gives the web app its address and the API token (web-app-api.ts).
+// makes every agent a token of its own, and it gives the web app its address, the API token and the secret with which the api service calls the web
+// app (web-app-api.ts).
 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ import { deliverEvent } from "./agents/deliver-event.js";
 import { type ApiResponse, ApiServer, type Route } from "./api-server.js";
 import { nameRule } from "../contract/event-and-inbox.js";
 import { configVariables, databaseUrl, envValues, publicUrl, resolved } from "./project/config-values.js";
+import { projectPorts } from "./project/ports.js";
 import { blocksNotRead, serviceConfig } from "./project/service-config.js";
 import { loadProjectService, projectServices } from "./services/project-services.js";
 import type { ServiceContext } from "./services/service.js";
@@ -72,11 +74,13 @@ export class Coordinator {
 
 	/** Opens the API server on 127.0.0.1 at `port`, then starts the services and the agents; resolves to the address it listens on. */
 	async start(port: number): Promise<string> {
+		// Where the api service calls the web app for the agents. A wrong "ports" stops agentx serve here, before anything starts.
+		const webUrl = `http://127.0.0.1:${projectPorts(this.agentX).web}`;
 		this.services = await this.chooseServices();
 		const agents = this.serviceAgents();
 		// Read at start, as agentx dev writes agentx/.env after it makes the coordinator.
 		const values = envValues(this.agentX);
-		// Not backup's and ports', which only the CLI reads, so a laptop's agentx serve does not log them; nor database's, none being the SQLite file.
+		// Not backup's, which only the CLI reads, so a laptop's agentx serve does not log them; nor ports' or database's, where none is the default port or the SQLite file.
 		const variables = configVariables({ ...this.config, backup: undefined, ports: undefined, database: undefined });
 		for (const { name, at } of variables) if (!values[name]) console.error(`${at} in agentx.json has no value: ${name} is not set, in the environment or agentx/.env.`);
 		const token = resolved(this.config.apiToken, values);
@@ -87,10 +91,10 @@ export class Coordinator {
 		const apiToken = typeof token === "string" ? token : undefined;
 		const url = await this.api.listen(port, this.routes, apiToken, tokens);
 		// The bucket's public address, so the web app lets an agent's page show the bucket's public files.
-		writeWebAppApi(this.agentX, url, apiToken, bucketPublicUrl(resolved(this.serviceConfig.bucket ?? {}, values)));
-		const database = databaseUrl(this.agentX, values);
+		const webSecret = writeWebAppApi(this.agentX, url, apiToken, bucketPublicUrl(resolved(this.serviceConfig.bucket ?? {}, values)));
+		const web = { database: databaseUrl(this.agentX, values), webUrl, webSecret };
 		// One at a time, in order.
-		for (const runner of this.services) await runner.start(() => this.contextFor(runner, values, database));
+		for (const runner of this.services) await runner.start(() => this.contextFor(runner, values, web));
 		this.api.serve((this.routes = this.routesNow()));
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
 		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
@@ -104,12 +108,16 @@ export class Coordinator {
 	}
 
 	// What the service of `runner` starts with: its config, with the agents' blocks for it and the values in `values` it names, and only those; the
-	// web app's `database` if agentx's. Throws, so the service is off, when agentx.json lists its agents under "services".
-	private contextFor(runner: ServiceRunner, values: Record<string, string>, database: string | undefined): Omit<ServiceContext, "every"> {
+	// web app's address; and, if it is agentx's own, the web app's database and secret. Throws, so the service is off, when agentx.json lists its
+	// agents under "services".
+	private contextFor(runner: ServiceRunner, values: Record<string, string>, web: Pick<ServiceContext, "database" | "webUrl" | "webSecret">): Omit<ServiceContext, "every"> {
+		const own = Object.hasOwn(this.builtIn, runner.name);
 		return {
 			config: resolved(serviceConfig(this.config, runner.name), values),
 			agents: this.serviceAgents(),
-			database: Object.hasOwn(this.builtIn, runner.name) ? database : undefined,
+			database: own ? web.database : undefined,
+			webUrl: web.webUrl,
+			webSecret: own ? web.webSecret : undefined,
 			storage: join(this.agentX, "storage"),
 			publicUrl: this.publicUrl,
 			stopping: () => this.stopping !== undefined,

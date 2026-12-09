@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { hasModelLogin, modelProvider, templateProvider } from "../model-login.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
-import { defaultPorts, projectPorts } from "../deploy/ports.js";
+import { defaultPorts, projectPorts } from "../../coordinator-runtime/project/ports.js";
 
 /**
  * Starts `coordinator` at `port` and says what runs; `stopped` resolves once it has stopped. A SIGTERM, as a service manager's stop, lets

@@ -13,7 +13,7 @@ import { confirmed } from "../confirmed.js";
 import { projectAgentX } from "../project.js";
 import { askSetup } from "../deploy/ask-setup.js";
 import { type Backups, backUp, backups, backupsOff, findBackup, listBackups, megabytes, restoreBackup } from "../deploy/backup.js";
-import { projectPorts } from "../deploy/ports.js";
+import { projectPorts } from "../../coordinator-runtime/project/ports.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
 import { agentsUnit, backupTimer, backupUnit, nextCli, serverDomain, servesDomain, unitNames, webUnit } from "../deploy/server-files.js";
 import { caddyConfig, setUpServer } from "../deploy/server-setup.js";

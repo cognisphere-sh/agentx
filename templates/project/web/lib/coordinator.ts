@@ -1,4 +1,5 @@
-// Calls a private route of agentx serve, the coordinator, with the API token, from the server only.
+// Calls a private route of agentx serve, the coordinator, with the API token, from the server only; and reads .api.json, in which agentx serve
+// writes, at each start, its address, the token, and the secret with which it calls the web app for an agent (agent-call.ts).
 import "server-only";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,10 +18,11 @@ export class CoordinatorError extends Error {
 	}
 }
 
-type ApiFile = { url: string; token: string; bucketPublicUrl?: string };
+/** What agentx serve wrote in .api.json: its address, the API token when there is one, its secret, and the bucket's public address. */
+type ApiFile = { url: string; token?: string; secret: string; bucketPublicUrl?: string };
 
-// Read at each call: agentx serve writes it each time it starts, and its port may change between starts.
-function apiFile(): ApiFile | null {
+/** .api.json, or null before agentx serve first started. Read at each call: agentx serve writes it at each start, with a new secret, and its port may change. */
+export function apiFile(): ApiFile | null {
 	try {
 		return JSON.parse(readFileSync(join(storageDir, ".api.json"), "utf8")) as ApiFile;
 	} catch (error) {
@@ -29,11 +31,11 @@ function apiFile(): ApiFile | null {
 	}
 }
 
-function address(): ApiFile {
+function address(): { url: string; token: string } {
 	const file = apiFile();
-	if (file) return file;
+	if (file?.token) return { url: file.url, token: file.token };
 	throw new Error(
-		"agentx/storage/web/.api.json is missing: agentx serve has not started since the project was made, or AGENTX_API_TOKEN is not set in agentx/.env.",
+		"agentx/storage/web/.api.json has no API token: agentx serve has not started since the project was made, or AGENTX_API_TOKEN is not set in agentx/.env.",
 	);
 }
 

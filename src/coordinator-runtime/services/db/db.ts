@@ -6,7 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { webApp } from "../../project/project-config.js";
 import { type ApiResponse, jsonBody, type Route } from "../../api-server.js";
-import { type Grant, grantsOf } from "./grants.js";
+import { type Grant, grantsOf, noTables } from "./grants.js";
 import type { SqlCall } from "./run-sql.js";
 import { queued, runCall } from "../shared/web-db.js";
 import { loginRefused, notAnswered, sentence } from "../shared/web-pg.js";
@@ -26,7 +26,7 @@ export class DbService extends Service {
 			path: "tables",
 			access: "agent",
 			summary:
-				'The tables you may use: { database: "sqlite" | "postgres", tables: [{ name, access: "read" | "write", sql }], missing: [names granted that the database has not yet] }.',
+				'The tables you may use: { database: "sqlite" | "postgres", tables: [{ name, access: "read" | "write", update?: [the columns you may update], sql }], missing: [names granted that the database has not yet] }.',
 			handle: ({ agent }) => this.run(agent.name, "tables", undefined),
 		},
 		{
@@ -34,7 +34,7 @@ export class DbService extends Service {
 			path: "query",
 			access: "agent",
 			summary:
-				'Runs one SQL statement on the tables you may use: { sql, params? }, "params" a list for ? on SQLite, or $1, $2 on Postgres; the db skill says how. Answers { rows, more? } for a statement that returns rows, at most 1000, else { changes }, and lastInsertRowid on SQLite.',
+				'Runs SQL on the tables you may use: { sql, params?, expect? }, or { statements: [{ sql, params?, expect? }] }, at most 20, as one transaction; "params" a list for ? on SQLite, or $1, $2 on Postgres; "expect" { changes: n }, { rows: n } or { minRows: n }, which undoes the call when it fails; the db skill says how. Answers { rows, more? } for a statement that returns rows, at most 1000 in a call, else { changes }, and lastInsertRowid on SQLite; for statements, { results }, one of those each.',
 			handle: ({ agent, body }) => this.run(agent.name, "query", jsonBody(body)),
 		},
 	];
@@ -88,8 +88,9 @@ export class DbService extends Service {
 				return { status: 503, body: { error: `The web app's database refused the db service: ${sentence(error as Error)} A person fixes it, then starts agentx serve again.` } };
 			}
 		}
-		const { read, write } = this.grants.get(agent) ?? { read: new Set<string>(), write: new Set<string>() };
-		const call: SqlCall = { file: this.file, grant: { read: [...read], write: [...write] }, route, body };
+		const { read, write, update, readAll } = this.grants.get(agent) ?? noTables();
+		const grant = { read: [...read], write: [...write], update: Object.fromEntries([...update].map(([table, columns]) => [table, [...columns]])), readAll };
+		const call: SqlCall = { file: this.file, grant, route, body };
 		const answer = await queued(() => runCall<ApiResponse>(script, call));
 		return answer ?? ranOver;
 	}

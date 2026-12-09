@@ -78,9 +78,9 @@ The agents and the web app listen on `127.0.0.1`, each at a port of its own, whi
 | Key | Default | The port of |
 |---|---|---|
 | `agents` | 3100 | `agentx serve`'s API, where the tunnel and Caddy send `/services/*` |
-| `web` | 3000, Next's | The web app, where Caddy sends everything else |
+| `web` | 3000, Next's | The web app, where Caddy sends everything else, and where the coordinator calls it for the agents ([the web API](coordinator-runtime/services/api.md#the-web-api)) |
 
-- Each is a whole number from 1 to 65535, or a `"$NAME"` whose value is one, from the environment or `agentx/.env` ([values](coordinator-runtime/runtime.md#agentxjson)); on a server, from `agentx/.env`, as the agents' unit gives `agentx serve` no other environment. One left out, as in a project without `ports`, or a `"$NAME"` with no value, is the default. The two must differ. A wrong one stops `agentx serve` without `--port`, `dev`, `server setup` and `server start`, with a message that names it, such as `ports.agents`.
+- Each is a whole number from 1 to 65535, or a `"$NAME"` whose value is one, from the environment or `agentx/.env` ([values](coordinator-runtime/runtime.md#agentxjson)); on a server, from `agentx/.env`, as the agents' unit gives `agentx serve` no other environment. One left out, as in a project without `ports`, or a `"$NAME"` with no value, is the default. The two must differ. A wrong one stops `agentx serve`, with `--port` too, as the coordinator reads `web`, and `dev`, `server setup` and `server start`, with a message that names it, such as `ports.agents`.
 - `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` opens its tunnel to it, runs the coordinator there and `next dev --port <web> --hostname 127.0.0.1`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
 - `next dev` stops when its port is taken, and the agents run on without the web app: change `ports.web`.
 
