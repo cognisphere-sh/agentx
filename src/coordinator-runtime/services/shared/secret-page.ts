@@ -32,7 +32,7 @@ export function askSecret<Use>(service: string, store: SecretStore<Use>, context
 	const { description, thread = caller } = jsonBody(body) ?? {};
 	if (typeof description !== "string" || description.trim() === "") return notAsked('"description" says what the secret is and where the person finds it.');
 	if (typeof thread !== "string" || thread === "") return notAsked('"thread" is the thread of yours that hears when it is submitted.');
-	if (context.publicUrl === undefined) return notAsked("this project has no publicUrl, the address a person opens the link at.");
+	if (context.publicUrl === undefined) return notAsked("the project has no public address, so a person could not open the link: only your developer can give it one.");
 	const token = store.request(agent.name, { name, description: description.trim(), use, thread });
 	return { status: 200, body: { url: `${context.publicUrl}${agentxPath}/services/${service}/submit/${token}` } };
 }

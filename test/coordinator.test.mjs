@@ -2188,19 +2188,19 @@ test("webhooks: without publicUrl the service runs, and a webhook has no URL; th
 	// No URL, nor a token for one: it gets them, and main hears of it, once the project has a publicUrl.
 	const made = await call("create", { name: "order", workflow: "order", description: "The order page's form." });
 	assert.equal(made.url, undefined);
-	assert.match(made.note, /^This machine has no publicUrl, so the webhook has no URL an outside service can call: it gets one, and you hear of it, once the project's developer sets publicUrl\. A page can call it already\.$/);
+	assert.match(made.note, /^This machine has no public address, so the webhook has no URL an outside service can call: it gets one, and you hear of it, once your developer gives the project one\. A page can call it already\.$/);
 	await call("create", { name: "ask", threadId: "orders", description: "The order page's questions." });
 	// Its signing secret can be asked for only with a publicUrl, where the person's link is.
 	assert.match((await call("create", { name: "signed", workflow: "order", description: "A shop's order hook.", verify: { type: "bearer" } })).note, / Its signing secret can be asked for, with this service's route secret, once publicUrl is set\.$/);
 	assert.deepEqual((await call("list", {})).webhooks.map((hook) => [hook.name, hook.url]), [["order", undefined], ["ask", undefined], ["signed", undefined]]);
-	assert.match(await call("rotate", { name: "order" }), /^The webhook was not rotated: this machine has no publicUrl, so it has no URL\.$/m);
+	assert.match(await call("rotate", { name: "order" }), /^The webhook was not rotated: this machine has no public address, so it has no URL\.$/m);
 	const tokens = join(projectRoot(project), "agentx", "storage", ".webhook-tokens.json");
 	assert.ok(!existsSync(tokens));
 	// A token left from a run that had a publicUrl opens no URL on this one: 503, so its caller sends again once the address is back.
 	writeFileSync(tokens, JSON.stringify({ main: { order: { token: "t".repeat(43), publicUrl: "https://old.example.com" } } }));
 	for (const method of ["POST", "GET"]) {
 		const response = await fetch(`${server.address}/services/webhooks/main/order/${"t".repeat(43)}`, { method, ...(method === "POST" ? { body: "{}" } : {}) });
-		assert.deepEqual([response.status, await response.json()], [503, { error: "This machine has no publicUrl, so its webhooks have no URL." }], method);
+		assert.deepEqual([response.status, await response.json()], [503, { error: "This machine has no public address, so its webhooks have no URL." }], method);
 	}
 
 	// Only the web app, with the API token: not an agent, and no one without it.

@@ -25,9 +25,9 @@ const notFound: ApiResponse = { status: 404, body: { error: "Not found." } };
 const notDelivered: ApiResponse = { status: 503, body: { error: "The request could not be delivered." } };
 // Without publicUrl this machine gives out no URL, so a token left from a run that had one opens none; 503, so a caller sends again once the
 // address is back.
-const noAddress: ApiResponse = { status: 503, body: { error: "This machine has no publicUrl, so its webhooks have no URL." } };
+const noAddress: ApiResponse = { status: 503, body: { error: "This machine has no public address, so its webhooks have no URL." } };
 // What create says for a project without publicUrl, as on a laptop with no tunnel.
-const noUrl = "This machine has no publicUrl, so the webhook has no URL an outside service can call: it gets one, and you hear of it, once the project's developer sets publicUrl.";
+const noUrl = "This machine has no public address, so the webhook has no URL an outside service can call: it gets one, and you hear of it, once your developer gives the project one.";
 
 /** Each agent's webhooks: the agent keeps them, and a request with a hook's token is an event for the workflow or the thread it names. */
 export class WebhooksService extends Service {
@@ -57,7 +57,7 @@ export class WebhooksService extends Service {
 			handle: (request) =>
 				this.kept(request, (agent, { name }) => {
 					existing(loadHooks(agent.root), String(name));
-					if (this.publicUrl === undefined) throw new Error("The webhook was not rotated: this machine has no publicUrl, so it has no URL.");
+					if (this.publicUrl === undefined) throw new Error("The webhook was not rotated: this machine has no public address, so it has no URL.");
 					dropToken(this.context.storage, agent.name, String(name));
 					return { url: this.issue(agent, String(name), this.publicUrl).url };
 				}),

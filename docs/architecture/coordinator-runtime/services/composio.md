@@ -21,7 +21,7 @@ In [`agentx.json`](../runtime.md#agentxjson), the project's key in `services.com
 			"composio": {
 				"userId": "main@my-project",
 				"triggers": true,
-				"session": { "toolkits": { "enable": ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] } }
+				"session": { "toolkits": { "disable": ["telegram"] } }
 			}
 		}
 	}
@@ -45,7 +45,7 @@ agentx's defaults for `session`. A key in the block replaces one, and inside the
 | `manage_connections` | `{ "enable": true, "enable_connection_removal": false }` | The agent may ask a person to connect an account, and may not delete one |
 | `workbench` | `{ "enable": false }` | No remote sandbox: the agent has its own shell |
 
-`toolkits` has no default, and without it Composio allows every toolkit. `"*"` in `toolkits.enable` means the same: the `enable` list is left out, and the rest of `toolkits`, such as `disable`, is sent.
+`toolkits` has no default, and without it Composio allows every toolkit. `agentx init-agent` writes `{ "disable": ["telegram"] }`: every toolkit but those of agentx's own services, which the agent uses instead. `"*"` in `toolkits.enable` means the same: the `enable` list is left out, and the rest of `toolkits`, such as `disable`, is sent.
 
 What works when something is missing:
 

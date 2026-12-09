@@ -9,8 +9,8 @@ import { ensureStorage } from "../../coordinator-runtime/agents/central-storage.
 import { projectAgentX } from "../project.js";
 import { addConfigVariables, copyTemplate, envFiles } from "../templates.js";
 
-// The toolkits a new agent may use in Composio, which its developer edits in its entry; "*" enables every toolkit.
-const toolkits = ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"];
+// The toolkits a new agent may not use in Composio, which its developer edits in its entry: those of agentx's own services, which the agent uses instead.
+const toolkits = { disable: ["telegram"] };
 
 // The value of the agent `agent`'s bot token in agentx.json: TELEGRAM_BOT_TOKEN_MY_AGENT for my-agent, as "$NAME".
 const telegramToken = (agent: string) => `$TELEGRAM_BOT_TOKEN_${agent.toUpperCase().replaceAll("-", "_")}`;
@@ -37,7 +37,7 @@ export function initAgent(cwd: string, [name = ""]: string[]): void {
 	// Its identity in Composio, under which its connected accounts are kept. Written once, so renaming the agent or the project keeps its accounts.
 	// Shaped like an email address, which Composio suggests for user ids; no two agents of a Composio project may share one.
 	const project = basename(dirname(agentX)).replace(/[^a-zA-Z0-9-]/g, "-");
-	blocks.composio ??= { userId: `${name}@${project}`, triggers: true, session: { toolkits: { enable: toolkits } } };
+	blocks.composio ??= { userId: `${name}@${project}`, triggers: true, session: { toolkits } };
 	// Its Telegram bot, by a token of its own that agentx/.env holds, which hears the developer's chat: it has none until the token is set.
 	blocks.telegram ??= { botToken: telegramToken(name), chats: [developerChat] };
 	// Listed under "services", so that the services get the agent's blocks.

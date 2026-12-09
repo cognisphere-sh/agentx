@@ -2,7 +2,7 @@
 name: browser
 description: Use a web browser that stays signed in. Open sites, read pages, click, fill forms and sign in to apps with agent-browser. Read it only when the project's services, Composio's tools, a command line tool or another tool of yours cannot do the task, or when the person asks you to use a browser.
 metadata:
-  version: 1
+  version: 2
 ---
 
 # Browser
@@ -20,7 +20,7 @@ agent-browser get text @e7
 agent-browser screenshot         # into storage/workspace/browser/screenshots/
 ```
 
-Before your first browser task, read the full guide: `agent-browser skills get core`. Skip its parts on sessions, profiles, saved state and auth: your browser is set up already. If a command says Chrome is not installed, run `agent-browser install` once.
+Before your first browser task, read the full guide: `agent-browser skills get core`. Skip its "Always use your own session", "Keep a login across runs" and "Parallel browsers": your browser is set up already. If a command says Chrome is not installed, run `agent-browser install` once.
 
 ## Your browser
 

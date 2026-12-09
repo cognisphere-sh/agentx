@@ -2,7 +2,7 @@
 name: api
 description: How to call an outside API that needs a key, which you never see, through the api service, how to ask a person for that key, and how to call the project's web app, its operations and API routes, as the `web` API. Read it before you call an outside API that needs a key or the web app, or set one up, and when a person offers you a key.
 metadata:
-  version: 5
+  version: 6
 ---
 
 # Outside APIs with a key
@@ -32,7 +32,6 @@ Route `list` names them, never with a key:
 
 - A name has only letters, digits and dashes, and is not `request`, `list`, `delete` or `web`. Pick one that `listed` does not have: the project's API is called first.
 - To widen the scope, ask again with the same name. The new key and scope replace the old ones once the person submits.
-- When `request` says the project has no `publicUrl`, tell your developer (see `agentx-core-developer`): only they can set it.
 
 ## Call it
 

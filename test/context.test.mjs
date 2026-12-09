@@ -83,18 +83,18 @@ test("each skill is a section of its own with its version, read again on every r
 	// agentx's own skills are there too, from its Pi package.
 	// A how-to, such as writing a router or connecting an account, is a skill, not a section of the harness's rules.
 	for (const [skill, version] of [
-		["api", 5],
-		["browser", 1],
+		["api", 6],
+		["browser", 2],
 		["bucket", 4],
-		["composio", 3],
+		["composio", 5],
 		["db", 5],
 		["knowledge", 2],
-		["pages", 5],
-		["routing", 4],
-		["schedules", 7],
-		["telegram", 5],
-		["webhooks", 12],
-		["workflows", 11],
+		["pages", 7],
+		["routing", 5],
+		["schedules", 9],
+		["telegram", 7],
+		["webhooks", 14],
+		["workflows", 12],
 	]) {
 		assert.match(prompt, new RegExp(`<agentx-skill-${skill}>\\nname: ${skill}\\nversion: ${version}\\n`));
 		assert.ok(!prompt.includes(`<agentx-core-${skill}>`), skill);

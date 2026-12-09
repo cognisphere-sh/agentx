@@ -602,7 +602,7 @@ test("a new agent's knowledge is in its checked-in .pi/knowledge/, a folder for 
 	assert.equal(spawnSync("git", ["check-ignore", "agentx/agents/main/.pi/knowledge/webhooks/webhooks.json"], { cwd: projectRoot(project) }).status, 1);
 	// Its settings load its knowledge's skills and extensions, name no time zone, and list memory's setting at its default. Its Composio block in agentx.json gives it a user id, triggers and a new agent's toolkits.
 	const settings = JSON.parse(readFileSync(join(project.agent, ".pi", "settings.json"), "utf8"));
-	const toolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
+	const toolkits = { disable: ["telegram"] };
 	assert.deepEqual(readConfig(project).agents.main.services.composio, { userId: "main@project", triggers: true, session: { toolkits } });
 	assert.deepEqual(
 		[settings.extensions, settings.skills, settings.agentx],

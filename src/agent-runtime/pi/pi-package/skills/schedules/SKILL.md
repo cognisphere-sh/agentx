@@ -2,7 +2,7 @@
 name: schedules
 description: How to make yourself act at set times with schedules, cron patterns that send you events, and how to poll a service on a schedule to learn what is new in it. Read it before you write or change .pi/knowledge/schedules/schedules.json, and when an event says a schedule was skipped or did not fire.
 metadata:
-  version: 7
+  version: 9
 ---
 
 # Schedules
@@ -18,7 +18,18 @@ A schedule sends you an event at the times a cron pattern names. Schedules are l
 
 - `cron`: five fields (minute, hour, day of month, month, day of week), or six with seconds first, in your time zone.
 - `content`: the event's text. A schedule whose `threadId` is `workflow.<name>` may leave it out and give the workflow its parameters in `metadata`.
-- Optional: `threadId` (a thread of yours or `workflow.<name>`; without it, your router picks), `metadata`, `isSilent`, `isActive` (`false` pauses it), `fireOnce` (fires at the next match, then never again), and `catchUp` (`true` sends one late event for fires missed while the harness was down; without it they are skipped).
+- Optional: `threadId` (a thread of its own, such as `reports`, rather than `main`, or `workflow.<name>`; without it, your router picks), `metadata`, `isSilent`, `isActive` (`false` pauses it), `fireOnce` (fires at the next match, then never again), and `catchUp` (`true` sends one late event for fires missed while the harness was down; without it they are skipped).
+
+## Be ahead
+
+Do not wait to be asked. When you see a future need, schedule it as you see it:
+
+- **Once**, with `fireOnce`: a deadline coming up, a follow-up when someone has not answered, a renewal, a check that a task got done.
+- **Recurring**: a need that comes back, such as a weekly summary for a person or a monthly check of an account.
+
+Send it to a workflow when a check decides whether you are needed, such as whether the answer came: it sends you an event only when you are. Send it to the thread it belongs on when it always needs you. Tell the person what you scheduled.
+
+## When they fire
 
 Schedules fire only while the project runs under `agentx serve`. A change to the file applies within a second, and a changed entry counts from the time of the change. Its events have `agentX-Schedule: <name>`.
 

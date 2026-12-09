@@ -20,7 +20,7 @@ const defaults = {
 	manage_connections: { enable: true, enable_connection_removal: false },
 	workbench: { enable: false },
 };
-const templateToolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
+const templateToolkits = { disable: ["telegram"] };
 
 let model;
 let composio;

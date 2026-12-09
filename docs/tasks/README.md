@@ -13,6 +13,7 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 
 | Task | Type | Priority | Status |
 |---|---|---|---|
+| [A page sends files to a webhook, and the agent gets them in the event's folder](backlog/page-file-uploads.md) | feature | none | idea |
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
 
 ## Done

@@ -2,7 +2,7 @@
 name: workflows
 description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 11
+  version: 12
 ---
 
 # Workflows
@@ -19,7 +19,7 @@ List it by name in `.pi/knowledge/workflows/workflows.json`. You and your develo
 
 - `script`: a `.ts` file, by its path from `.pi/knowledge/workflows/`, where the scripts are kept.
 - `timeoutSeconds`: optional, 600 unless given.
-- `babysitterThread`: optional, `main` unless given. Your thread that looks after the workflow: it hears when a run fails, and gets the answers to the workflow's sends.
+- `babysitterThread`: optional, `main` unless given. Your thread that looks after the workflow: it hears when a run fails, and gets the answers to the workflow's sends. Give it a thread of its own, such as the workflow's name, so these stay off `main`.
 
 The script exports one function, which runs in your agent directory. Its input is the event: `event.content`, `event.metadata`, and the files that came with it, in `storage/workspace/inbox/<event.id>/`.
 
@@ -31,7 +31,7 @@ const run: Workflow = async (event, ctx) => {
 	const total = event.content.match(/Total: (\S+)/)?.[1];
 	if (total === undefined) throw new Error("The invoice has no total.");
 	appendFileSync("storage/workspace/invoices.csv", `${event.id},${total}\n`);
-	await ctx.service("relay", "send", { event: { threadId: "main", content: `Filed invoice ${event.id}: ${total}.` } });
+	await ctx.service("relay", "send", { event: { threadId: "invoices", content: `Filed invoice ${event.id}: ${total}.` } });
 };
 
 export default run;

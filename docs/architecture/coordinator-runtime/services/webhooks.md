@@ -6,7 +6,7 @@ The code is `src/coordinator-runtime/services/webhooks/`: `webhooks.ts`, the ser
 
 ## Set it up
 
-1. For outside services, set the project's `publicUrl`, and forward `/services/webhooks/` to `agentx serve` from the internet, as `agentx server` and `agentx dev` do. A page needs neither.
+1. For outside services, set the project's `publicUrl`, and forward `/agentx/services/webhooks/` to `agentx serve` from the internet, as `agentx server` and `agentx dev` do. A page needs neither.
 2. Ask the agent in plain words, such as "tell me each time a Retell call ends". It writes the workflow, makes the webhook, and sets its URL at Retell, with its Composio tool or an [API](api.md) whose key a person gives it.
 
 ## Config
