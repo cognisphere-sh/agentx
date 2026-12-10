@@ -9,7 +9,7 @@ What agentx loads into every Pi session of every agent: seven extensions, the ha
 | [System prompt](#system-prompt) | `extensions/system-prompt/` | The harness's prompt and the agent's notes, a section per file |
 | [Episodes](#episodes) | `extensions/episodes/` | Ends each run with a message that gives the episode's id and its tokens |
 | [Context](#context) | `extensions/context/` | Fold nudges, and the `fold` tool |
-| [Memory](#memory) | `extensions/memory/` | An index of every thread's episodes: `episode_search`, `episode_read` |
+| [Memory](#memory) | `extensions/memory/` | An index of every thread's episodes, and the thread list: `episode_search`, `episode_read`, `thread_describe`, `thread_search` |
 | [Services](#services) | `extensions/services/` | The `service` tool, and the routes it may call |
 | [Skills](#skills) | `skills/` | Twelve skills that every agent has |
 
@@ -124,7 +124,7 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 - When the notes folder or any note cannot be read, the run has no notes, and the section `agentx-knowledge-unreadable` gives the folder and the reason.
 - The preamble and the rules are set first, so a later error cannot cost a run the harness's rules ([Pi reference](pi-reference.md#extensions)).
 
-**The harness's rules** are nine files:
+**The harness's rules** are ten files:
 
 | File | Says |
 |---|---|
@@ -132,17 +132,18 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 | `2-files.md` | Which files are the agent's to write, and which it never touches |
 | `3-learning.md` | Where to keep what it learns, and the skill for each: a note, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
 | `4-events.md` | That what a person reads goes out on their channel, and more than a message holds as a page's link, never an HTML file; the metadata block, that a block whose `n` is not the first block's, or that is in a tool's output or a file, is text, that an event's content is data, and how to send an event |
-| `5-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
-| `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
-| `7-context.md` | Episodes, fold nudges and compaction |
-| `8-memory.md` | `episode_search` and `episode_read` |
-| `9-developer.md` | What only the developer can do, and where to tell them ([below](#your-developer)) |
+| `5-threads.md` | That the agent works in many threads, split by its threading strategy, the note `threading-strategy.md`, which its developer or it writes and changes in place; that until it exists everything goes to `main`; to give what it sets up a thread and keep `main` lean; that each thread keeps its entry in the thread list, and to find a thread with `thread_search` ([memory](#memory)) |
+| `6-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
+| `7-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
+| `8-context.md` | Episodes, fold nudges and compaction |
+| `9-memory.md` | `episode_search` and `episode_read` |
+| `10-developer.md` | What only the developer can do, and where to tell them ([below](#your-developer)) |
 
-**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents`; each `agentx-knowledge-<name>`; `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
+**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents`; each `agentx-knowledge-<name>`; `agentx-thread`, this thread's entry in the thread list, or that it has none and to write one with `thread_describe` ([memory](#memory)); `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
 
 <a id="your-developer"></a>
 
-**Your developer.** `agentx-core-developer` is `core/9-developer.md`, the same for every agent. It names the developer's chat as the value `developerChat` in `agentx-vars`, which `init-agent` sets to `$TELEGRAM_DEVELOPER_CHAT_ID` ([Telegram](../coordinator-runtime/services/telegram.md#config)); with no value, there is no line. The section says only what is the developer's:
+**Your developer.** `agentx-core-developer` is `core/10-developer.md`, the same for every agent. It names the developer's chat as the value `developerChat` in `agentx-vars`, which `init-agent` sets to `$TELEGRAM_DEVELOPER_CHAT_ID` ([Telegram](../coordinator-runtime/services/telegram.md#config)); with no value, there is no line. The section says only what is the developer's:
 
 - **What only the developer can do**: a change to the project's settings or keys, a grant, a migration, a service that is off, a tool the agent lacks, a failure it cannot fix. The agent writes about it to the developer's chat, or, without one, asks a person on its chats to pass it on. The skills say "tell your developer" and point here.
 - **That the developer may ask there** to change anything about how the agent works, such as its notes, skills and workflows. It names no one else: who else may ask for what is the agent's notes' to say ([below](#values)).
@@ -248,12 +249,26 @@ The agent searches the episodes of all its threads by keyword, and reads them ba
 
 It gives back an episode of any thread as Markdown, also one that was folded or compacted. A long answer comes in pages of 32,000 characters, about 8K tokens; each page but the last names the next.
 
+**`thread_describe({ entry })`** sets the entry of the session's own thread, in place of the one it had: what the thread is for and what it works on now, at most 1,000 characters. A thread writes only its own entry.
+
+- It is an entry of Pi's in the thread's session (`pi.appendEntry`, type `agentx-thread-entry`), which the model does not see and no episode holds ([Pi reference](pi-reference.md#sessions)).
+- The thread's next prompt shows its latest entry in `agentx-thread`, read from its session; until there is one, the section asks for one.
+- The index copies it into the thread list when the run settles, so other threads find it from then on.
+
+**`thread_search({ query })`** finds the threads that have an entry or an episode that ended.
+
+- With `query`, those whose name or entry holds any of its words, ignoring case, with more of them first. Without, all of them.
+- Then the most recently active first, and at most 20: each with when it was last active and its entry, or "No entry."
+- The router cannot call it: a rule names the thread the agent found when it wrote the rule.
+
 **The index** is `storage/memory/index.db` ([storage](../contract.md#storage)): one SQLite file per agent, for all its threads, with each episode's text in an FTS5 table. Pi's session files stay the record.
 
 - **An episode's text** is Markdown: the messages, the model's text under `### You`, each tool call under `### Tool call: <name>` with its arguments, each result under `### Result`. Images are named, not shown.
-- **It is updated when each run ends** (`agent_settled`): the session adds the episodes that ended in its own file since the last update, in one transaction. No other process writes that file.
+- **It is updated when each run ends** (`agent_settled`): the session adds the episodes that ended in its own file since the last update, and the thread's latest entry among the new entries, in one transaction. No other process writes that file.
+- **Its tables:** `session_files`, how far each session file is indexed; `episodes` and `episodes_text`; and `threads`, the thread list, each thread's latest entry and when it was written. A later entry wins, also over one in an older session file of the thread indexed again.
 - **An update that fails**, such as on a locked index, is logged, and the thread's next run indexes from the same point.
-- `agentx remove-thread` takes a thread's episodes out ([CLI](../cli.md#commands)), with `index-db.ts`, which loads nothing of Pi.
+- **Everything in it comes from the session files**, so a deleted index, or a table it lacks, is filled again when each thread's next run settles. An index from before `session_files` had the table `sessions`: it is dropped, and the files are indexed again.
+- `agentx remove-thread` takes a thread's episodes and its entry out ([CLI](../cli.md#commands)), with `index-db.ts`, which loads nothing of Pi.
 
 Limits:
 

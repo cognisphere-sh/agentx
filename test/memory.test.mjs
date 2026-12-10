@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { Queue } from "../dist/agent-runtime/events/queue.js";
@@ -116,7 +116,7 @@ test("a run's episode is in the index once the run settles, with no search, its 
 	// The index forgets how far it read the session file, so the thread's next run indexes the file from its start, and with it the episode that the
 	// index holds, here under values that are not its own.
 	const writer = new DatabaseSync(join(project.agent, "storage", "memory", "index.db"), { timeout: 5000 });
-	writer.exec("DELETE FROM sessions; UPDATE episodes SET thread = 'stale'; UPDATE episodes_text SET text = 'stale okapi'");
+	writer.exec("DELETE FROM session_files; UPDATE episodes SET thread = 'stale'; UPDATE episodes_text SET text = 'stale okapi'");
 	writer.close();
 	const next = await run("other", "the next task");
 	await ended(project, "other");
@@ -189,9 +189,58 @@ test("agentx remove-thread deletes a thread's sessions and its episodes in the i
 	// Its text went with it: no word of it is found, and no text is left without its episode.
 	assert.equal(index.prepare("SELECT count(*) AS n FROM episodes_text WHERE episodes_text MATCH 'zebra'").get().n, 0);
 	assert.equal(index.prepare("SELECT count(*) AS n FROM episodes_text WHERE rowid NOT IN (SELECT rowid FROM episodes)").get().n, 0);
-	assert.equal(index.prepare("SELECT count(*) AS n FROM sessions WHERE path LIKE 'other/%'").get().n, 0);
+	assert.equal(index.prepare("SELECT count(*) AS n FROM session_files WHERE path LIKE 'other/%'").get().n, 0);
 	assert.equal(index.prepare("SELECT thread FROM episodes WHERE id = ?").get(kept).thread, "main");
 	assert.equal(index.prepare("SELECT count(*) AS n FROM episodes_text WHERE rowid = (SELECT rowid FROM episodes WHERE id = ?)").get(kept).n, 1);
 	await run("main", `[tool episode_read ${JSON.stringify({ episode: other })}]`);
 	assert.equal(lastResult(project, "main"), `There is no episode ${other}.`);
+});
+
+test("thread_describe writes the thread's own entry into its session, which its prompt shows and the index copies into the thread list; thread_search finds threads by name and entry, also those with none; an index made before the thread list gets it, and a deleted one gets the entry back; remove-thread takes it out", async (t) => {
+	const { project, run } = setup(t);
+	// An index as agentx made it before the thread list, with the table that is now session_files.
+	const index = join(project.agent, "storage", "memory", "index.db");
+	mkdirSync(dirname(index), { recursive: true });
+	const old = new DatabaseSync(index, { timeout: 5000 });
+	old.exec("CREATE TABLE sessions (path TEXT PRIMARY KEY, last_end TEXT NOT NULL)");
+	old.close();
+
+	await run("orders", "the first order");
+	assert.match(model.systemPrompts.at(-1), /<agentx-thread>\n# This thread\n\nThis thread, `orders`, has no entry in your thread list yet: write one with `thread_describe`/);
+	await run("orders", `[tool thread_describe ${JSON.stringify({ entry: " Orders from the shop.\nNow: order 41. " })}]`);
+	await run("orders", `[tool thread_describe ${JSON.stringify({ entry: "Orders from the shop.\nNow: order 42." })}]`);
+	assert.equal(lastResult(project, "orders"), "This thread's entry is set. Your thread list has it once this run ends.");
+	// In the session, as an entry the model does not see.
+	assert.equal(entriesOf(project, "orders").filter((entry) => entry.type === "custom" && entry.customType === "agentx-thread-entry").length, 2);
+	await run("orders", "the next order");
+	assert.match(model.systemPrompts.at(-1), /<agentx-thread>\n# This thread\n\nYour entry for this thread, `orders`, in your thread list:\n\n> Orders from the shop\.\n> Now: order 42\.\n/);
+	await ended(project, "orders");
+	const tables = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('sessions', 'session_files', 'threads') ORDER BY name").all().map((row) => row.name);
+	assert.deepEqual(tables(indexOf(t, project)), ["session_files", "threads"]);
+
+	const search = async (query) => {
+		await run("main", `[tool thread_search ${JSON.stringify(query === undefined ? {} : { query })}]`);
+		return lastResult(project, "main");
+	};
+	await run("main", "hello");
+	const shop = /^1 thread found\.\n\n## `orders`\n\nLast active .+\.\n\nEntry, of .+:\n\n> Orders from the shop\.\n> Now: order 42\.$/;
+	assert.match(await search("SHOP giraffe"), shop);
+	// Without words: every thread, `main` too, which has no entry.
+	const all = await search();
+	assert.match(all, /^2 threads found\./);
+	assert.match(all, /\n## `main`\n\nLast active .+\.\n\nNo entry\./);
+	assert.equal(await search("nowhere"), "No thread found.");
+	await run("main", `[tool thread_describe ${JSON.stringify({ entry: "x".repeat(1001) })}]`);
+	assert.equal(lastResult(project, "main"), "An entry holds at most 1000 characters; this one has 1001.");
+
+	// A deleted index gets the entry back from the session when a run of the thread settles.
+	await ended(project, "main");
+	rmSync(dirname(index), { recursive: true });
+	await run("orders", "one more order");
+	await ended(project, "orders");
+	assert.match(await search("shop"), shop);
+
+	const removed = await person(project, ["remove-thread", "orders", "--yes"]);
+	assert.equal(removed.status, 0, removed.stderr);
+	assert.equal(indexOf(t, project).prepare("SELECT count(*) AS n FROM threads WHERE thread = 'orders'").get().n, 0);
 });

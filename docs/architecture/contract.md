@@ -99,7 +99,7 @@ storage/
   heartbeat             when the agent's process last wrote it
   event_queue.db        the event queue
   sessions/<thread>/    the thread's Pi sessions
-  memory/index.db       the index of its episodes
+  memory/index.db       the index of its episodes, and its thread list
   schedule-state.json   the scheduler's record of what fired
   workspace/inbox/      the events delivered to it
   workspace/            its other working files, and the harness's: workflow-logs/, webhook-logs/, browser/

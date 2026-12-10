@@ -3,11 +3,14 @@
 //   settles, so an episode is in it once it ends. Each thread's session indexes its own file only.
 // - `episode_search` finds episodes by keyword, in every thread or one. Only episodes that ended are in the index.
 // - `episode_read` gives back an episode, and those before and after it in its thread, folded and compacted ones too.
+// - `thread_describe` writes the session's own thread's entry into its session, which the index copies into the thread list (thread-list.ts) when the run
+//   settles; `thread_search` finds threads by their names and entries.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dayDateTime } from "../../../../utils/time.js";
 import { plural } from "../episodes/episodes.js";
 import { EpisodeIndex, type StoredEpisode } from "./episode-index.js";
+import { checkedEntry, entryType, findThreads, type ListedThread, maxEntry } from "./thread-list.js";
 
 // The most `episode_read` returns at once, about 8K tokens.
 const pageChars = 32_000;
@@ -18,6 +21,13 @@ const answer = (text: string) => ({ content: [{ type: "text" as const, text }], 
 export default function (pi: ExtensionAPI) {
 	let index: EpisodeIndex | undefined;
 	const opened = (ctx: ExtensionContext) => (index ??= new EpisodeIndex(ctx.cwd));
+
+	const listed = ({ thread, entry, updatedAt, lastActive }: ListedThread) =>
+		[
+			`## \`${thread}\``,
+			lastActive === undefined ? "No episode has ended yet." : `Last active ${dayDateTime(lastActive)}.`,
+			entry === undefined ? "No entry." : `Entry, of ${dayDateTime(updatedAt ?? 0)}:\n\n> ${entry.replace(/\n/g, "\n> ")}`,
+		].join("\n\n");
 
 	const heading = (episode: StoredEpisode) => `## Episode ${episode.id}\n\nThread \`${episode.thread}\`, from ${dayDateTime(episode.startedAt)} to ${dayDateTime(episode.endedAt)}.`;
 
@@ -80,6 +90,37 @@ export default function (pi: ExtensionAPI) {
 			const part = text.slice((page - 1) * pageChars, page * pageChars);
 			if (pages === 1) return answer(part);
 			return answer(`${part}\n\n[Page ${page} of ${pages}${page < pages ? `. Call episode_read with page ${page + 1} for more.` : ", the last."}]`);
+		},
+	});
+
+	pi.registerTool({
+		name: "thread_describe",
+		label: "Describe this thread",
+		description: `Sets this thread's entry in your thread list, in place of the one it had: what the thread is for and what it works on now, in a few lines, at most ${maxEntry} characters. Write it when the thread starts and when what it does changes.`,
+		parameters: {
+			type: "object",
+			properties: { entry: { type: "string", description: "What this thread is for, such as a person, a project or a task, and what it works on now." } },
+			required: ["entry"],
+		},
+		async execute(_id, params) {
+			pi.appendEntry(entryType, { entry: checkedEntry((params as { entry: string }).entry) });
+			return answer("This thread's entry is set. Your thread list has it once this run ends.");
+		},
+	});
+
+	pi.registerTool({
+		name: "thread_search",
+		label: "Search threads",
+		description:
+			"Finds your threads by words in their names and entries, such as before you start a thread or send a thread an event, to see which one does that work. Without words, lists them. The most recently active come first, at most 20, each with its entry and when it was last active.",
+		parameters: {
+			type: "object",
+			properties: { query: { type: "string", description: "Words to find in a thread's name or entry; threads with more of them come first. Leave it out to list them all." } },
+		},
+		async execute(_id, params, _signal, _update, ctx) {
+			const threads = findThreads(opened(ctx).db, (params as { query?: string }).query);
+			if (threads.length === 0) return answer("No thread found.");
+			return answer([`${plural(threads.length, "thread")} found.`, ...threads.map(listed)].join("\n\n"));
 		},
 	});
 }

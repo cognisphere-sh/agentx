@@ -2,7 +2,7 @@
 name: schedules
 description: How to make yourself act at set times with schedules, cron patterns that send you events, and how to poll a service on a schedule to learn what is new in it. Read it before you write or change .pi/knowledge/schedules/schedules.json, and when an event says a schedule was skipped or did not fire.
 metadata:
-  version: 9
+  version: 10
 ---
 
 # Schedules
@@ -18,7 +18,7 @@ A schedule sends you an event at the times a cron pattern names. Schedules are l
 
 - `cron`: five fields (minute, hour, day of month, month, day of week), or six with seconds first, in your time zone.
 - `content`: the event's text. A schedule whose `threadId` is `workflow.<name>` may leave it out and give the workflow its parameters in `metadata`.
-- Optional: `threadId` (a thread of its own, such as `reports`, rather than `main`, or `workflow.<name>`; without it, your router picks), `metadata`, `isSilent`, `isActive` (`false` pauses it), `fireOnce` (fires at the next match, then never again), and `catchUp` (`true` sends one late event for fires missed while the harness was down; without it they are skipped).
+- Optional: `threadId` (the thread your threading strategy picks, such as `reports`, or `workflow.<name>`; without it, your router picks), `metadata`, `isSilent`, `isActive` (`false` pauses it), `fireOnce` (fires at the next match, then never again), and `catchUp` (`true` sends one late event for fires missed while the harness was down; without it they are skipped).
 
 ## Be ahead
 

@@ -441,6 +441,12 @@ test("the built CLI file runs as a command by itself, which is how an installed 
 	assert.match(result.stdout + result.stderr, /usage:/);
 });
 
+test("agentx --version and -v print the version of agentx", () => {
+	const { version } = JSON.parse(readFileSync(join(dirname(cli), "..", "..", "package.json"), "utf8"));
+	// Outside a project, so this copy answers.
+	for (const flag of ["--version", "-v"]) assert.equal(spawnSync(process.execPath, [cli, flag], { cwd: dirname(cli), encoding: "utf8" }).stdout, `${version}\n`);
+});
+
 test("the npm package ships every file that the Pi package loads as source, and every file those import", () => {
 	const repo = join(dirname(cli), "..", "..");
 	const packed = JSON.parse(spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: repo, encoding: "utf8" }).stdout)[0].files.map((file) => file.path);
@@ -710,9 +716,9 @@ test("the values in agent.json's promptVars come after the notes, each on one li
 	const section = "<agentx-vars>\n# Values\n\nValues your developer set, which your notes may name:\n\n- `ADMIN_CHAT_ID`: -222\n- `GREETING`: two lines\n</agentx-vars>";
 	const prompt = await run({ promptVars: { ADMIN_CHAT_ID: "-222", GREETING: "two\nlines" } });
 	assert.ok(prompt.includes(section), prompt);
-	// Last, after the services list too, which the services extension fills in the place the system prompt's holds for it.
+	// Last, after this thread's entry and the services list too, which the services extension fills in the place the system prompt's holds for it.
 	const tags = [...prompt.matchAll(/^<([a-z][\w-]*)>$/gm)].map((match) => match[1]);
-	assert.deepEqual(tags.slice(tags.indexOf("agentx-knowledge-admins")), ["agentx-knowledge-admins", "agentx-services", "agentx-vars"]);
+	assert.deepEqual(tags.slice(tags.indexOf("agentx-knowledge-admins")), ["agentx-knowledge-admins", "agentx-thread", "agentx-services", "agentx-vars"]);
 	assert.ok(!(await run({ promptVars: {} })).includes("<agentx-vars>"));
 	// Notes that cannot be read cost none of the values.
 	rmSync(notes, { recursive: true });
