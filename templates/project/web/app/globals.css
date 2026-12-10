@@ -712,6 +712,10 @@ input[type="checkbox"]:disabled {
 	padding: clamp(40px, 10vh, 96px) var(--gx-r) 48px var(--gx-l);
 	text-align: center;
 }
+/* A page's password form, in a notice page: its fields read from the start, as every form's do. */
+.unlock-form {
+	text-align: start;
+}
 
 /* ---------- motion ---------- */
 .tiles > li {

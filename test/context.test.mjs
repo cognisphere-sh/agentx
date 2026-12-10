@@ -89,7 +89,7 @@ test("each skill is a section of its own with its version, read again on every r
 		["composio", 5],
 		["db", 5],
 		["knowledge", 2],
-		["pages", 8],
+		["pages", 9],
 		["routing", 5],
 		["schedules", 9],
 		["telegram", 7],

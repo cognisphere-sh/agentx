@@ -5,7 +5,7 @@ import { currentUser } from "../../../../../lib/access.ts";
 import { CoordinatorError, postToCoordinator } from "../../../../../lib/coordinator.ts";
 import { callName } from "../../../../../lib/page-document.ts";
 import { pageAccess } from "../../../../../lib/pages.ts";
-import { overLimit } from "../../../../../lib/rate-limit.ts";
+import { clientAddress, overLimit } from "../../../../../lib/rate-limit.ts";
 
 // A call's body, in JSON: a name and data a page's script would send.
 const maxBody = 64 * 1024;
@@ -31,11 +31,6 @@ function sameOrigin(request: Request): boolean {
 	}
 }
 
-// The client's address: Caddy's X-Forwarded-For, whose first entry is the client, else the one Next sets.
-function clientAddress(request: Request): string {
-	return request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
-}
-
 // The body, or null when it is over `limit`, read no further than that.
 async function readBody(request: Request, limit: number): Promise<Buffer<ArrayBuffer> | null> {
 	if (Number(request.headers.get("content-length") ?? 0) > limit) return null;
@@ -58,7 +53,7 @@ async function readBody(request: Request, limit: number): Promise<Buffer<ArrayBu
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
 	const { id } = await params;
 	if (!sameOrigin(request)) return answer(403, "Calls come from the app's own pages.");
-	if (overLimit(`${id} ${clientAddress(request)}`, callsPerMinute, 60_000)) return answer(429, "Too many calls from this page. Wait a minute, then try again.");
+	if (overLimit(`${id} ${clientAddress(request.headers)}`, callsPerMinute, 60_000)) return answer(429, "Too many calls from this page. Wait a minute, then try again.");
 	const type = request.headers.get("content-type") ?? "";
 	const isForm = /^multipart\/form-data\b/i.test(type);
 	// A form's name is in its URL, so its body is read only once its page and webhook are checked: no one makes the app hold a form
@@ -80,6 +75,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 	const access = await pageAccess(id);
 	if (access.verdict !== "ok") {
 		if (access.verdict === "missing") return answer(404, "This page is no longer available.");
+		if (access.verdict === "password") return answer(401, "Enter the page's password first.");
 		return access.verdict === "sign in" ? answer(401, "Sign in to use this page.") : answer(403, "You may not see this page.");
 	}
 	// After the viewer, so one who may not see the page learns nothing of its webhooks.

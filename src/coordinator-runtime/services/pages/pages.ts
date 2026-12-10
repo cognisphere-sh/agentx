@@ -19,6 +19,7 @@ import { deadlineMs, noDatabase, queued, runCall } from "../shared/web-db.js";
 import { inTransaction, NotAnswered, notAnswered, pgStatements, webPool } from "../shared/web-pg.js";
 import { loadHooks, pageHook } from "../webhooks/hooks.js";
 import { Service, type ServiceContext } from "../service.js";
+import { newPagePassword } from "./page-password.js";
 
 // The script of a call's process.
 const script = fileURLToPath(new URL("../shared/run-statements.js", import.meta.url));
@@ -54,14 +55,14 @@ export class PagesService extends Service {
 			path: "put",
 			access: "agent",
 			summary:
-				'Makes a page, or replaces yours of that id: { id?, title, template?, html, public, groups?, users?, webhooks? }, "users" the emails of the web app\'s users who see it, "webhooks" the names of your webhooks the page may call; the pages skill says how. Answers { id, path, url? }.',
+				'Makes a page, or replaces yours of that id: { id?, title, template?, html, public, password?, groups?, users?, webhooks? }, "password" true for a public page that asks for one, "users" the emails of the web app\'s users who see it, "webhooks" the names of your webhooks the page may call; the pages skill says how. Answers { id, path, url?, password? }.',
 			handle: (request) => this.listed(request, () => this.put(request)),
 		},
 		{
 			method: "POST",
 			path: "list",
 			access: "agent",
-			summary: "Your pages: { pages: [{ id, title, template, public, groups, users, webhooks, active, path, updated }] }.",
+			summary: "Your pages: { pages: [{ id, title, template, public, password, groups, users, webhooks, active, path, updated }] }.",
 			handle: (request) => this.listed(request, () => this.list(request.agent.name)),
 		},
 		{ method: "POST", path: "deactivate", access: "agent", summary: "Takes a page of yours down: { id }. Answers { id, active }.", handle: (request) => this.listed(request, () => this.activate(request, false)) },
@@ -129,8 +130,8 @@ export class PagesService extends Service {
 
 	private async put({ agent, body }: AgentRequest): Promise<ApiResponse> {
 		const given = jsonBody(body);
-		if (given === undefined) return refused('The body must be JSON: { "id"?, "title", "template"?, "html", "public", "groups"?, "users"?, "webhooks"? }.');
-		const { id, title, template = "default", html, public: open, groups = [], users = [], webhooks = [] } = given;
+		if (given === undefined) return refused('The body must be JSON: { "id"?, "title", "template"?, "html", "public", "password"?, "groups"?, "users"?, "webhooks"? }.');
+		const { id, title, template = "default", html, public: open, password: locked, groups = [], users = [], webhooks = [] } = given;
 		if (id !== undefined && typeof id !== "string") return refused('"id" is the id of a page of yours, as put or list gave it.');
 		if (typeof title !== "string" || title.trim() === "" || title.length > maxTitle) return refused(`"title" is the page's title, at most ${maxTitle} characters.`);
 		if (typeof template !== "string" || !nameRule.test(template) || !existsSync(join(this.folder, `${template}.html`))) {
@@ -142,6 +143,8 @@ export class PagesService extends Service {
 		if (!Array.isArray(groups) || !groups.every((group) => typeof group === "string")) return refused('"groups" is a list of the ids of groups, as the groups route lists them.');
 		if (!Array.isArray(users) || !users.every((email) => typeof email === "string")) return refused('"users" is a list of the emails the web app\'s users sign in with, such as "ada@example.com".');
 		if (open && (groups.length > 0 || users.length > 0)) return refused("A public page is for anyone with the link: it names no groups and no users.");
+		if (locked !== undefined && typeof locked !== "boolean") return refused('"password" is true, for a public page that asks for its password, or false, for one that asks for none.');
+		if (!open && locked === true) return refused("Only a public page asks for a password: a private one is for the people it names, who sign in.");
 		const emails = [...new Set(users.map((email) => email.toLowerCase()))];
 		if (!Array.isArray(webhooks) || !webhooks.every((name) => typeof name === "string" && nameRule.test(name))) return refused('"webhooks" is a list of the names of webhooks of yours, as the webhooks service lists them.');
 		let hooks: ReturnType<typeof loadHooks>;
@@ -159,11 +162,12 @@ export class PagesService extends Service {
 		const groupIds = [...new Set(groups)];
 		// The check and the write together, so nothing in between makes the check old.
 		return this.write(async (run) => {
-			const [known, people, owner] = await this.sql(
+			const [known, people, owner, kept] = await this.sql(
 				run,
 				{ sql: `SELECT id FROM web_group WHERE id IN ${inList(groupIds)}`, params: groupIds },
 				{ sql: `SELECT id, lower(email) AS email FROM web_user WHERE lower(email) IN ${inList(emails)}`, params: emails },
 				{ sql: "SELECT agent FROM web_page WHERE id = ?", params: [id ?? ""] },
+				{ sql: "SELECT password FROM web_page_password WHERE page_id = ?", params: [id ?? ""] },
 			);
 			if (id !== undefined && (owner as { agent: string }[])[0]?.agent !== agent.name) return noPage(id);
 			const unknown = groups.filter((group) => !(known as { id: string }[]).some((row) => row.id === group));
@@ -176,6 +180,9 @@ export class PagesService extends Service {
 			}
 
 			const page = id ?? randomBytes(12).toString("base64url");
+			// A change keeps the page's password unless it says false, or makes the page private, which asks for none.
+			const had = (kept as { password: string }[])[0]?.password;
+			const password = !open || locked === false ? undefined : locked ? (had ?? newPagePassword()) : had;
 			const now = new Date().toISOString();
 			const write: Statement =
 				id === undefined
@@ -193,9 +200,12 @@ export class PagesService extends Service {
 				...pairs("web_page_user (page_id, user_id)", page, [...new Set(found.map((row) => row.id))]),
 				{ sql: "DELETE FROM web_page_webhook WHERE page_id = ?", params: [page] },
 				...pairs("web_page_webhook (page_id, name)", page, [...new Set(webhooks)]),
+				{ sql: "DELETE FROM web_page_password WHERE page_id = ?", params: [page] },
+				...pairs("web_page_password (page_id, password)", page, password === undefined ? [] : [password]),
 			);
 			const path = `/pages/${page}`;
-			return { status: 200, body: { id: page, path, ...(this.context.publicUrl === undefined ? {} : { url: `${this.context.publicUrl}${path}` }) } };
+			const url = this.context.publicUrl === undefined ? {} : { url: `${this.context.publicUrl}${path}` };
+			return { status: 200, body: { id: page, path, ...url, ...(password === undefined ? {} : { password }) } };
 		});
 	}
 
@@ -204,16 +214,20 @@ export class PagesService extends Service {
 		const ofAgent = "JOIN web_page ON web_page.id = page_id WHERE agent = ?";
 		const [rows, groups, users, webhooks] = (await this.sql(
 			this.run,
-			{ sql: "SELECT id, title, template, public, active, updated_at AS updated FROM web_page WHERE agent = ? ORDER BY updated_at DESC", params: [agent] },
+			{
+				sql: "SELECT id, title, template, public, password, active, updated_at AS updated FROM web_page LEFT JOIN web_page_password ON page_id = id WHERE agent = ? ORDER BY updated_at DESC",
+				params: [agent],
+			},
 			{ sql: `SELECT page_id, group_id AS value FROM web_page_group ${ofAgent} ORDER BY group_id`, params: [agent] },
 			{ sql: `SELECT page_id, email AS value FROM web_page_user JOIN web_user ON web_user.id = user_id ${ofAgent} ORDER BY email`, params: [agent] },
 			{ sql: `SELECT page_id, name AS value FROM web_page_webhook ${ofAgent} ORDER BY name`, params: [agent] },
 		)) as Record<string, unknown>[][];
-		const pages = rows.map(({ id, title, template, public: open, active, updated }) => ({
+		const pages = rows.map(({ id, title, template, public: open, password, active, updated }) => ({
 			id,
 			title,
 			template,
 			public: open === 1,
+			password,
 			groups: valuesOf(groups, id),
 			users: valuesOf(users, id),
 			webhooks: valuesOf(webhooks, id),

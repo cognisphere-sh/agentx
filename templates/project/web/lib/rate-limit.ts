@@ -7,6 +7,11 @@ const cache = globalThis as typeof globalThis & { rateWindows?: Map<string, Wind
 const windows = (cache.rateWindows ??= new Map());
 let lastSweep = 0;
 
+/** The client's address: Caddy's X-Forwarded-For, whose first entry is the client; "unknown" without it. */
+export function clientAddress(headers: Headers): string {
+	return headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+}
+
 /** Counts a call of this key, and answers whether it is over the limit of calls per window. */
 export function overLimit(key: string, limit: number, windowMs: number): boolean {
 	const now = Date.now();

@@ -11,9 +11,9 @@ export const metadata: Metadata = { title: "Pages" };
 
 const when = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 
-// Who sees a page: anyone, or its groups and its people, each named as such, or admins alone.
+// Who sees a page: anyone, with its password when it has one, or its groups and its people, each named as such, or admins alone.
 function viewers(page: Page, groups: Map<string, string>, users: Map<string, string>): string {
-	if (page.public) return "Anyone with the link";
+	if (page.public) return page.password ? "Anyone with the link and its password" : "Anyone with the link";
 	const parts: string[] = [];
 	if (page.groups.length > 0) parts.push(`Groups: ${page.groups.map((id) => groups.get(id) ?? id).join(", ")}`);
 	if (page.users.length > 0) parts.push(`People: ${page.users.map((id) => users.get(id) ?? id).join(", ")}`);
