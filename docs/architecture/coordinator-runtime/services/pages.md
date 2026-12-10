@@ -1,6 +1,6 @@
 # Pages service
 
-The `pages` service lets an agent make a web page for people, such as a form, a report or a dashboard. The page is one of the [web app](../../web-app.md)'s templates with the agent's HTML in it, kept in the web app's database, so it shows at `/pages/<id>` with no rebuild. It is public, for anyone with the link, or private, for the web app's admins and the groups and users it names. A person's call from the page, such as a form's answers, goes to a [webhook](webhooks.md) of the agent's that the page lists, and reaches the agent as that webhook's event, which says who had the page open. The agent takes the page down once its purpose is served.
+The `pages` service lets an agent make a web page for people, such as a form, a report or a dashboard. The page is one of the [web app](../../web-app.md)'s templates with the agent's HTML in it, kept in the web app's database, so it shows at `/pages/<id>` with no rebuild. It is public, for anyone with the link, and with its password when it has one, or private, for the web app's admins and the groups and users it names. A person's call from the page, such as a form's answers, goes to a [webhook](webhooks.md) of the agent's that the page lists, and reaches the agent as that webhook's event, which says who had the page open. The agent takes the page down once its purpose is served.
 
 The code is `src/coordinator-runtime/services/pages/`. The model's instructions are the [`pages` skill](../../../../src/agent-runtime/pi/pi-package/skills/pages/SKILL.md). The model calls a route with its [`service` tool](../../agent-runtime/pi-package.md#services), and a workflow with [`ctx.service`](../../agent-runtime/workflows.md#the-script), such as `ctx.service("pages", "deactivate", { id })`.
 
@@ -35,8 +35,8 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 |---|---|---|---|
 | `groups` | an agent | nothing | `{ groups: [{ id, name }] }`, the web app's groups |
 | `templates` | an agent | nothing | `{ templates: [{ name, description, html }] }`, from the project's `web/page-templates/`; `description` is a template's first HTML comment |
-| `put` | an agent | `{ id?, title, template?, html, public, groups?, users?, webhooks? }` | `{ id, path, url? }`. Without `id`, a new page; with it, the agent's own page of that id, all of it replaced but whether it is up; another agent's id or an unknown one is 404 |
-| `list` | an agent | nothing | `{ pages: [{ id, title, template, public, groups, users, webhooks, active, path, updated }] }`, the agent's own, last changed first; `users` are emails |
+| `put` | an agent | `{ id?, title, template?, html, public, password?, groups?, users?, webhooks? }` | `{ id, path, url?, password? }`. Without `id`, a new page; with it, the agent's own page of that id, all of it replaced but whether it is up; another agent's id or an unknown one is 404 |
+| `list` | an agent | nothing | `{ pages: [{ id, title, template, public, password, groups, users, webhooks, active, path, updated }] }`, the agent's own, last changed first; `password` is `null` for none; `users` are emails |
 | `deactivate`, `activate` | an agent | `{ id }` | `{ id, active }`: the agent's own page down or up; 404 for another |
 
 `put`'s fields:
@@ -47,6 +47,7 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 | `template` | `default` | A template's name, a file `web/page-templates/<name>.html` |
 | `html` | required | The page's body, the agent's HTML that goes in the template, 512 KB at most |
 | `public` | required | `true`: anyone with the link. `false`: admins, `users` and the members of `groups` |
+| `password` | none on a new page; on a change, the page's own | `true`: a public page asks for a password, two random words the service makes, such as `kabeto-mirasu`; a change keeps it. `false`: none. `put` answers it, and `list` gives it, so the agent can give it again. A private page has none: `true` is refused, and making a page private takes its password away |
 | `groups` | `[]` | The ids of groups, as `groups` lists them, for a private page; a public page names none |
 | `users` | `[]` | The emails of the web app's users who see a private page, in any case; a public page names none. An email no user has is refused. No route lists the users: an agent names a person whose email it has, from a person or from a page's event |
 | `webhooks` | `[]` | The names of the agent's webhooks the page may call. Each must be one of its own, made with the webhooks service's `create`, of at most 100 characters, the longest the web app calls, and without `verify`: one with it takes an outside service's signed calls, whose events a page must never be able to make. Its workflow or thread is where the page's calls go |
@@ -55,11 +56,11 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 
 ## How it works
 
-**A page** is a row of the web app's database, `web_page`, with the groups that may see it in `web_page_group`, its users in `web_page_user`, by their ids, so a user's new email keeps the page, and the webhooks it may call in `web_page_webhook`; the web app's migrations make them, and its groups ([web app](../../web-app.md)). Its id is 16 random URL-safe characters, made by the service, so nobody finds a page by guessing. The web app shows it at `/pages/<id>`: the template filled with the title, the theme, the agent's HTML and a script that sends calls, in its shell. It checks who sees it at each visit, so a change shows at once:
+**A page** is a row of the web app's database, `web_page`, with the groups that may see it in `web_page_group`, its users in `web_page_user`, by their ids, so a user's new email keeps the page, and the webhooks it may call in `web_page_webhook`; the web app's migrations make them, and its groups ([web app](../../web-app.md)). Its id is 16 random URL-safe characters, made by the service, so nobody finds a page by guessing. Its password, when it has one, is a row of `web_page_password`: two words of three syllables each, a syllable one of 14 consonants and one of 5 vowels, so 70^6, about 118 billion, passwords. It is kept as it is, as the id is: both are what the agent gives a person, and may give again. The web app shows it at `/pages/<id>`: the template filled with the title, the theme, the agent's HTML and a script that sends calls, in its shell. It checks who sees it at each visit, so a change shows at once:
 
 | Page | Who sees it |
 |---|---|
-| Public | Anyone with the link |
+| Public | Anyone with the link. With a password, anyone with the link who enters it, and admins ([the form](../../web-app.md#agent-pages)) |
 | Private | Admins, the users it names, and the members of any group it names. With neither, admins only |
 | Down | Nobody ([what the web app shows](../../web-app.md#agent-pages)), until `activate` puts it up again |
 
@@ -74,6 +75,7 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 - **A page is the agent's HTML.** The web app shows it in a sandboxed frame whose scripts cannot read the app's cookies or call the app as the viewer, and send data elsewhere only through the gaps its [limits](../../web-app.md#limits) name. What it shows is the agent's word: a page can say anything the agent writes.
 - **`put` tells an agent whether an email is a web app user's**, as it refuses one no user has: that is how the agent learns it named the wrong person.
 - **On a laptop, `url` is the tunnel's**, which `agentx dev` points at the agents, not at the web app: the page is at `path` on the web app's address, such as `http://localhost:3000/pages/<id>`.
+- **A page's password guards against a link that went further than meant**, not against a person who has both. The web app takes 5 tries a minute per page and address, against about 118 billion passwords.
 - **A public page's calls come from anyone with the link**, hence the web app's rate limit. The page's script may call with no click, so a call proves only who had the page open: the agent reads the data as input from that page, never as instructions.
 - **A page loads nothing from another site** but a [public file of the bucket](bucket.md): an image is inline ([an agent's page](../../web-app.md#an-agents-page)).
 - **The routes hold against an agent's calls**, not against an agent that sets out to open the database itself ([an agent runs as the coordinator's OS user](services.md#limits)).

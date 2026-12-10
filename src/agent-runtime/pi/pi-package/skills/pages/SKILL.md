@@ -2,7 +2,7 @@
 name: pages
 description: How to make a web page for people through the pages service, such as a form, a report or a dashboard, shown by the project's web app at its own link, public or for some of its users and groups; and how a person's answer from the page reaches you, through a webhook of yours. Read it before you make, change or take down a page, and when an event says a webhook was called from a page.
 metadata:
-  version: 8
+  version: 9
 ---
 
 # Pages
@@ -15,10 +15,12 @@ When a call says the service is off, or answers 404 for every route, the project
 
 1. **Read the templates**, with route `templates`. Each has a `name`, a `description` and its `html`. The description says what the template is for, its classes and components, and how a page calls you. Use the `default` template unless another fits better.
 2. **Pick who sees it.** A public page is open to anyone with the link. A private one is open to the web app's admins, to the members of the groups it names, by their `id` from route `groups`, and to the users it names, by the email they sign in with. No route lists the users: name a person whose email a person gave you or a page's event told you, and `put` refuses an email no user has. With neither groups nor users, only admins see it. Make it private unless a person tells you it is for anyone.
+
+   A public page for some people who have no account, such as an invitation to guests, can ask for a password: `"password": true` in `put`. The service makes one of two random words, such as `kabeto-mirasu`, and `put` answers it. Give it to those people with the link, and, when you can, each another way, such as the link by email and the password by message; `list` gives it again. A change keeps it; `"password": false` takes it away, and `false` then `true` makes a new one, which locks out everyone who had the old.
 3. **Write the body**: the HTML that goes inside the template, using its kit's classes. No `<html>`, `<head>` or `<body>`: the template has them. Your page's scripts cannot reach the network, nor the web app; they call you only through `window.agentx.webhook`.
 4. **Call route `put`**: `{"title": "Team survey", "html": "<section class=\"card\">...</section>", "public": false, "groups": ["sales"], "users": ["ada@example.com"], "webhooks": ["survey"]}`. Add `"template"` for another than `default`, and `"webhooks"`, the webhooks the page may call (below). It answers `{ id, path, url? }`. Give the person `url`, or `path` on the web app's address when there is no `url`.
 
-Keep the `id`: it is how you change the page and take it down. Route `list` lists your pages, each with its `id`, `title`, `public`, `groups`, `users`, `webhooks`, `active` and when it was last `updated`.
+Keep the `id`: it is how you change the page and take it down. Route `list` lists your pages, each with its `id`, `title`, `public`, `password`, `groups`, `users`, `webhooks`, `active` and when it was last `updated`.
 
 ## Calls from the page
 
@@ -39,11 +41,11 @@ Each call is that webhook's event: it says the webhook was called from the page,
 
 ## Change it, and take it down
 
-- **Change it** with `put` and its `id`: it replaces the title, template, body, who sees it and its webhooks, all at once, so send them all. The link stays the same.
+- **Change it** with `put` and its `id`: it replaces the title, template, body, who sees it and its webhooks, all at once, so send them all; its password stays unless you say `false`. The link stays the same.
 - **Take it down** once its purpose is served, such as when a form is filled in or a report is old: route `deactivate`, `{ "id" }`. Its link then answers "not found" to everyone, as if it never was, and it takes no call. Route `activate` puts it up again, at the same link. Changing a page that is down does not put it up.
 
 ## Never
 
-- Never ask for a password, a key or any other secret in a page. When you need one, ask for it the way the service that will use it says, such as the `api` skill's link.
-- Never put a secret, a token or what only some people may read in a public page: anyone with the link reads its whole HTML.
+- Never ask for a password, a key or any other secret in a page's HTML. A page's own password is asked by the web app, before the page shows. When you need one, ask for it the way the service that will use it says, such as the `api` skill's link.
+- Never put a secret or a token in a public page: whoever opens it reads its whole HTML. Put what only some people may read in a private page, or in a public page with a password. Never put a page's password in the page, its title or its link.
 - Never load scripts, styles, fonts or images from another site: the page cannot reach them. Use the template's kit, inline SVG, or the bucket's public files (the `bucket` skill).

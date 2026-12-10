@@ -2133,7 +2133,8 @@ test("db: a statement that runs over 10 s is stopped and says so, while every ot
 const migration = (name) => readFileSync(new URL(`../templates/project/web/db/migrations/${name}`, import.meta.url), "utf8");
 const pageTables = `CREATE TABLE web_user (id TEXT PRIMARY KEY, name TEXT, email TEXT);
 ${migration("001-groups-and-pages.sql")}
-${migration("002-user-grants.sql")}`;
+${migration("002-user-grants.sql")}
+${migration("003-page-passwords.sql")}`;
 
 test("pages: an agent agentx.json lists makes a page from a template of the web app's, public or for groups, that calls the webhooks of its own it lists, replaces it by its id, lists, deactivates and activates its own; another agent's page is not its, and an agent not listed has no route", async (t) => {
 	const project = createAgent(model.port);
@@ -2214,7 +2215,7 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 	const { pages } = await call("list", {});
 	assert.deepEqual(pages.map(({ title }) => title), ["Survey 2", "Other"]);
 	const { updated, ...first } = pages[0];
-	assert.deepEqual(first, { id: made.id, title: "Survey 2", template: "report", public: true, groups: [], users: [], webhooks: ["answers", "questions"], active: true, path: `/pages/${made.id}` });
+	assert.deepEqual(first, { id: made.id, title: "Survey 2", template: "report", public: true, password: null, groups: [], users: [], webhooks: ["answers", "questions"], active: true, path: `/pages/${made.id}` });
 	assert.deepEqual(pages[1].webhooks, []);
 	assert.ok(!Number.isNaN(Date.parse(updated)), updated);
 	assert.deepEqual(await call("list", {}, { agent: c }), { pages: [] });
@@ -2230,6 +2231,43 @@ test("pages: an agent agentx.json lists makes a page from a template of the web 
 	assert.match(await call("activate", { id: made.id }, { agent: c }), /You have no page/);
 	assert.deepEqual(await call("activate", { id: made.id }), { id: made.id, active: true });
 	assert.equal(row().active, 1);
+});
+
+test("pages: a public page asks for a password of two random words when put says so; a change keeps it unless it says false or makes the page private; list gives it; a private page with one is refused", async (t) => {
+	const project = createAgent(model.port);
+	editConfig(project, (config) => withServices(config, { pages: {} }, { main: { pages: {} } }));
+	const templates = join(projectRoot(project), "web", "page-templates");
+	mkdirSync(templates, { recursive: true });
+	writeFileSync(join(templates, "default.html"), "<html><body>{{body}}</body></html>");
+	await serve(t, project);
+	const call = (route, body) => serviceAnswer(project, "pages", route, body);
+	const { web } = webDb(t, project);
+	web.exec(pageTables);
+	const kept = (id) => web.prepare("SELECT password FROM web_page_password WHERE page_id = ?").get(id)?.password;
+	const listed = async (id) => (await call("list", {})).pages.find((page) => page.id === id).password;
+	const page = { title: "Invite", html: "<p>Hi</p>", public: true };
+
+	const made = await call("put", { ...page, password: true });
+	assert.match(made.password, /^([bdfgklmnprstvz][aeiou]){3}-([bdfgklmnprstvz][aeiou]){3}$/);
+	assert.equal(kept(made.id), made.password);
+	assert.equal(await listed(made.id), made.password);
+	// A change without it, or with true, keeps the same password.
+	assert.equal((await call("put", { ...page, id: made.id, html: "<p>Hello</p>" })).password, made.password);
+	assert.equal((await call("put", { ...page, id: made.id, password: true })).password, made.password);
+	// False takes it away; true again makes a new one.
+	assert.equal((await call("put", { ...page, id: made.id, password: false })).password, undefined);
+	assert.equal(kept(made.id), undefined);
+	assert.equal(await listed(made.id), null);
+	const again = await call("put", { ...page, id: made.id, password: true });
+	assert.notEqual(again.password, made.password);
+	// A page made private asks for none: its people sign in.
+	await call("put", { ...page, id: made.id, public: false });
+	assert.equal(kept(made.id), undefined);
+	// A new page without it asks for none.
+	assert.equal((await call("put", page)).password, undefined);
+
+	assert.match(await call("put", { ...page, public: false, password: true }), /Only a public page asks for a password/);
+	assert.match(await call("put", { ...page, password: "kabeto-mirasu" }), /"password" is true/);
 });
 
 test("pages: a private page names the web app's users who see it by their emails, in any case; list gives their emails; an unknown email is refused, as are users on a public page; replaced, a page keeps only the users it names; a deleted user is gone from it", async (t) => {
@@ -2951,7 +2989,7 @@ test("pages on Postgres: an agent makes a page for groups and users, replaces it
 	assert.deepEqual(await row(), { agent: "main", title: "Plan", public: 0, active: 1 });
 	assert.deepEqual(await rowsOf(web, "SELECT user_id FROM web_page_user WHERE page_id = $1 ORDER BY user_id", [made.id]), [{ user_id: "u1" }, { user_id: "u2" }]);
 	const { updated, ...listed } = (await call("list", {})).pages[0];
-	assert.deepEqual(listed, { id: made.id, title: "Plan", template: "default", public: false, groups: ["ops", "sales"], users: ["ada@example.com", "bob@example.com"], webhooks: ["answers"], active: true, path: `/pages/${made.id}` });
+	assert.deepEqual(listed, { id: made.id, title: "Plan", template: "default", public: false, password: null, groups: ["ops", "sales"], users: ["ada@example.com", "bob@example.com"], webhooks: ["answers"], active: true, path: `/pages/${made.id}` });
 	assert.ok(!Number.isNaN(Date.parse(updated)), updated);
 
 	// Refused, the page stays as it was.

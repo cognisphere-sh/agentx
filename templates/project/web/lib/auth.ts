@@ -30,11 +30,14 @@ function secret(): string {
 	return readFileSync(file, "utf8").trim();
 }
 
+/** The secret that signs the session cookies, and the cookie a page's password sets (page-password.ts). */
+export const authSecret = secret();
+
 /** Better Auth, for the route handler, the pages' session checks and Settings' admin calls. */
 export const auth = betterAuth({
 	// Better Auth tells them apart: node:sqlite's connection, or a pg pool, whose search path is the web app's schema.
 	database: db.native,
-	secret: secret(),
+	secret: authSecret,
 	emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength },
 	// Every table the web app keeps for itself starts with web_, so the db service can tell them from an app's own tables.
 	user: { modelName: "web_user" },

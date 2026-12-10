@@ -14,6 +14,7 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | Task | Type | Priority | Status |
 |---|---|---|---|
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
+| [A webhook answers its caller with what its workflow says, so a page or a service gets data back in the same request](backlog/workflow-answers.md) | feature | none | idea |
 
 ## Done
 
