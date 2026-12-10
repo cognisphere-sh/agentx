@@ -210,7 +210,7 @@ pnpm agentx server start
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
 | `backup` | Backs up `agentx/storage/` now. |
-| `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the web app, the backups' timer or a backup run, as the web app holds its database open in the storage, and asks first unless `--yes`. |
+| `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the web app, the backups' timer or a backup run, as the web app writes the storage, with its database too when it is the SQLite file, and asks first unless `--yes`. |
 
 Caddy sends `/services/*` to the agents and everything else to the web app, each on `127.0.0.1` at [its port](#ports). The coordinator's own routes, such as `/agents`, stay off the internet.
 
@@ -247,7 +247,7 @@ Run the two processes as two services of the host, which starts each again after
 | Process | Command, from the project root |
 |---|---|
 | The agents | `node agentx/node_modules/@cognisphere-sh/agentx/dist/cli/agentx.js serve`: the pinned agentx, started directly, so no package manager sits in between and `agentx serve` gets the stop signal itself |
-| The web app | `next start --hostname 127.0.0.1 --port <port>` in `web/`, with [the web app's port](#ports). It listens on the host only, so the reverse proxy is the one way to it: the web app trusts the host the proxy forwards ([sign-in](web-app.md#sign-in)) |
+| The web app | `next start --hostname 127.0.0.1 --port <port>` in `web/`, with [the web app's port](#ports), and `AGENTX_DATABASE_URL` set when the database is Postgres ([the database](web-app.md#the-database)). It listens on the host only, so the reverse proxy is the one way to it: the web app trusts the host the proxy forwards ([sign-in](web-app.md#sign-in)) |
 
 A stop lets running work finish ([the coordinator](contract.md#the-coordinator)) only if the signal reaches `agentx serve` alone, and the host waits long enough:
 

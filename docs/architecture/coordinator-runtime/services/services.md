@@ -15,7 +15,7 @@ They start in this order, and each has a doc of its own:
 | [composio](composio.md) | Composio's tools on its connected accounts, and its triggers' events, with a key it never holds |
 | [telegram](telegram.md) | A Telegram bot: its chats' messages as events, and the Bot API |
 | [webhooks](webhooks.md) | URLs that outside services call, and its pages call through the web app, each call an event |
-| [api](api.md) | Calls to outside APIs that need a secret, which it never holds |
+| [api](api.md) | Calls to outside APIs that need a secret, which it never holds, and to the web app's API routes and operations |
 | [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download one until they expire |
 | [db](db.md) | SQL on the web app's database, on the tables `agentx.json` grants it, and no schema change |
 | [pages](pages.md) | Web pages it makes from the web app's templates, public or for groups and users, which call its webhooks |
