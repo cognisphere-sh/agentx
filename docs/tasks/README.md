@@ -14,7 +14,6 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | Task | Type | Priority | Status |
 |---|---|---|---|
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
-| [A webhook answers its caller with what its workflow says, so a page or a service gets data back in the same request](backlog/workflow-answers.md) | feature | none | idea |
 
 ## Done
 
@@ -26,6 +25,7 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | [Agents work with the web app at the level agentx.json gives each one, from reading the whole database to the app's named operations and API routes](done/4-web-app-access.md) | feature | 2026-12-09 |
 | [A webhook takes files, as a multipart form, when the agent turns it on for that webhook, with its size and types](done/5-webhook-files.md) | feature | 2026-12-10 |
 | [A page sends a form with files to a webhook, and the agent gets them in the event's folder](done/6-page-file-uploads.md) | feature | 2026-12-10 |
+| [A webhook answers its caller with what its workflow says, and a workflow runs several events at once](done/7-workflow-answers.md) | feature | 2026-12-10 |
 
 ## A task file
 

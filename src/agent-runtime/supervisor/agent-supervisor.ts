@@ -10,6 +10,7 @@ import { PiRunner } from "../pi/pi-runner.js";
 import { type RunnerLimits, storageOf } from "../../contract/agent-config.js";
 import { heartbeatEveryMs, heartbeatFile } from "../../contract/control-and-heartbeat.js";
 import { WorkflowRunner } from "../workflows/workflow-runner.js";
+import { Wake } from "../utils/wake.js";
 
 /** One of the loops: it runs until stopped. */
 interface Loop {
@@ -25,10 +26,12 @@ export class AgentSupervisor {
 		private readonly agentRoot: string,
 		runner: RunnerLimits,
 	) {
+		// The router wakes the workflow runner when it adds events, so a webhook's caller that waits for a workflow's answer does not wait on a poll too.
+		const queued = new Wake();
 		this.loops = {
-			router: new EventRouter(agentRoot),
+			router: new EventRouter(agentRoot, queued),
 			pi: new PiRunner(agentRoot, runner.maxThreads, runner.stallSeconds * 1000),
-			workflows: new WorkflowRunner(agentRoot),
+			workflows: new WorkflowRunner(agentRoot, queued),
 		};
 	}
 

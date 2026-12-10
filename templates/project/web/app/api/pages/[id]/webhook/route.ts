@@ -49,7 +49,7 @@ async function readBody(request: Request, limit: number): Promise<Buffer<ArrayBu
 	return Buffer.concat(chunks);
 }
 
-/** Takes { name, data }, or a form with ?name=, and answers { ok: true, event }, or { error } with its status. */
+/** Takes { name, data }, or a form with ?name=, and answers { ok: true, event }, with the agent's answer for a webhook that waits for its workflow's, or { error } with its status. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
 	const { id } = await params;
 	if (!sameOrigin(request)) return answer(403, "Calls come from the app's own pages.");
@@ -92,15 +92,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 		const viewer = user && { id: user.id, name: user.name, email: user.email };
 		const call = { agent: page.agent, name, page: { id: page.id, title: page.title }, user: viewer };
 		// The call in a header, as base64url JSON, as a header holds no line breaks and only ASCII; the page's form as it came, or its data as JSON.
-		const { event } = await postToCoordinator<{ event: string }>("services/webhooks/page", form ?? JSON.stringify(data ?? null), {
+		const { event, status, answer } = await postToCoordinator<{ event: string; status?: number; answer?: unknown }>("services/webhooks/page", form ?? JSON.stringify(data ?? null), {
 			"content-type": form ? type : "application/json",
 			"agentx-call": Buffer.from(JSON.stringify(call)).toString("base64url"),
 		});
-		return Response.json({ ok: true, event });
+		// Without status and answer when the webhook does not wait, as JSON leaves out what is undefined.
+		return Response.json({ ok: true, event, status, answer });
 	} catch (error) {
 		// The webhooks service's own words, so the page's script can say why: data it refuses (400), a webhook the agent deleted
-		// since the page listed it (404), or files too many or too large (413) or of a type the webhook does not take (415).
-		if (error instanceof CoordinatorError && [400, 404, 413, 415].includes(error.status)) return answer(error.status, error.reason);
+		// since the page listed it (404), files too many or too large (413) or of a type the webhook does not take (415); and for a webhook
+		// that waits for its workflow's answer, a run that failed or gave none (502), or no answer in time (504).
+		if (error instanceof CoordinatorError && [400, 404, 413, 415, 502, 504].includes(error.status)) return answer(error.status, error.reason);
 		// The reason is for the developer, in the log; the person learns only that the agent did not get it.
 		console.error(`/api/pages/${id}/webhook:`, error);
 		return answer(502, "The agent could not take the call. Try again later.");

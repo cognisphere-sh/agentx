@@ -20,6 +20,7 @@ The code is `src/contract/`. Both runtimes import it, it imports neither, and th
 | to the agent | `storage/control.json` | What to do, and that the coordinator is alive | `control-and-heartbeat.ts` |
 | to the coordinator | `storage/heartbeat` | That the agent's process is alive | `control-and-heartbeat.ts` |
 | to the coordinator | HTTP, with the agent's token | Calls to the services | none: [a few fixed strings](#a-call-to-the-coordinator) |
+| both read | `.pi/knowledge/workflows/workflows.json` | The agent's [workflows](agent-runtime/workflows.md#the-list-of-workflows): the agent runs them, and the webhooks service reads how long one may run | `workflows.ts` |
 
 Outside the contract's code:
 
@@ -27,7 +28,7 @@ Outside the contract's code:
 |---|---|---|
 | to the agent | the host | Start, and kill hard. Drain and stop go through `control.json` |
 | to the coordinator | the host | That the process ended, and how. Its output, a line at a time, into the coordinator's log |
-| both ways | the agent's directory | The coordinator reaches into it in four cases: whether `.pi/settings.json` is there, which makes a folder an agent; the scheduler reads `.pi/knowledge/schedules/schedules.json`; the webhooks service reads and writes `.pi/knowledge/webhooks/webhooks.json`; and a service reads a file the agent names in a call. It also makes the `storage` link there. All of it is outside `storage/`, so a sandbox host needs the agent's directory too |
+| both ways | the agent's directory | The coordinator reaches into it in four cases: whether `.pi/settings.json` is there, which makes a folder an agent; the scheduler reads `.pi/knowledge/schedules/schedules.json`; the webhooks service reads and writes `.pi/knowledge/webhooks/webhooks.json`, and reads `.pi/knowledge/workflows/workflows.json`; and a service reads a file the agent names in a call. It also makes the `storage` link there. All of it is outside `storage/`, so a sandbox host needs the agent's directory too |
 | from the CLI to the agent | `agentx/.pi/` and the project's `node_modules/` | The model login and the pinned commands. A sandbox mounts them |
 
 Each service owns its routes and what they take, such as the body of the relay's `send`.

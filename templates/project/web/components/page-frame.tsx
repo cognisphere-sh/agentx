@@ -44,7 +44,7 @@ export function PageFrame({ pageId, title, doc }: { pageId: string; title: strin
 		const postTheme = () => post({ agentx: "theme", theme: shownTheme() });
 
 		async function callWebhook(id: unknown, name: unknown, data: unknown, entries: unknown) {
-			let reply: { ok?: boolean; event?: string; error?: string };
+			let reply: { ok?: boolean; event?: string; status?: number; answer?: unknown; error?: string };
 			let form: FormData | undefined;
 			if (entries !== undefined) {
 				form = formOf(entries);
@@ -60,7 +60,7 @@ export function PageFrame({ pageId, title, doc }: { pageId: string; title: strin
 			} catch {
 				reply = { error: "The app could not be reached. Check your connection and try again." };
 			}
-			post(reply.ok ? { agentx: "answer", id, ok: true, event: reply.event } : { agentx: "answer", id, ok: false, error: reply.error ?? "The call failed." });
+			post(reply.ok ? { agentx: "answer", id, ok: true, event: reply.event, status: reply.status, answer: reply.answer } : { agentx: "answer", id, ok: false, error: reply.error ?? "The call failed." });
 		}
 
 		// Only the frame's own window is listened to: another window's message, even of the same shape, is not the page's.

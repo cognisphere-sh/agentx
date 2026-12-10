@@ -36,8 +36,9 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 | `script` | yes | A `.ts` file, by its path from this folder |
 | `timeoutSeconds` | no | How long a run may take. Default 600 |
 | `babysitterThread` | no | The thread that looks after it. Default `main` |
+| `parallel` | no | How many of its events run at once, 1 to 4. Default 1. With more than 1 its events run out of order |
 
-A name has letters, digits and dashes. A broken entry is skipped, and the agent's log says why, once. An event for a broken entry, or for a name the list lacks, fails and is reported: the coordinator delivers it without looking at the list.
+The code that reads it is `src/contract/workflows.ts`: the coordinator's [webhooks service](../coordinator-runtime/services/webhooks.md#an-answer-from-its-workflow) reads a workflow's `timeoutSeconds` too, for how long a webhook that waits for its answer holds its caller. It is read again each time it is needed, so an edit applies at once, apart from a thread the runner holds: its next events run under the entry read when the runner took it. A name has letters, digits and dashes. A broken entry is skipped, and the agent's log says why, once. An event for a broken entry, or for a name the list lacks, fails and is reported: the coordinator delivers it without looking at the list.
 
 ## The script
 
@@ -59,6 +60,7 @@ export default run;
   - `ctx.service("relay", "send", { event, to, files })` sends an event, to this agent or with `to` to another, and resolves to `{ id }` ([an event](events.md#an-event)). The answer comes to the babysitter thread.
   - `ctx.service("composio", "execute", { tool, arguments })` runs a Composio tool with the agent's connected accounts.
   - Any other service the same way, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`.
+- **`ctx.respond({ status?, body? })`** answers the caller of a webhook that waits for its workflow's answer ([an answer from its workflow](../coordinator-runtime/services/webhooks.md#an-answer-from-its-workflow)), once a run. It resolves to whether a caller got it, false after the caller's wait ran out, and throws for an event whose webhook does not wait and for a second answer. The run may go on after it. When a run of such an event ends without an answer, the runner tells the webhooks service, so the caller gets 502 at once.
 - **Return** means the run worked; **throw** means it failed.
 - Send errors and reports with `doNotSteer: true` ([an event](events.md#an-event)).
 
@@ -66,9 +68,11 @@ Node does not check the types, and refuses TypeScript that needs compiling, such
 
 ## A run
 
-Once a second, the runner takes a workflow thread with work and runs its oldest event in a child process.
+The runner takes a workflow thread with work and runs its oldest event in a child process: when the [router](events.md#routing) adds events and when a run ends, which wake it, and once a second besides.
 
-- One event at a time per workflow. Up to 4 workflows at once, apart from Pi's threads.
+- One event at a time per workflow, or up to its `parallel`. Up to 4 runs at once, apart from Pi's threads. Each workflow with work gets a run before one gets more, so a backlog of one does not hold up the others.
+- The runner's process holds the thread while it has runs of it, and takes its next events under that hold; it gives the thread up when its last run ends.
+- A run whose event waits for its answer, and that did not answer, is told to the [webhooks service](../coordinator-runtime/services/webhooks.md#an-answer-from-its-workflow) when it ends, so its caller hears at once.
 - What the script prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`, up to 1 MB, between two lines of agentx's own, each with the time in [the project's time zone](runtime.md#time): when the run started, and when it ended, after how long, done or failed with why.
 - After `timeoutSeconds` the run is killed, with everything it started.
 - The event becomes `done`, or `failed` with why.

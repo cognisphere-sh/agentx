@@ -32,6 +32,17 @@ document.getElementById("feedback").addEventListener("submit", async (event) => 
 });
 </script>
 
+To show live data, call a webhook made with "respond": "workflow": the promise answers { ok: true, event, status, answer } with
+what its workflow answered, such as when the page opens:
+
+<div id="orders" class="muted">Loading…</div>
+<script>
+agentx.webhook("orders-today", {}).then(
+	({ status, answer }) => (document.getElementById("orders").textContent = status === 200 ? answer.count + " orders today" : answer.error),
+	(error) => (document.getElementById("orders").textContent = error.message),
+);
+</script>
+
 Limits: the page runs in a sandbox. Its scripts and styles are inline only. It cannot reach the network (no fetch, no form posted to a URL,
 no links to other pages, no fonts or images from elsewhere): every call goes through agentx.webhook. Images are data: URLs, or the bucket's
 public files when it has a public address.

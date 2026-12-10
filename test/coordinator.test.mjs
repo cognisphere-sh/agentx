@@ -1174,6 +1174,88 @@ async function fakeTelegram(t, tokens) {
 	return Object.assign(fake, { url: `http://127.0.0.1:${server.address().port}` });
 }
 
+test("a webhook whose respond is workflow holds the request for what its workflow answers, from a service or a page: its status and body, 502 when the run fails or gives none; it needs a workflow that runs 60 s at most, and an answer no one waits for is not delivered", async (t) => {
+	const project = createAgent(model.port);
+	const knowledge = join(project.agent, ".pi", "knowledge");
+	writeFileSync(
+		join(knowledge, "workflows", "workflows.json"),
+		JSON.stringify({ answer: { description: "Answers its caller.", script: "answer.ts", timeoutSeconds: 10, parallel: 2 }, long: { description: "Runs long.", script: "answer.ts" } }),
+	);
+	writeFileSync(
+		join(knowledge, "workflows", "answer.ts"),
+		`import { readFileSync, writeFileSync } from "node:fs";
+export default async function (event, ctx) {
+	const body = JSON.parse(readFileSync(\`storage/workspace/inbox/\${event.id}/body\`, "utf8"));
+	if (body.mode === "fail") throw new Error("failed on purpose");
+	if (body.mode === "none") return;
+	const delivered = await ctx.respond({ status: body.status, body: { echo: body.value, respond: event.metadata.respond } });
+	writeFileSync(\`storage/workspace/answered-\${body.value}\`, String(delivered));
+	await ctx.respond({ body: "again" });
+}`,
+	);
+	editConfig(project, (config) => ({ ...config, publicUrl: "https://agents.example.com/" }));
+	const server = await serve(t, project);
+	const webhooks = (route, body) => serviceAnswer(project, "webhooks", route, body);
+
+	// Only with a workflow, written already, that runs 60 s at most: its caller waits that long.
+	assert.match(await webhooks("create", { name: "live", threadId: "main", description: "The dashboard.", respond: "workflow" }), /"respond": "workflow" needs a "workflow"/);
+	assert.match(await webhooks("create", { name: "live", workflow: "nope", description: "The dashboard.", respond: "workflow" }), /needs its workflow "nope" in workflows\.json first/);
+	assert.match(await webhooks("create", { name: "live", workflow: "long", description: "The dashboard.", respond: "workflow" }), /"long" needs a timeoutSeconds of 60 at most; it has 600\./);
+	const path = new URL((await webhooks("create", { name: "live", workflow: "answer", description: "The dashboard.", respond: "workflow" })).url).pathname.replace(/^\/agentx/, "");
+
+	const call = async (body) => {
+		const response = await fetch(`${server.address}${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+		return [response.status, await response.json()];
+	};
+	// Two at once, as the workflow runs two at once: each gets its own answer.
+	const [one, two] = await Promise.all([call({ value: "one" }), call({ value: "two", status: 404 })]);
+	assert.deepEqual(one, [200, { echo: "one", respond: "workflow" }]);
+	assert.deepEqual(two, [404, { echo: "two", respond: "workflow" }]);
+	assert.equal(await until(() => existsSync(join(project.agent, "storage", "workspace", "answered-one")) && readFileSync(join(project.agent, "storage", "workspace", "answered-one"), "utf8")), "true");
+	// A second answer fails the run, whose caller has its first already.
+	const logs = join(project.agent, "storage", "workspace", "workflow-logs", "answer");
+	assert.ok(await until(() => readdirSync(logs).some((log) => /The run has answered already/.test(readFileSync(join(logs, log), "utf8")))));
+	assert.deepEqual(await call({ mode: "fail" }), [502, { error: "The workflow failed before it answered." }]);
+	assert.deepEqual(await call({ mode: "none" }), [502, { error: "The workflow gave no answer." }]);
+	const log = readFileSync(join(project.agent, "storage", "workspace", "webhook-logs", "live.log"), "utf8");
+	assert.match(log, / 200 event \S+, answered by its workflow\n/);
+	assert.match(log, / 502 event \S+, The workflow gave no answer\.\n$/);
+
+	// A page's call gets the workflow's answer in a 200, whatever its status, beside the event.
+	const page = await fetch(`${server.address}/services/webhooks/page`, {
+		method: "POST",
+		body: JSON.stringify({ value: "page", status: 409 }),
+		headers: {
+			"content-type": "application/json",
+			authorization: "Bearer the-token",
+			"agentx-call": Buffer.from(JSON.stringify({ agent: "main", name: "live", page: { id: "p1", title: "Orders" }, user: null })).toString("base64url"),
+		},
+	});
+	const answered = await page.json();
+	assert.equal(page.status, 200);
+	assert.deepEqual({ ...answered, event: typeof answered.event }, { event: "string", status: 409, answer: { echo: "page", respond: "workflow" } });
+
+	// An answer to an event no request waits for, or another agent's, reaches no one; a status out of range is refused.
+	assert.deepEqual(await webhooks("respond", { event: answered.event, body: "late" }), { delivered: false });
+	assert.match(await webhooks("respond", { event: answered.event, status: 500 }), /"status" is a number from 200 to 499/);
+});
+
+test("a webhook's waits: one that gets no answer ends in 504, an agent has 20 at most, and an answer goes to the agent whose event it is", async () => {
+	const { Answers, maxWaiting } = await import("../dist/coordinator-runtime/services/webhooks/answers.js");
+	const answers = new Answers();
+	assert.deepEqual(await answers.wait("a", "e0", 10), { status: 504, body: { error: "The workflow did not answer in time." } });
+	const waits = Array.from({ length: maxWaiting }, (_, i) => answers.wait("a", `e${i + 1}`, 60_000));
+	assert.equal(maxWaiting, 20);
+	assert.ok(answers.full("a"));
+	assert.ok(!answers.full("b"));
+	assert.equal(answers.end("b", "e1", { status: 200, body: 1 }), false);
+	assert.equal(answers.end("a", "e1", { status: 200, body: 1 }), true);
+	assert.deepEqual(await waits[0], { status: 200, body: 1 });
+	assert.ok(!answers.full("a"));
+	for (let i = 2; i <= maxWaiting; i++) answers.end("a", `e${i}`, { status: 200, body: i });
+	await Promise.all(waits);
+});
+
 test("Telegram: each listed agent's bot gets its webhook at start, and a message from a chat the agent lists goes into its inbox once, with its files; a request without the bot's secret token gets 401, a message from another chat 200 and no event", async (t) => {
 	const project = createAgent(model.port);
 	const telegram = await fakeTelegram(t, ["1:main-token"]);

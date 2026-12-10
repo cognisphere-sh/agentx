@@ -49,7 +49,7 @@ storage/workspace/inbox/.pending/<time>-<id>   empty: the event waits
 
 ## Routing
 
-The `EventRouter` takes the inbox one event at a time, and looks again a second later when it is empty.
+The `EventRouter` takes the inbox one event at a time. When it is empty, it looks again when a marker lands in `.pending/`, which it watches, or a second later, as on a file system with no watch. Once it has added events to the queue it wakes the [workflow runner](workflows.md#a-run), so a webhook that waits for its workflow's answer does not wait on a poll too.
 
 1. An event whose id is on the queue already is a copy: its marker is deleted, and no router is asked.
 2. An event that names a thread keeps it.

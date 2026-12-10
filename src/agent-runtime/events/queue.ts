@@ -248,7 +248,7 @@ export class Queue {
 		});
 	}
 
-	/** Takes the thread's oldest queued event, for a workflow, which runs one event at a time. */
+	/** Takes the thread's oldest queued event, for a workflow, which runs it while its earlier ones may still run, up to its `parallel`. */
 	claimOldest(threadId: string): Event | undefined {
 		return transaction(this.db, () => {
 			if (!this.renew(threadId)) return undefined;

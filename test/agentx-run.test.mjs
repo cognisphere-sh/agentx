@@ -136,7 +136,7 @@ test("a router that throws or names a missing workflow sends the event to main w
 	await assert.rejects(send("--meta", "agentX-RouterError=fake", "hello"), { message: /Invalid metadata name "agentX-RouterError"/ });
 });
 
-/** Workflows for the tests: `ok` prints, changes directory, sends an event to main, and returns what JSON cannot carry; `broken` throws; `slow` outlives its 1 s; `timed` notes when it ran. */
+/** Workflows for the tests: `ok` prints, changes directory, sends an event to main, and returns what JSON cannot carry; `broken` throws; `slow` outlives its 1 s; `timed` notes when it ran, and `pair` too, two at once. */
 function workflows(file, babysitterThread) {
 	file(
 		".pi/knowledge/workflows/workflows.json",
@@ -145,6 +145,7 @@ function workflows(file, babysitterThread) {
 			broken: { description: "Always fails.", script: "broken.ts", ...(babysitterThread ? { babysitterThread } : {}) },
 			slow: { description: "Takes too long.", script: "slow.ts", timeoutSeconds: 1 },
 			timed: { description: "Notes when it ran.", script: "timed.ts" },
+			pair: { description: "Notes when it ran, two at once.", script: "timed.ts", parallel: 2 },
 		}),
 	);
 	file(
@@ -263,6 +264,25 @@ test("a workflow runs one event at a time", async (t) => {
 	const [start1, end1, start2] = readFileSync(join(project.agent, "storage", "workspace", "timed"), "utf8").trim().split("\n").map((line) => Number(line.split(" ")[1]));
 	assert.ok(end1 <= start2, "the second run started after the first ended");
 	assert.ok(start1 < end1);
+});
+
+test("a workflow with parallel 2 runs two of its events at once and no more, and its runs end without a report", async (t) => {
+	const { project, send, start, reach, file } = await setup(t);
+	workflows(file);
+	const ids = [await send("--thread-id", "workflow.pair", "1"), await send("--thread-id", "workflow.pair", "2"), await send("--thread-id", "workflow.pair", "3")];
+	start();
+	for (const id of ids) await reach("done", id);
+	const marks = readFileSync(join(project.agent, "storage", "workspace", "timed"), "utf8").trim().split("\n").map((line) => line.split(" "));
+	// The runs at once at each mark: never more than 2, and 2 at some point.
+	let running = 0;
+	let most = 0;
+	for (const [what] of marks.sort((a, b) => Number(a[1]) - Number(b[1]) || (a[0] === "end" ? -1 : 1))) {
+		running += what === "start" ? 1 : -1;
+		most = Math.max(most, running);
+	}
+	assert.equal(most, 2);
+	// No run was taken for one cut off, and none failed: main heard of none.
+	assert.equal(events(project.agent).filter((found) => /failed on event/.test(found.content)).length, 0);
 });
 
 test("after the agent's process is killed during a run, the next one fails the event once and reports that the run was cut off", async (t) => {

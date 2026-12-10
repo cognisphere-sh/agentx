@@ -24,8 +24,14 @@ export interface Files {
 /** The largest request a webhook that takes files may set, in MB: agentx serve holds the whole body. */
 export const filesCeilingMB = 25;
 
-/** What a webhook answers: a fixed status and JSON body, or the value of a field of the JSON body (`body.<field>`) or of the query (`query.<name>`), as text, for a handshake. */
-export type Respond = { status?: number; body?: unknown } | { echo: string };
+/**
+ * What a webhook answers: a fixed status and JSON body; the value of a field of the JSON body (`body.<field>`) or of the query (`query.<name>`), as
+ * text, for a handshake; or `"workflow"`, what its workflow answers, for which the request waits.
+ */
+export type Respond = { status?: number; body?: unknown } | { echo: string } | "workflow";
+
+/** The field or the query value a webhook's `respond` echoes, as `body.<field>` or `query.<name>`, when it echoes one. */
+export const echoOf = (respond: Respond | undefined): string | undefined => (typeof respond === "object" && "echo" in respond ? respond.echo : undefined);
 
 /** What an agent sets of a webhook. */
 export interface HookSettings {
@@ -134,14 +140,21 @@ export function verifyOf(value: unknown): Verify {
 	return signed === undefined ? scheme : { ...scheme, signed };
 }
 
+/** `value` as a status from 200 to `max`. Throws what is wrong with it. */
+export function statusOf(value: unknown, max: number): number {
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 200 || value > max) throw new Error(`"status" is a number from 200 to ${max}.`);
+	return value;
+}
+
 /** The `respond` that `value` gives. Throws what is wrong with it. */
 export function respondOf(value: unknown): Respond {
+	if (value === "workflow") return value;
 	const { status, body, echo } = fields(value);
 	if (echo !== undefined) {
 		if (typeof echo !== "string" || !/^(body|query)\../.test(echo)) throw new Error('"echo" is "body.<field>" or "query.<name>".');
 		return { echo };
 	}
-	if (status !== undefined && (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299)) throw new Error('"status" is a number from 200 to 299.');
+	if (status !== undefined) statusOf(status, 299);
 	if (status === undefined && body === undefined) throw new Error('it needs "status", "body" or "echo".');
 	return { status: status as number | undefined, body };
 }
