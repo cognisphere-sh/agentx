@@ -15,7 +15,14 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Added
 
+- An agent's threading strategy, the note `.pi/knowledge/system_prompt/threading-strategy.md`, which its developer or the agent writes: how it splits its work into threads, such as one per person, project or task. Until there is one, everything goes to `main` ([#34](https://github.com/cognisphere-sh/agentx/pull/34))
+- A thread list: each thread writes what it is for and works on with `thread_describe`, which its prompt shows, and `thread_search` finds threads by name and entry ([#34](https://github.com/cognisphere-sh/agentx/pull/34))
+- `agentx --version` and `-v` print the version of agentx ([#34](https://github.com/cognisphere-sh/agentx/pull/34))
+
 ### Changed
+
+- The memory index's table `sessions` is now `session_files`: an agent's `storage/memory/index.db` drops the old one when next opened and indexes its session files again, which needs nothing done ([#34](https://github.com/cognisphere-sh/agentx/pull/34))
+- A public page's header has no Sign in link: copy `web/app/pages/[id]/page.tsx` and `shell.tsx` from agentx's template ([#34](https://github.com/cognisphere-sh/agentx/pull/34))
 
 ### Fixed
 

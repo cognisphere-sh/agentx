@@ -2,7 +2,7 @@
 name: workflows
 description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 14
+  version: 15
 ---
 
 # Workflows
@@ -20,7 +20,7 @@ List it by name in `.pi/knowledge/workflows/workflows.json`. You and your develo
 - `script`: a `.ts` file, by its path from `.pi/knowledge/workflows/`, where the scripts are kept.
 - `timeoutSeconds`: optional, 600 unless given.
 - `parallel`: optional, 1 unless given, 4 at most. How many of its events run at once, out of order when more than 1. Give it only to a workflow whose events do not depend on each other, such as one that answers a page.
-- `babysitterThread`: optional, `main` unless given. Your thread that looks after the workflow: it hears when a run fails, and gets the answers to the workflow's sends. Give it a thread of its own, such as the workflow's name, so these stay off `main`.
+- `babysitterThread`: optional, `main` unless given. Your thread that looks after the workflow: it hears when a run fails, and gets the answers to the workflow's sends. Give it the thread your threading strategy picks (see `agentx-core-threads`), such as the workflow's name, so these stay off `main`; without a strategy, leave it out.
 
 The script exports one function, which runs in your agent directory. Its input is the event: `event.content`, `event.metadata`, and the files that came with it, in `storage/workspace/inbox/<event.id>/`.
 

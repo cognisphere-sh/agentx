@@ -1,13 +1,14 @@
 // The system prompt extension, loaded by Pi into every agent from this folder's source, not from dist/.
 // Sets the prompt as Pi's sections, so a changed file sends that section alone: preamble.md, core/*.md, the agents to send to, the agent's
-// notes, then the values its developer set.
+// notes, this thread's entry in its thread list, then the values its developer set.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ExtensionAPI, getDocsPath, getExamplesPath } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, getDocsPath, getExamplesPath, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { readAgentConfig } from "../../../../utils/agent-config.js";
 import { oneLine } from "../event-queue/render.js";
+import { latestEntry, threadOf } from "../memory/thread-list.js";
 
 const preamble = fileURLToPath(new URL("preamble.md", import.meta.url));
 const core = fileURLToPath(new URL("core", import.meta.url));
@@ -36,9 +37,19 @@ function vars(agent: string): string {
 	return ["# Values", "", "Values your developer set, which your notes may name:", "", ...lines].join("\n");
 }
 
+// The latest entry of the thread whose session file is `file`, among the session's `entries`, which the thread writes itself (thread-list.ts), or that it
+// has none, so it writes one.
+function thisThread(file: string | undefined, entries: SessionEntry[]): string {
+	if (!file) return "";
+	const thread = threadOf(file);
+	const entry = latestEntry(entries)?.entry;
+	if (entry === undefined) return `# This thread\n\nThis thread, \`${oneLine(thread)}\`, has no entry in your thread list yet: write one with \`thread_describe\` (see \`agentx-core-threads\`).`;
+	return `# This thread\n\nYour entry for this thread, \`${oneLine(thread)}\`, in your thread list:\n\n> ${entry.replace(/\n/g, "\n> ")}`;
+}
+
 export default function (pi: ExtensionAPI) {
 	// Read on every run, so an edit applies from the next one. Pi gives each run fresh options, so a file that is gone leaves no section behind.
-	pi.on("before_agent_start", (event) => {
+	pi.on("before_agent_start", (event, ctx) => {
 		const options = event.systemPromptOptions;
 		// Two files with one name, such as `1-goals.md` and `2-goals.md`, share a section, in their order, rather than one hiding the other. Pi leaves out an empty one.
 		const add = (name: string, text: string) => {
@@ -57,6 +68,7 @@ export default function (pi: ExtensionAPI) {
 			// Tells the model that its notes are missing, so it can fix them or tell a person.
 			options.sections["agentx-knowledge-unreadable"] = `Your notes in ${notes} cannot be read, so they are missing from this prompt: ${(error as Error).message}`;
 		}
+		add("agentx-thread", thisThread(ctx.sessionManager.getSessionFile(), ctx.sessionManager.getEntries()));
 		// Holds the place of the services section, which the services extension fills after this one, so that the values are last.
 		options.sections["agentx-services"] ??= "";
 		// After the notes, which may name them, and after their try, so notes that cannot be read cost none.

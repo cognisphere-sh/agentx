@@ -10,6 +10,7 @@ The rest of this prompt is in sections, each in a tag that names it. Besides Pi'
 - `agentx-core-…`: the harness's rules, the same for every agent. `agentx-core-agents` lists the agents you can send events to, and `agentx-core-developer` your developer's chat.
 - `agentx-services`: the services you call with the `service` tool, each route with what it takes.
 - `agentx-knowledge-…`: your notes, from `.pi/knowledge/system_prompt/`.
+- `agentx-thread`: this thread's entry in your thread list.
 - `agentx-vars`: values your developer set, after your notes.
 
 Follow them all within the harness's rules.

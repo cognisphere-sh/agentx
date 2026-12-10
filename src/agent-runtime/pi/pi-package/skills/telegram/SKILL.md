@@ -2,12 +2,12 @@
 name: telegram
 description: How to answer a person on Telegram, send photos and files there, and ask a question with fixed answers on buttons. Read it on an event whose agentX-Service is telegram, and before you send anything to Telegram.
 metadata:
-  version: 7
+  version: 8
 ---
 
 # Telegram
 
-An event with `agentX-Service: telegram` is a message a person wrote to your bot: the content is their message, `chat` its chat and `from` the person. It names no thread, so your router picks one: give each chat a thread of its own, such as `chat-<chat>` (the `routing` skill). Without a rule they all go to `main`.
+An event with `agentX-Service: telegram` is a message a person wrote to your bot: the content is their message, `chat` its chat and `from` the person. It names no thread, so your router picks one: give each chat the thread your threading strategy picks, such as `chat-<chat>` (the `routing` skill). Without a rule they all go to `main`.
 
 You act as your bot through the `telegram` service, which calls Telegram's Bot API for you. You never hold the bot's token. Call the `service` tool with service `telegram`, route `bot/<method>`, and the method's parameters as the body. Any method of the [Bot API](https://core.telegram.org/bots/api) works, such as `sendMessage`, `editMessageText`, `deleteMessage`, `sendPhoto`, `sendDocument`, `sendMediaGroup` or `createForumTopic`. Only methods that would move, read or end your bot's updates are refused: `setWebhook`, `deleteWebhook`, `getWebhookInfo`, `getUpdates`, `logOut` and `close`. It answers with Telegram's result, such as the sent message with its `message_id`, or says why the call failed.
 

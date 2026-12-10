@@ -2,7 +2,7 @@
 name: pages
 description: How to make a web page for people through the pages service, such as a form, a report or a dashboard, shown by the project's web app at its own link, public or for some of its users and groups; and how a person's answer from the page reaches you, through a webhook of yours. Read it before you make, change or take down a page, and when an event says a webhook was called from a page.
 metadata:
-  version: 10
+  version: 11
 ---
 
 # Pages
@@ -26,7 +26,7 @@ Keep the `id`: it is how you change the page and take it down. Route `list` list
 
 A page sends a person's answer to one of your webhooks (the `webhooks` skill), through the web app. To take input from a page:
 
-1. **Make a webhook for the page first**, with the `webhooks` service's route `create`: a `name` of at most 100 characters, such as `survey`, a `description`, such as "The team survey page's answers", and where its calls go: `workflow`, to run your workflow of that name on each (the `workflows` skill), such as one that saves a form's answers to the database (the `db` skill); or `threadId`, to have each as an event on that thread of yours, one of its own rather than `main`. No `verify`: a page cannot call a webhook that has it. It needs no URL, so it works on a machine without one.
+1. **Make a webhook for the page first**, with the `webhooks` service's route `create`: a `name` of at most 100 characters, such as `survey`, a `description`, such as "The team survey page's answers", and where its calls go: `workflow`, to run your workflow of that name on each (the `workflows` skill), such as one that saves a form's answers to the database (the `db` skill); or `threadId`, to have each as an event on that thread of yours, the one your threading strategy picks. No `verify`: a page cannot call a webhook that has it. It needs no URL, so it works on a machine without one.
 2. **List it in `put`'s `webhooks`.** A page calls only the webhooks it lists, and `put` refuses one you do not have.
 3. **Call it from the page's script**: `window.agentx.webhook(name, data)` sends `data`, any JSON value of 64 KB at most. It returns a promise of `{ ok: true, event }` once you have the event, or rejects with the reason, such as too many calls. To send a form with its files, pass the `<form>` itself, or a `FormData`: `window.agentx.webhook("claim", form)`. A form with `<input type="file">` needs a webhook made with `files` (the `webhooks` skill); one without takes only its text fields, and refuses its files. Show the person in the page that it was sent, or why not: the page cannot open a dialog, so `alert()` shows nothing. The template's description has a form that does this; follow it.
 

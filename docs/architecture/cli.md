@@ -15,7 +15,8 @@ Every command but `init-project` runs in the project root, `agentx/` or `agentx/
 | `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1` at [the agents' port](#ports), or at `--port` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |
 | `agentx server setup\|start\|stop [--force]\|status\|logs\|backup\|restore [<backup>] [--yes]` | Runs the project on an Ubuntu server, and backs up its storage ([below](#agentx-server)). |
-| `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a thread of an agent: its sessions, and its episodes in the agent's memory. Asks first unless `--yes`. Refuses while the thread runs or has events waiting. |
+| `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a thread of an agent: its sessions, and its episodes and its entry in the agent's memory. Asks first unless `--yes`. Refuses while the thread runs or has events waiting. |
+| `agentx --version`, `-v` | Prints the version of agentx. Inside a project, the version the project pins prints it, as for every command, so an agentx from before this flag answers there with the usage. |
 
 ## The project
 

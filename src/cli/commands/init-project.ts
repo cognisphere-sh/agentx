@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { agentxPackage } from "../project.js";
-import { copyTemplate, harnessRoot, writeJson } from "../templates.js";
+import { copyTemplate, harnessVersion, writeJson } from "../templates.js";
 
 // Sets `fields` in the package.json of `dir`.
 function setPackageFields(dir: string, fields: Record<string, unknown>): void {
@@ -19,10 +19,9 @@ export function initProject(cwd: string, [name = "."]: string[]): void {
 	copyTemplate("project", root);
 	setPackageFields(root, { name: projectName });
 	// The version of this harness, pinned exactly. A dependency, not a dev dependency: a production install of agentx/ must keep it.
-	const { version } = JSON.parse(readFileSync(join(harnessRoot, "package.json"), "utf8"));
 	setPackageFields(join(root, "agentx"), {
 		name: `${projectName}-agentx`,
-		dependencies: { [agentxPackage]: version },
+		dependencies: { [agentxPackage]: harnessVersion() },
 	});
 	// Pi loads `.agents/skills` from an agent and its parent directories up to the git root.
 	// The project's own git root keeps skills of directories above the project out.

@@ -2,7 +2,7 @@
 name: knowledge
 description: How to write notes, skills and extensions in .pi/knowledge/. Read it when you are asked to remember something or to work differently, and before you write or change a note, a skill or an extension.
 metadata:
-  version: 2
+  version: 3
 ---
 
 # Notes, skills and extensions
@@ -17,6 +17,16 @@ A note is `.pi/knowledge/system_prompt/<name>.md`, and it is in every message of
 - One subject per note. Each note is a prompt section of its own, `agentx-knowledge-<name>`, and a change to one sends you only that one again.
 - Name it with lowercase letters, digits and hyphens. A number and `-` at the start, as in `1-role.md`, only orders the notes and is not part of the name.
 - Notes are read again when you start on a message, not for messages that come while you are still working.
+
+### Threading strategy
+
+`threading-strategy.md` is the note that says how you split your work into threads (see `agentx-core-threads`). Your developer may write it, or you do once you see how your work splits. It says:
+
+- What gets a thread of its own, such as each person, project, task or kind of event, and how such a thread is named, such as `chat-<chat>` or `project-<name>`.
+- What stays on `main`.
+- When to change the strategy, such as when your role changes or a thread does more than one kind of work.
+
+Change it in place. Then change what still follows the old strategy: your router's rules (the `routing` skill), and the threads your webhooks, schedules, triggers and workflows name.
 
 ## Skills
 

@@ -11,8 +11,10 @@ import { serve } from "./commands/serve.js";
 import { server } from "./commands/server.js";
 import { upgradeProject } from "./commands/upgrade-project.js";
 import { pinnedCli, runCli } from "./project.js";
+import { harnessVersion } from "./templates.js";
 
 const usage = `usage:
+  agentx --version, -v         print the version of agentx: inside a project, the one the project pins, which runs its commands
   agentx init-project [name]   create a project with web/ (Next.js) and agentx/, in ./<name> or the current directory
 
 in a project's root, agentx/ or agentx/agents/:
@@ -27,7 +29,7 @@ in a project's root, agentx/ or agentx/agents/:
                                on the project's Ubuntu server: set it up with HTTPS, run the agents and the web app as systemd services,
                                and back up agentx/storage to a bucket
   agentx remove-thread <thread-id> --agent <name> [--yes]
-                               delete a thread of an agent: its sessions and its episodes in the agent's memory; asks first, unless --yes
+                               delete a thread of an agent: its sessions, and its episodes and its entry in the agent's memory; asks first, unless --yes
 `;
 
 // Each command takes the directory it runs in and its arguments, and may return its exit status.
@@ -40,6 +42,8 @@ const commands: Record<string, (cwd: string, args: string[]) => unknown> = {
 	server,
 	login,
 	"remove-thread": removeThread,
+	"--version": () => console.log(harnessVersion()),
+	"-v": () => console.log(harnessVersion()),
 };
 
 const [command = "", ...args] = process.argv.slice(2);

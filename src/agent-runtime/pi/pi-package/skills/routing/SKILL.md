@@ -2,7 +2,7 @@
 name: routing
 description: How to write your event router, which picks the thread of each event that names none, such as invoice emails to a workflow and support emails to a thread of their own. Read it before you write or change .pi/knowledge/router/event_router.ts, and when an event has agentX-RouterError.
 metadata:
-  version: 5
+  version: 6
 ---
 
 # Routing
@@ -11,7 +11,7 @@ An event that names no thread goes to your router, `.pi/knowledge/router/event_r
 
 The router returns a thread or nothing. Nothing, or no router, sends the event to `main`. The thread `pass` drops an event: it stays on your queue as passed, and nothing runs it.
 
-Give each kind of event a thread of its own, and each person or chat one too, such as `chat-<chat>` for a Telegram chat, so `main` gets only what needs it.
+Give each event the thread your threading strategy picks (see `agentx-core-threads`), such as `chat-<chat>` for a Telegram chat with a thread per chat, so `main` gets only what needs it. Until you have a strategy, return nothing: everything goes to `main`. The router cannot search your thread list: when you write a rule, find the thread that already does that work with `thread_search`, and name it. When your strategy changes, change the rules with it.
 
 ```ts
 import type { Router } from "@cognisphere-sh/agentx";

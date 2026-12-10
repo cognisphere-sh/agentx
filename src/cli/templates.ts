@@ -10,6 +10,9 @@ import { configVariables, isObject } from "../coordinator-runtime/project/config
 /** The harness's package root: dist/cli/templates.js -> two levels up. */
 export const harnessRoot = fileURLToPath(new URL("../..", import.meta.url));
 
+/** The version of this harness, from its package.json. */
+export const harnessVersion = (): string => JSON.parse(readFileSync(join(harnessRoot, "package.json"), "utf8")).version;
+
 /** Writes `value` to the JSON file `file`, indented with tabs, as the templates are. */
 export const writeJson = (file: string, value: unknown) => writeFileSync(file, `${JSON.stringify(value, null, "\t")}\n`);
 

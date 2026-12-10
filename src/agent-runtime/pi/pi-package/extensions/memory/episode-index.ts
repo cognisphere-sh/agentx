@@ -2,12 +2,13 @@
 // finds by keyword and ranks by BM25. Pi's session files stay the record. Each session indexes only its own file, which no other process writes, while the
 // agent's other sessions index theirs into the same index.
 
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { transaction } from "../../../../utils/sqlite.js";
 import { type Episode, endOf, episodesIn } from "../episodes/episodes.js";
 import { openIndex } from "./index-db.js";
+import { latestEntry, putEntry, threadOf } from "./thread-list.js";
 import { transcript } from "./transcript.js";
 
 const columns = "id, thread, started_at, ended_at";
@@ -24,7 +25,8 @@ const stored = (row: Record<string, unknown>): StoredEpisode => ({ id: String(ro
 
 /** The episode index of the agent in `agentRoot`. */
 export class EpisodeIndex {
-	private readonly db: DatabaseSync;
+	/** The index's file, which the thread list (thread-list.ts) shares. */
+	readonly db: DatabaseSync;
 
 	constructor(agentRoot: string) {
 		this.db = openIndex(agentRoot);
@@ -68,18 +70,22 @@ export class EpisodeIndex {
 	}
 
 	/** Indexes the episodes that ended in the session file `file`, storage/sessions/<thread>/<name>.jsonl, whose entries, in the order they were written, are
-	 * `entries`: those after the last end message indexed, or all when the index holds none of the file or no longer finds that message. */
+	 * `entries`: those after the last end message indexed, or all when the index holds none of the file or no longer finds that message. The latest entry
+	 * of the thread among them goes in the thread list. */
 	updateSession(file: string, entries: SessionEntry[]): void {
-		const thread = basename(dirname(file));
+		const thread = threadOf(file);
 		const path = join(thread, basename(file));
-		const indexed = this.db.prepare("SELECT last_end FROM sessions WHERE path = ?").get(path)?.last_end;
+		const indexed = this.db.prepare("SELECT last_end FROM session_files WHERE path = ?").get(path)?.last_end;
 		const after = entries.slice(entries.findLastIndex((entry) => entry.id === indexed) + 1);
 		const ended = episodesIn(after).filter((episode) => episode.id !== undefined);
 		const lastEnd = after.findLast((entry) => endOf(entry) !== undefined);
-		if (!lastEnd) return;
+		const described = latestEntry(after);
+		if (!lastEnd && !described) return;
 		transaction(this.db, () => {
+			if (described) putEntry(this.db, thread, described);
+			if (!lastEnd) return;
 			for (const episode of ended) this.put(thread, episode);
-			this.db.prepare("INSERT INTO sessions (path, last_end) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET last_end = excluded.last_end").run(path, lastEnd.id);
+			this.db.prepare("INSERT INTO session_files (path, last_end) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET last_end = excluded.last_end").run(path, lastEnd.id);
 		});
 	}
 

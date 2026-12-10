@@ -46,7 +46,7 @@ export default async function AgentPage({ params }: Props) {
 	}
 	const { page } = access;
 	return (
-		<Shell title={page.title} pageId={page.id}>
+		<Shell title={page.title}>
 			<p className="page-origin">
 				<Icon d={icons.bot} size={16} />
 				<span>

@@ -86,15 +86,15 @@ test("each skill is a section of its own with its version, read again on every r
 		["api", 6],
 		["browser", 2],
 		["bucket", 4],
-		["composio", 5],
+		["composio", 6],
 		["db", 5],
-		["knowledge", 2],
-		["pages", 10],
-		["routing", 5],
-		["schedules", 9],
-		["telegram", 7],
-		["webhooks", 17],
-		["workflows", 14],
+		["knowledge", 3],
+		["pages", 11],
+		["routing", 6],
+		["schedules", 10],
+		["telegram", 8],
+		["webhooks", 18],
+		["workflows", 15],
 	]) {
 		assert.match(prompt, new RegExp(`<agentx-skill-${skill}>\\nname: ${skill}\\nversion: ${version}\\n`));
 		assert.ok(!prompt.includes(`<agentx-core-${skill}>`), skill);
