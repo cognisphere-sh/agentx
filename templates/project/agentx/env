@@ -8,8 +8,9 @@
 # file agentx/storage/web/.app.db.
 # AGENTX_DATABASE_URL=
 
-# Deployment: the project's address from outside, https://<domain> on a server, where outside services such as Telegram reach agentx serve, and
-# people open the links an agent gives them to submit a secret. agentx dev sets it to its ngrok tunnel's address for its run.
+# Deployment: the project's address from outside, https://<domain> on a server: the web app, and agentx serve at /agentx/, where outside services
+# such as Telegram reach it and people open the links an agent gives them to submit a secret. Each agent's prompt names it as the web app's
+# address (promptVars.webAppUrl). agentx dev sets it to its ngrok tunnel's address for its run, which serves both alike.
 # AGENTX_PUBLIC_URL=
 
 # The API token. The project's own systems, such as the web app's server, send it as "Authorization: Bearer <token>" to the coordinator's private
@@ -22,7 +23,8 @@
 # COMPOSIO_API_KEY=
 
 # Telegram: the developer's chat id, one for the project. Every agent's bot hears it, as init-agent lists it in each agent's chats, and each
-# agent's prompt names it as where to tell the developer what only they can do. Send the bot a message: agentx serve logs the chat's id.
+# agent's prompt names it, as promptVars.developerChat, as where to tell the developer what only they can do. Send the bot a message: agentx
+# serve logs the chat's id.
 # TELEGRAM_DEVELOPER_CHAT_ID=
 
 # The S3 keys of the project's buckets, for its backups and the bucket service: the access key and the secret key, on Contabo under Account,

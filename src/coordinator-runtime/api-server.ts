@@ -20,6 +20,8 @@ interface RouteBase {
 	access?: "private" | "public" | "agent";
 	/** What it does, in a line, for `GET /routes`. */
 	summary: string;
+	/** The largest body of a request, in bytes, decided before the body is read, such as by a token in the path; `maxBody` without it. */
+	maxBody?(request: Omit<ApiRequest, "body">): number;
 }
 
 /** A route of the API, the coordinator's or a service's. An `agent` route's request names the agent that calls. */
@@ -32,7 +34,7 @@ export interface ApiRequest {
 	/** The parameters after the path's `?`. */
 	query: URLSearchParams;
 	headers: IncomingHttpHeaders;
-	body: Buffer;
+	body: Buffer<ArrayBuffer>;
 }
 
 /** A request to an `agent` route. The thread and the workflow are the agent's word, as its body is. */
@@ -59,8 +61,11 @@ export const notFound: ApiResponse = { status: 404, body: { error: "Not found." 
 /** The answer to a call a route refuses: 400, with why. */
 export const refused = (error: string): ApiResponse => ({ status: 400, body: { error } });
 
-// The largest request body a route is given.
-const maxBody = 1024 * 1024;
+/** A megabyte, the unit of a body's limits. */
+export const MB = 1024 * 1024;
+
+/** The largest request body a route is given, unless it sets its own. */
+export const maxBody = MB;
 
 /** The API server, for the routes it is given. */
 export class ApiServer {
@@ -124,9 +129,11 @@ export class ApiServer {
 		const agent = found.route.access === "agent" ? this.agents.find((one) => sameText(request.headers.authorization ?? "", `Bearer ${one.token}`))?.agent : undefined;
 		if (found.route.access === "agent" && agent === undefined) return { status: 401, body: { error: "This route needs an agent's token, which agentx serve gives each agent it runs." } };
 		try {
-			const body = await readBody(request);
-			if (body === undefined) return { status: 413, body: { error: "The body is larger than 1 MB." } };
-			const asked = { params: found.params, query: url.searchParams, headers: request.headers, body };
+			const head = { params: found.params, query: url.searchParams, headers: request.headers };
+			const limit = found.route.maxBody?.(head) ?? maxBody;
+			const body = await readBody(request, limit);
+			if (body === undefined) return { status: 413, body: { error: `The body is larger than ${limit / MB} MB.` } };
+			const asked = { ...head, body };
 			return await (found.route.access === "agent" ? found.route.handle({ ...asked, agent: agent as ServiceAgent, ...caller(request) }) : found.route.handle(asked));
 		} catch (error) {
 			console.error(`${request.method} /${found.route.path}: ${(error as Error).message}`);
@@ -160,15 +167,15 @@ export function sameText(a: string, b: string): boolean {
 	return timingSafeEqual(digest(a), digest(b));
 }
 
-// The request's body, or undefined when it is larger than `maxBody`. It is read to its end either way, so the answer reaches the client.
-async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
+// The request's body, or undefined when it is larger than `limit`. It is read to its end either way, so the answer reaches the client.
+async function readBody(request: IncomingMessage, limit: number): Promise<Buffer<ArrayBuffer> | undefined> {
 	const chunks: Buffer[] = [];
 	let size = 0;
 	for await (const chunk of request as AsyncIterable<Buffer>) {
 		size += chunk.length;
-		if (size <= maxBody) chunks.push(chunk);
+		if (size <= limit) chunks.push(chunk);
 	}
-	return size > maxBody ? undefined : Buffer.concat(chunks);
+	return size > limit ? undefined : Buffer.concat(chunks);
 }
 
 /** The JSON object a request's body holds, or undefined when it is not one. */

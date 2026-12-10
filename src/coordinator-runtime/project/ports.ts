@@ -6,7 +6,7 @@ import { projectConfig } from "./project-config.js";
 
 /** The ports of the project's agents and web app. */
 export interface Ports {
-	/** agentx serve's, where the tunnel and the server's proxy send `/services/*`. */
+	/** agentx serve's, where Caddy on a server and agentx dev's proxy send `/agentx/*`. */
 	agents: number;
 	/** The web app's, where the server's proxy sends everything else. */
 	web: number;

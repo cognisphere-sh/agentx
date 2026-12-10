@@ -24,16 +24,16 @@ export const escaped = (text: string) => text.replace(/[&<>"']/g, (character) =>
 export const notAsked = (why: string): ApiResponse => ({ status: 400, body: { error: `The secret was not asked for: ${why}` } });
 
 /**
- * Asks a person for the secret `name` of the calling agent, for `use`, kept in `store` of the service `service`: `{ description, thread? }` in the
+ * Asks a person for the secret `name` of the calling agent, for `use`, kept in `store` of the service whose `context` it is: `{ description, thread? }` in the
  * call's body says what it is and where the person finds it, and which thread hears when it is submitted. Answers the link for the person, or why not.
  */
-export function askSecret<Use>(service: string, store: SecretStore<Use>, context: ServiceContext, { agent, thread: caller, body }: AgentRequest, name: string, use: Use): ApiResponse {
+export function askSecret<Use>(store: SecretStore<Use>, context: ServiceContext, { agent, thread: caller, body }: AgentRequest, name: string, use: Use): ApiResponse {
 	const { description, thread = caller } = jsonBody(body) ?? {};
 	if (typeof description !== "string" || description.trim() === "") return notAsked('"description" says what the secret is and where the person finds it.');
 	if (typeof thread !== "string" || thread === "") return notAsked('"thread" is the thread of yours that hears when it is submitted.');
-	if (context.publicUrl === undefined) return notAsked("this project has no publicUrl, the address a person opens the link at.");
+	if (context.routesUrl === undefined) return notAsked("the project has no public address, so a person could not open the link: only your developer can give it one.");
 	const token = store.request(agent.name, { name, description: description.trim(), use, thread });
-	return { status: 200, body: { url: `${context.publicUrl}/services/${service}/submit/${token}` } };
+	return { status: 200, body: { url: `${context.routesUrl}/submit/${token}` } };
 }
 
 /** The routes of the page, for the service whose `store` and `context` they read once it has started. */

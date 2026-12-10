@@ -27,8 +27,10 @@ export interface ServiceContext {
 	webUrl: string;
 	/** The secret the web app takes from the coordinator, new at each start, as in .api.json. Given to agentx's own services only, such as api. */
 	webSecret?: string;
-	/** The project's public address, `publicUrl` in agentx.json, for a service that tells an external service where to send. */
+	/** The project's public address, `publicUrl` in agentx.json: the web app's, as a page's link. */
 	publicUrl?: string;
+	/** The public address of the service's own routes, `<publicUrl>/agentx/services/<name>`, for a service that tells an external service where to send; with `publicUrl` only. */
+	routesUrl?: string;
 	/** Whether the coordinator is stopping: the agents drain, and the services still run. */
 	stopping(): boolean;
 	/**

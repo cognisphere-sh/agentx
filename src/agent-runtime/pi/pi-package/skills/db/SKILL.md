@@ -2,12 +2,12 @@
 name: db
 description: How to read and write the web app's database through the db service, on the tables the project gives you, with SQL. Read it before you read or change data of the project's web app, such as its users or an app's records.
 metadata:
-  version: 4
+  version: 5
 ---
 
 # The web app's database
 
-The `db` service runs your SQL on the project's web app database: a SQLite file, or Postgres. You use only the tables the project's `agentx.json` grants you: some to read, some to read and write, some to update only a few columns of. Or you read every table but the web app's own, which hold sign-in and access, `web_user` aside, which says who the users are.
+The `db` service runs your SQL on the project's web app database: a SQLite file, or Postgres. You use only the tables the project grants you: some to read, some to read and write, some to update only a few columns of. Or you read every table but the web app's own, which hold sign-in and access, `web_user` aside, which says who the users are.
 
 1. **See your tables first**, with route `tables`. It answers `database`, `sqlite` or `postgres`, whose SQL you write, and each table you may use, with `access`, `read` or `write`, `update`, the only columns you may update when it has it, and its `CREATE TABLE` statement, so you know its columns. `missing` lists the tables granted to you that the database does not have yet. On Postgres, a table of another schema has its whole name, such as `public.orders`.
 2. **Run SQL** with route `query`: `{ "sql", "params"?, "expect"? }` for one statement. Put every value in `params`, never in the SQL text. A value is text, a number or `null`; write `true` and `false` as `1` and `0`.
@@ -33,6 +33,6 @@ The `db` service runs your SQL on the project's web app database: a SQLite file,
    - Change the schema: `CREATE`, `ALTER`, `DROP`, an index or a view. The web app owns it, through its migrations.
    - `BEGIN` and `COMMIT`, or more than one statement in one `sql`: the service makes the transaction. Nor `PRAGMA` and `ATTACH` on SQLite, nor `SET`, `DO`, `CALL`, `COPY` or `LISTEN` on Postgres.
 5. **A change with the app's rules**, such as completing a task, is one of the web app's operations when it has one: call it through the `api` service's `web` API (see the `api` skill), not with SQL, so the app's rules hold.
-6. **When you need more**, a table you may not use or a new table or column, do not look for a way around: tell your developer (see `agentx-core-developer`), who grants a table in `agentx.json`, or adds a migration to the web app.
+6. **When you need more**, a table you may not use or a new table or column, do not look for a way around: tell your developer (see `agentx-core-developer`), who grants a table, or adds a migration to the web app.
 
 When a call says the web app has not made its database yet, tell your developer (see `agentx-core-developer`) to start the web app once.

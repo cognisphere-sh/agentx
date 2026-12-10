@@ -33,7 +33,7 @@ export interface ProjectConfig {
 	services?: Record<string, unknown>;
 	/** The web app's database, a postgres:// URL, which the db and pages services share; "$AGENTX_DATABASE_URL" in a new project, and none for the SQLite file. */
 	database?: string;
-	/** Where the coordinator's API server is reached from outside, such as https://agents.example.com, for services that register webhooks; "$AGENTX_PUBLIC_URL" in a new project. */
+	/** The project's address from outside, such as https://example.com: the web app, and agentx serve below `agentxPath`, for services that register webhooks; "$AGENTX_PUBLIC_URL" in a new project. */
 	publicUrl?: string;
 	/** The project's time zone, such as "Asia/Kolkata", which the coordinator and every agent run in; null or left out for the machine's. */
 	timezone?: string | null;
@@ -56,6 +56,9 @@ export function projectConfig(agentX: string): ProjectConfig {
 	if (typeof agents !== "object" || agents === null || Array.isArray(agents)) throw new Error(`${file} has no "agents" object.`);
 	return { ...config, agents };
 }
+
+/** Where agentx serve is below publicUrl, the web app having the rest: Caddy on a server and agentx dev's proxy send `/agentx/*` to it without this. */
+export const agentxPath = "/agentx";
 
 /** The variable that gives the project's public address for one run, over `publicUrl` in agentx.json: `agentx dev` sets it to its tunnel's address, or to nothing. */
 export const publicUrlVariable = "AGENTX_PUBLIC_URL";

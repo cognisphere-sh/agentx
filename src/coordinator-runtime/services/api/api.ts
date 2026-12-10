@@ -143,7 +143,7 @@ export class ApiService extends Service {
 		} catch (error) {
 			return notAsked((error as Error).message);
 		}
-		return askSecret("api", this.secrets, this.context, request, given.name, use);
+		return askSecret(this.secrets, this.context, request, given.name, use);
 	}
 
 	private list(agent: ServiceAgent): ApiResponse {

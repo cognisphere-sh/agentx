@@ -106,13 +106,13 @@ export class ComposioService extends Service {
 		if (typeof apiKey !== "string") return;
 		const key = (this.key = apiKey);
 		this.sessions = new ComposioSessions(key, context.storage, this.agents);
-		const { publicUrl } = context;
-		if (publicUrl === undefined) {
+		const { routesUrl } = context;
+		if (routesUrl === undefined) {
 			console.error("composio: the project has no publicUrl in agentx.json, so Composio's trigger events do not reach its agents.");
 			return;
 		}
 		// A failure leaves the webhook off, not the sessions, and is tried again.
-		const listen = () => this.listen(key, `${publicUrl}/services/composio/webhook`);
+		const listen = () => this.listen(key, `${routesUrl}/webhook`);
 		await listen().catch((error: unknown) => console.error(`composio: ${(error as Error).message}`));
 		context.every(subscribeRetryMs, () => (this.secret === undefined ? listen() : undefined));
 	}

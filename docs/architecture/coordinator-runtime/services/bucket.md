@@ -63,4 +63,4 @@ A call the store fails answers 502 with why, and a call the service refuses 400.
 - **Public files on Contabo are untried.** Contabo lists a file's own `public-read` permission as supported, but no source shows it working: try one public `put` on a new account, and open its `url`. A file made private again may stay readable for up to an hour, Contabo's cache.
 - **A link cannot be taken back** before it expires, but by deleting the file, or by changing the keys, which ends every link.
 - **The service changes no file's permission** but by uploading it again.
-- **The web app's routes are reachable from the internet**, as every service's are: Caddy and `agentx dev`'s tunnel send `/services/*` to the coordinator ([ports](../../cli.md#ports)). The API token is their only guard: whoever holds it reads, links and deletes the web app's files, and links any agent's.
+- **The web app's routes are reachable from the internet**, as every service's are: Caddy and `agentx dev`'s proxy send `/agentx/*` to the coordinator ([ports](../../cli.md#ports)). The API token is their only guard: whoever holds it reads, links and deletes the web app's files, and links any agent's.

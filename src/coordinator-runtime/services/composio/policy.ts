@@ -1,7 +1,7 @@
 // The policy of an agent's Composio sessions, the same for its threads and its workflows.
 
 // agentx's defaults for a session's policy: the agent may ask a person to connect accounts but may not delete one, and gets no remote sandbox,
-// because it has its own shell and workspace. No `toolkits`: Composio then allows every toolkit, and init-agent names a few in a new agent's entry.
+// because it has its own shell and workspace. No `toolkits`: Composio then allows every toolkit, and init-agent disables those of agentx's own services in a new agent's entry.
 const defaults = {
 	manage_connections: { enable: true, enable_connection_removal: false },
 	workbench: { enable: false },

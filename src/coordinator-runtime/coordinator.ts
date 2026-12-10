@@ -8,7 +8,7 @@
 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { agentFolders, agentIn, configFile, isWebName, type ProjectConfig, projectConfig, webStorage } from "./project/project-config.js";
+import { agentFolders, agentIn, agentxPath, configFile, isWebName, publicUrlVariable, type ProjectConfig, projectConfig, webStorage } from "./project/project-config.js";
 import type { ServiceAgent } from "./agents/agent.js";
 import { writeAgentConfig } from "./agents/agent-config.js";
 import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
@@ -96,8 +96,10 @@ export class Coordinator {
 		// One at a time, in order.
 		for (const runner of this.services) await runner.start(() => this.contextFor(runner, values, web));
 		this.api.serve((this.routes = this.routesNow()));
-		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage.
-		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], values);
+		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage. "$AGENTX_PUBLIC_URL" in an
+		// agent's env or promptVars is the project's address as the coordinator has it, publicUrl given as a URL too.
+		const agentValues = this.publicUrl === undefined ? values : { ...values, [publicUrlVariable]: this.publicUrl };
+		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], agentValues);
 		for (const agent of this.agents) agent.start();
 		return url;
 	}
@@ -120,6 +122,7 @@ export class Coordinator {
 			webSecret: own ? web.webSecret : undefined,
 			storage: join(this.agentX, "storage"),
 			publicUrl: this.publicUrl,
+			routesUrl: this.publicUrl === undefined ? undefined : `${this.publicUrl}${agentxPath}/services/${runner.name}`,
 			stopping: () => this.stopping !== undefined,
 			deliver: (agent, event, files = [], sentAt) => {
 				const root = agentIn(this.agentX, agent);
@@ -135,7 +138,9 @@ export class Coordinator {
 		const routes = this.services.flatMap(({ name, service, on, problem }) =>
 			(service.routes ?? []).map((route) => {
 				const error = problem === undefined ? `Service "${name}" is starting: try again.` : `Service "${name}" is off: ${problem}`;
-				return under(name, on ? route : { ...route, handle: () => ({ status: 503, body: { error } }) });
+				// Not on, it keeps only what says what it is: a hook of its own, such as its body's limit, may need what only a started service has.
+				const { method, path, access, summary } = route;
+				return under(name, on ? route : { method, path, access, summary, handle: () => ({ status: 503, body: { error } }) });
 			}),
 		);
 		return [...this.ownRoutes(), ...routes];

@@ -14,7 +14,8 @@ Kit (plain elements are styled too: headings, p, lists, a, code, pre, blockquote
 Calling the agent: a script in your html calls window.agentx.webhook(name, data). name is a webhook you made with the webhooks service
 and named in webhooks when you put the page, such as "feedback"; data is any JSON value, 64 KB at most. It answers a promise of
 { ok: true, event } once the agent has the event, or rejects with the reason, such as too many calls. The event goes where the webhook
-routes it, and says which page called it and who had it open, or that it was a visitor who is not signed in. A form:
+routes it, and says which page called it and who had it open, or that it was a visitor who is not signed in. To send a form's files
+too, pass the form itself, agentx.webhook("claim", form), to a webhook made with files (the webhooks skill). A form:
 
 <form id="feedback">…<button class="primary">Send</button></form>
 <script>

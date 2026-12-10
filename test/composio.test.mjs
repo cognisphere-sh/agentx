@@ -20,7 +20,7 @@ const defaults = {
 	manage_connections: { enable: true, enable_connection_removal: false },
 	workbench: { enable: false },
 };
-const templateToolkits = { enable: ["gmail", "googlecalendar", "googledrive", "googlesheets", "googledocs", "supabase", "hubspot"] };
+const templateToolkits = { disable: ["telegram"] };
 
 let model;
 let composio;
@@ -418,14 +418,14 @@ test("the Composio project's webhook is made when it has none, left as it is whe
 	composio.reset();
 	process.env.COMPOSIO_BASE_URL = composio.url;
 	const key = composio.env.COMPOSIO_API_KEY;
-	const here = "https://agents.example.com/services/composio/webhook";
+	const here = "https://agents.example.com/agentx/services/composio/webhook";
 	const made = await subscribe(key, here);
 	const [subscription] = composio.subscriptions;
 	assert.deepEqual([subscription.webhook_url, subscription.enabled_events, subscription.version], [here, ["composio.trigger.message"], "V3"]);
 	assert.deepEqual(made, { secret: subscription.secret });
 	assert.deepEqual(await subscribe(key, here), made);
 	assert.deepEqual(composio.subscriptionCalls, ["GET", "POST", "GET"]);
-	const laptop = "https://laptop.example.com/services/composio/webhook";
+	const laptop = "https://laptop.example.com/agentx/services/composio/webhook";
 	assert.deepEqual(await subscribe(key, laptop), { ...made, moved: here });
 	assert.deepEqual([composio.subscriptions.length, subscription.webhook_url], [1, laptop]);
 	composio.refuse = true;

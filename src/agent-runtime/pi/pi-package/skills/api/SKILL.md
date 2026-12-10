@@ -2,7 +2,7 @@
 name: api
 description: How to call an outside API that needs a key, which you never see, through the api service, how to ask a person for that key, and how to call the project's web app, its operations and API routes, as the `web` API. Read it before you call an outside API that needs a key or the web app, or set one up, and when a person offers you a key.
 metadata:
-  version: 4
+  version: 6
 ---
 
 # Outside APIs with a key
@@ -16,7 +16,7 @@ The `api` service calls an outside API for you and adds its key, so you never se
 
 Route `list` names them, never with a key:
 
-- `listed`: the APIs the project's `agentx.json` gives you, each with its base URL and the paths and methods you may call. The developer sets these up, and their keys.
+- `listed`: the APIs the project gives you, each with its base URL and the paths and methods you may call. The developer sets these up, and their keys.
 - `own`: the APIs you asked a person for, each with its scope and whether the key is `submitted` or `waits for a person`.
 
 ## Ask for a key
@@ -30,9 +30,8 @@ Route `list` names them, never with a key:
 3. Give the person the `url` it answers with, on their channel. The link works once, for a day.
 4. An event on the thread you asked from tells you when they submit the key. Then call the API.
 
-- A name has only letters, digits and dashes, and is not `request`, `list`, `delete` or `web`. Pick one that `agentx.json` does not give you: that API is called first.
+- A name has only letters, digits and dashes, and is not `request`, `list`, `delete` or `web`. Pick one that `listed` does not have: the project's API is called first.
 - To widen the scope, ask again with the same name. The new key and scope replace the old ones once the person submits.
-- When `request` says the project has no `publicUrl`, tell your developer (see `agentx-core-developer`): only they can set it.
 
 ## Call it
 
@@ -40,14 +39,14 @@ Call the route named after the API, such as `retell`, with the path below the ba
 
 - The answer is `{ status, body }` as the API gave it. Check `status`: a refusal by the API comes back this way too.
 - It fails when the API cannot be reached, does not answer in 60 seconds, or answers with a redirect.
-- When a key of `agentx.json` has no value, tell your developer (see `agentx-core-developer`), who sets it in `agentx/.env`.
+- When an API the project gives you has no key, tell your developer (see `agentx-core-developer`), who sets it.
 - In a workflow, the same call is `await ctx.service("api", "<name>", { path, … })` (read the `workflows` skill).
 
 Route `delete` deletes an API of yours, with its key and a request that waits.
 
 ## The web app
 
-The `web` API is the project's web app, when `agentx.json` gives it to you: `list` shows it, with the paths and methods you may call. It needs no key, and the app knows which agent, thread and workflow calls.
+The `web` API is the project's web app, when the project gives it to you: `list` shows it, with the paths and methods you may call. It needs no key, and the app knows which agent, thread and workflow calls.
 
 - Its paths are below the app's `/api`: `ops/<group>/<name>` for one of its operations, any other for one of its API routes.
 - **An operation** is a change with the app's own rules, such as completing a task: use it rather than SQL. First call `{"path": "ops"}`, which answers `{ operations }`, those you may call, each with its `name`, `description` and `input`, a JSON Schema of its body. Then call one with its input as `body`, `{}` when it takes none:

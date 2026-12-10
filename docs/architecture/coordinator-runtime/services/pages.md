@@ -51,7 +51,7 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 | `users` | `[]` | The emails of the web app's users who see a private page, in any case; a public page names none. An email no user has is refused. No route lists the users: an agent names a person whose email it has, from a person or from a page's event |
 | `webhooks` | `[]` | The names of the agent's webhooks the page may call. Each must be one of its own, made with the webhooks service's `create`, of at most 100 characters, the longest the web app calls, and without `verify`: one with it takes an outside service's signed calls, whose events a page must never be able to make. Its workflow or thread is where the page's calls go |
 
-`url` is `<publicUrl>/pages/<id>`, when the project has a [`publicUrl`](../runtime.md#agentxjson): on a server, the web app is at that address.
+`url` is `<publicUrl>/pages/<id>`, when the project has a [`publicUrl`](../runtime.md#agentxjson), the web app's address.
 
 ## How it works
 
@@ -65,7 +65,7 @@ Under `/services/pages/`. Who may call a route is in [the API server](../runtime
 
 **A template** is a whole HTML document in the web app, `web/page-templates/<name>.html`, with `{{title}}`, `{{body}}`, `{{theme}}` and `{{bridge}}` where the web app puts each. Its first HTML comment tells the agent what it is for, its kit and how to call the agent. A new project has one, `default`.
 
-**A call from a page** is not this service's: the page's script calls `window.agentx.webhook(name, data)`, the web app checks it ([the web app's checks](../../web-app.md#an-agents-page)), and the webhooks service delivers the event ([a call from a page](webhooks.md#a-call-from-a-page)). `put` checks the webhooks once, and each call is checked again, so a page that is down, or a webhook the agent deleted, takes no call.
+**A call from a page** is not this service's: the page's script calls `window.agentx.webhook(name, data)`, with data or a form, the web app checks it ([the web app's checks](../../web-app.md#an-agents-page)), and the webhooks service delivers the event ([a call from a page](webhooks.md#a-call-from-a-page)). `put` checks the webhooks once, and each call is checked again, so a page that is down, or a webhook the agent deleted, takes no call.
 
 **Its SQL** is written once for SQLite and Postgres: `?` placeholders, a list of values as `IN (?, ?)` and rows as `VALUES (?, ?), (?, ?)`, both made in JavaScript, and a page's lists read by queries of their own. It reaches the database as [the web app's database](services.md#the-web-apps-database) says. The statements of one run are one transaction, and `put` checks the groups, the users and the page's owner before it writes, with nothing in between: on SQLite two runs, a process each, in one turn of the queue, behind the agents' db calls, so `put`, `activate` and `deactivate` may wait for a slow call ahead, and a read, such as `list`, does not wait; on Postgres one transaction on the service's own connection. A run that hangs is stopped after 10 s, and the route answers 503: try again. While the database or its tables are missing, every route but `templates` answers 400: a person starts the web app once.
 

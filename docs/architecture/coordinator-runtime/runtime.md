@@ -28,7 +28,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 | `agents` | The agents, by name, each with its `description`, `canSendTo`, `env`, `promptVars` and `runner` ([what each becomes](../contract.md#agentjson)), and `services`, its block for each service ([an agent's blocks](services/services.md#an-agents-blocks)). `agentx init-agent` adds an entry |
 | `services` | Each service's config that is the project's, by the service's name; `{}` for one that is left out. The service checks it ([services](services/services.md)) |
 | `database` | The web app's database, a `postgres://` URL holding its password, such as Supabase's; `"$AGENTX_DATABASE_URL"` in a new project. None, or an empty value, is the SQLite file. The `db` and `pages` services use it, and `agentx dev` and `agentx server` give it to the web app ([the database](../web-app.md#the-database)) |
-| `publicUrl` | Where the API server is reached from outside, such as `https://agents.example.com`, for a service that gives out a URL; a slash at its end is dropped. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, as `agentx dev` sets it; an empty one means none |
+| `publicUrl` | The project's address from outside, such as `https://example.com`: the web app, and the API server below `/agentx/`, for a service that gives out a URL. Each agent's prompt names it as the web app's address (`promptVars.webAppUrl`); a slash at its end is dropped. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, as `agentx dev` sets it; an empty one means none |
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
 | `apiToken` | The token of the [private routes](#the-api-server) |
 | `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
@@ -65,7 +65,7 @@ People are never authenticated here. The web app signs them in and calls with th
 
 **A request and its answer:**
 
-- The handler gets the path's parameters, the query, the headers and the body. A body over 1 MB gets 413.
+- The handler gets the path's parameters, the query, the headers and the body. A body over 1 MB gets 413, saying the limit; a route may set another for each request from its path and headers, before the body is read, as [a webhook that takes files](services/webhooks.md#a-form-with-files) does.
 - It answers a status and a body, sent as JSON, or, with a `type`, as the text it is, such as a page.
 - A path no route has gets 404, and one with another method 405.
 - A handler that throws answers 500. The log names the route by its pattern, never by its URL, which may hold a webhook's token.

@@ -2,7 +2,7 @@
 name: knowledge
 description: How to write notes, skills and extensions in .pi/knowledge/. Read it when you are asked to remember something or to work differently, and before you write or change a note, a skill or an extension.
 metadata:
-  version: 1
+  version: 2
 ---
 
 # Notes, skills and extensions
@@ -39,7 +39,7 @@ Each time you change a skill, raise its version by one and add an entry at the t
 
 ## Extensions
 
-An extension is `.pi/knowledge/extensions/<name>.ts`: a Pi extension, a TypeScript module that Pi loads when a session starts, with all of Pi's power. Pi's guide is `docs/extensions.md` in its package, `@earendil-works/pi-coding-agent`.
+An extension is `.pi/knowledge/extensions/<name>.ts`: a Pi extension, a TypeScript module that Pi loads when a session starts, with all of Pi's power. Pi's guide is `extensions.md` in its docs, and working ones are in `extensions/` of its examples (see `# Harness`).
 
 One that fails to load stops Pi from starting, so every later session of yours fails until a person removes it. So:
 

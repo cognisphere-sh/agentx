@@ -77,16 +77,16 @@ The agents and the web app listen on `127.0.0.1`, each at a port of its own, whi
 
 | Key | Default | The port of |
 |---|---|---|
-| `agents` | 3100 | `agentx serve`'s API, where the tunnel and Caddy send `/services/*` |
+| `agents` | 3100 | `agentx serve`'s API, where Caddy and `agentx dev`'s proxy send `/agentx/*` |
 | `web` | 3000, Next's | The web app, where Caddy sends everything else, and where the coordinator calls it for the agents ([the web API](coordinator-runtime/services/api.md#the-web-api)) |
 
 - Each is a whole number from 1 to 65535, or a `"$NAME"` whose value is one, from the environment or `agentx/.env` ([values](coordinator-runtime/runtime.md#agentxjson)); on a server, from `agentx/.env`, as the agents' unit gives `agentx serve` no other environment. One left out, as in a project without `ports`, or a `"$NAME"` with no value, is the default. The two must differ. A wrong one stops `agentx serve`, with `--port` too, as the coordinator reads `web`, and `dev`, `server setup` and `server start`, with a message that names it, such as `ports.agents`.
-- `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` opens its tunnel to it, runs the coordinator there and `next dev --port <web> --hostname 127.0.0.1`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
+- `agentx serve` listens at `agents`, unless `--port` says otherwise. `agentx dev` runs the coordinator there and `next dev --port <web> --hostname 127.0.0.1`. `agentx server setup` writes both into Caddy's config, and `server start` the web app's into its unit: run both after a change.
 - `next dev` stops when its port is taken, and the agents run on without the web app: change `ports.web`.
 
 ### `agentx dev`
 
-1. Opens an ngrok tunnel to the agents and sets `AGENTX_PUBLIC_URL` to its address for this run. With no tunnel, the run has no public address, and the services that need one are off.
+1. Opens an ngrok tunnel to a proxy of its own, on a free port, that does what Caddy does on a server: `/agentx/*` to the agents, without `/agentx`, and everything else to the web app. It sets `AGENTX_PUBLIC_URL` to the tunnel's address for this run, so that address is the web app's and the agents' alike, as `publicUrl` is on a server. With no tunnel, the run has no public address, and the services that need one are off.
 2. Does the checks above.
 3. Runs the coordinator and `next dev`, each at [its port](#ports), with `AGENTX_DATABASE_URL` set to `database` in `agentx.json`, the one value of `agentx/.env` the web app gets ([the database](web-app.md#the-database)). If `web/` is not installed, only the agents run.
 
@@ -212,7 +212,7 @@ pnpm agentx server start
 | `backup` | Backs up `agentx/storage/` now. |
 | `restore [<backup>] [--yes]` | Lists the backups, or replaces `agentx/storage/` with the one named, by its time or `latest`. Refuses while the agents, the web app, the backups' timer or a backup run, as the web app writes the storage, with its database too when it is the SQLite file, and asks first unless `--yes`. |
 
-Caddy sends `/services/*` to the agents and everything else to the web app, each on `127.0.0.1` at [its port](#ports). The coordinator's own routes, such as `/agents`, stay off the internet.
+Caddy sends `/agentx/*` to the agents, without `/agentx`, and everything else to the web app, each on `127.0.0.1` at [its port](#ports). So every route of the API server is reachable from the internet below `/agentx/`: a private one needs the API token, and an agent route an agent's token.
 
 ### Backups
 
@@ -254,7 +254,7 @@ A stop lets running work finish ([the coordinator](contract.md#the-coordinator))
 - **systemd** signals every process of the service at once by default, which aborts each run. Set `KillMode=mixed`, and `TimeoutStopSec` to the longest you will wait; `agentx server` sets 10 minutes.
 - **Docker** signals the container's first process and waits `stop_grace_period`. Set `init: true`.
 
-Put a reverse proxy, such as Caddy or nginx, in front of [the API server](coordinator-runtime/runtime.md#the-api-server) for TLS, and forward only `/services/*` to it from the internet. Point the host's health check at [`GET /health`](coordinator-runtime/runtime.md#the-api-server), and a monitor that alerts a person at [`GET /agents`](coordinator-runtime/agents.md#how-each-agent-is), with the API token: set `AGENTX_API_TOKEN` in `agentx/.env` yourself, as only `agentx dev` and `agentx server` make it.
+Put a reverse proxy, such as Caddy or nginx, in front of [the API server](coordinator-runtime/runtime.md#the-api-server) for TLS, and forward `/agentx/*` to it without `/agentx`, as Caddy does, and the rest to the web app. Point the host's health check at [`GET /health`](coordinator-runtime/runtime.md#the-api-server), and a monitor that alerts a person at [`GET /agents`](coordinator-runtime/agents.md#how-each-agent-is), with the API token: set `AGENTX_API_TOKEN` in `agentx/.env` yourself, as only `agentx dev` and `agentx server` make it.
 
 Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as on a persistent volume, and back up the storage ([limits](#limits)): everything else comes from git.
 

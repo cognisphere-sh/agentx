@@ -41,7 +41,7 @@ function fakeNext(root) {
 	stub(join(bin, "next"), `echo "$@" > "${join(root, "next.args")}"\necho "$AGENTX_DATABASE_URL|$AGENTS_PORT" > "${join(root, "next.env")}"\n${staying(join(root, "next.pid"), ["next dev"])}`);
 }
 
-test("agentx dev opens a tunnel, makes the API token, runs the project's check, the agents and next dev on the ports in agentx.json, with the database's URL alone of agentx/.env, and Ctrl-C stops them all", async (t) => {
+test("agentx dev opens a tunnel to its proxy, which sends /agentx/* to the agents and the rest to the web app, makes the API token, runs the project's check, the agents and next dev on the ports in agentx.json, with the database's URL alone of agentx/.env, and Ctrl-C stops them all", async (t) => {
 	const project = createAgent(9);
 	const root = projectRoot(project);
 	// b names no provider, so any login of the project serves it: here the fake provider's key.
@@ -59,7 +59,7 @@ test("agentx dev opens a tunnel, makes the API token, runs the project's check, 
 	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
 	await until(() => dev.output().includes("next dev"), 30_000);
 	const output = dev.output();
-	assert.match(output, new RegExp(`Tunnel: https://dev-tunnel\\.ngrok\\.app -> http://127\\.0\\.0\\.1:${agents}\\.`));
+	assert.match(output, new RegExp(`Tunnel: https://dev-tunnel\\.ngrok\\.app, the web app, and https://dev-tunnel\\.ngrok\\.app/agentx -> http://127\\.0\\.0\\.1:${agents}\\.`));
 	assert.match(output, /Made AGENTX_API_TOKEN/);
 	assert.match(readFileSync(join(root, "agentx", ".env"), "utf8"), /^AGENTX_API_TOKEN=[0-9a-f]{64}$/m);
 	// A missing value is logged by the coordinator, and asked of nobody.
@@ -72,7 +72,11 @@ test("agentx dev opens a tunnel, makes the API token, runs the project's check, 
 	assert.match(output, /agents\.b\.services\.telegram\.botToken in agentx\.json has no value: TELEGRAM_BOT_TOKEN_B is not set/);
 	assert.match(output, new RegExp(`Agents b, main on http://127\\.0\\.0\\.1:${agents} with services relay, scheduler, composio, telegram, webhooks, api, db, pages\\.`));
 	assert.equal((await fetch(`http://127.0.0.1:${agents}/health`)).status, 200);
-	assert.equal(readFileSync(join(bin, "ngrok.args"), "utf8"), `http ${agents} --log=stdout\n`);
+	const [, proxy] = /^http (\d+) --log=stdout\n$/.exec(readFileSync(join(bin, "ngrok.args"), "utf8")) ?? [];
+	assert.ok(proxy !== undefined && Number(proxy) !== agents && Number(proxy) !== web, proxy);
+	assert.equal((await fetch(`http://127.0.0.1:${proxy}/agentx/health`)).status, 200);
+	// The stand-in next serves nothing, so the web app's side answers as Caddy does then.
+	assert.equal((await fetch(`http://127.0.0.1:${proxy}/health`)).status, 502);
 	assert.equal(readFileSync(join(root, "next.args"), "utf8"), `dev --port ${web} --hostname 127.0.0.1\n`);
 	assert.equal(readFileSync(join(root, "next.env"), "utf8"), `${database}|\n`);
 

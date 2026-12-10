@@ -159,13 +159,13 @@ export class TelegramService extends Service {
 			const { chats, botToken: token } = fields(entry);
 			if (!Array.isArray(chats) || !chats.every((chat) => typeof chat === "number" || typeof chat === "string")) throw new Error(`agents.${agent}.services.telegram in agentx.json needs "chats", the ids of the chats it takes messages from.`);
 			if (typeof token !== "string") continue;
-			if (context.publicUrl === undefined) throw new Error('it needs publicUrl in agentx.json, or a value for the variable it names, the address Telegram sends to.');
+			if (context.routesUrl === undefined) throw new Error('it needs publicUrl in agentx.json, or a value for the variable it names, the address Telegram sends to.');
 			// A bot has one webhook, so the second agent's would take the first's messages.
 			const sharing = [...this.bots.values()].find((other) => other.token === token);
 			if (sharing !== undefined) throw new Error(`agents "${sharing.agent}" and "${agent}" have the same bot token; each agent needs a bot of its own.`);
 			const secret = createHmac("sha256", token).update("agentx webhook").digest("base64url");
 			const bot = { agent, token, id: token.split(":")[0], username: "", chats: chats.map(String), secret };
-			await this.callAgain(bot, "setWebhook", { url: `${context.publicUrl}/services/telegram/${agent}`, secret_token: secret, allowed_updates: ["message", "callback_query"] });
+			await this.callAgain(bot, "setWebhook", { url: `${context.routesUrl}/${agent}`, secret_token: secret, allowed_updates: ["message", "callback_query"] });
 			bot.username = ((await this.callAgain(bot, "getMe", {})) as { username: string }).username.toLowerCase();
 			// Its chats may all be "$NAME"s with no value on this machine.
 			if (bot.chats.length === 0) console.error(`telegram: agent "${agent}" lists no chats, so its bot drops every message and writes to no chat.`);

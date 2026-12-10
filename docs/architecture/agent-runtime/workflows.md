@@ -69,7 +69,7 @@ Node does not check the types, and refuses TypeScript that needs compiling, such
 Once a second, the runner takes a workflow thread with work and runs its oldest event in a child process.
 
 - One event at a time per workflow. Up to 4 workflows at once, apart from Pi's threads.
-- What the script prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`, up to 1 MB.
+- What the script prints goes to `storage/workspace/workflow-logs/<workflow>/<event id>.log`, up to 1 MB, between two lines of agentx's own, each with the time in [the project's time zone](runtime.md#time): when the run started, and when it ended, after how long, done or failed with why.
 - After `timeoutSeconds` the run is killed, with everything it started.
 - The event becomes `done`, or `failed` with why.
 

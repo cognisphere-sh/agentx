@@ -17,7 +17,8 @@ export const callName = /^[a-zA-Z0-9-]{1,100}$/;
 const templateName = /^[a-zA-Z0-9-]+$/;
 
 // Runs in the frame. It sizes the frame to the page, takes the shell's light or dark, and gives the page agentx.webhook, which
-// posts the call to the shell and waits for its answer. A call made before the shell listens, as while it loads, waits for the
+// posts the call to the shell and waits for its answer: data as JSON, or a <form> or FormData as its fields and files, which a
+// File crosses postMessage as. A call made before the shell listens, as while it loads, waits for the
 // shell's first message, which comes once it does. Messages from any window but the shell are ignored. A link or a form's post would
 // leave the page, which the shell's frame-src forbids, so neither does: only a link to a place on the page is followed.
 const bridge = `(() => {
@@ -44,15 +45,20 @@ const bridge = `(() => {
 	});
 	const webhook = (name, data) => new Promise((resolve, reject) => {
 		if (typeof name !== "string" || !${callName}.test(name)) return reject(new Error("A webhook's name is letters, digits and dashes."));
-		let json;
-		try {
-			json = JSON.stringify(data === undefined ? null : data);
-		} catch (error) {
-			return reject(new Error("The data is not JSON: " + error.message));
-		}
 		const id = ++last;
+		let call;
+		if (data instanceof HTMLFormElement || data instanceof FormData) {
+			call = { agentx: "webhook", id, name, form: [...(data instanceof FormData ? data : new FormData(data))] };
+		} else {
+			let json;
+			try {
+				json = JSON.stringify(data === undefined ? null : data);
+			} catch (error) {
+				return reject(new Error("The data is not JSON: " + error.message));
+			}
+			call = { agentx: "webhook", id, name, data: JSON.parse(json) };
+		}
 		calls.set(id, { resolve, reject });
-		const call = { agentx: "webhook", id, name, data: JSON.parse(json) };
 		if (heard) shell.postMessage(call, "*");
 		else waiting.push(call);
 	});

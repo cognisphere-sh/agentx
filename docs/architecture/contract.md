@@ -119,14 +119,14 @@ The coordinator writes it before it starts the agent (`src/coordinator-runtime/a
 | `token` | The agent's own token, new at each start of `agentx serve` |
 | `canSendTo` | The agents it may send events to, each with its description, which its system prompt lists. From `agents.<name>.canSendTo` in `agentx.json`; every other agent when that is unset |
 | `env` | The variables of its processes |
-| `promptVars` | Values for its system prompt, after its notes, by name, each as text ([values](agent-runtime/pi-package.md#values)). From `agents.<name>.promptVars` in `agentx.json`, each a string, a number or a `"$NAME"`, which is left out when it is empty, as a `"$NAME"` with no value is. A name that is not letters, digits and `_`, starting with no digit, or a value of another type or a number that is not finite, is logged and left out. `init-agent` writes `{}` |
+| `promptVars` | Values for its system prompt, after its notes, by name, each as text ([values](agent-runtime/pi-package.md#system-prompt)). From `agents.<name>.promptVars` in `agentx.json`, each a string, a number or a `"$NAME"`, which is left out when it is empty, as a `"$NAME"` with no value is. `"$AGENTX_PUBLIC_URL"` there, and in `env`, is the project's [`publicUrl`](coordinator-runtime/runtime.md#agentxjson) as the coordinator has it, the tunnel's under `agentx dev`, also when `publicUrl` is a URL itself. A name that is not letters, digits and `_`, starting with no digit, or a value of another type or a number that is not finite, is logged and left out. `init-agent` writes `{ "webAppUrl": "$AGENTX_PUBLIC_URL", "developerChat": "$TELEGRAM_DEVELOPER_CHAT_ID" }`: the web app's address, which the preamble names, and [the developer's chat](agent-runtime/pi-package.md#system-prompt) |
 | `runner` | The limits of its process |
 
 **`env`.** The agent's process sets these on itself, so every process it starts has them: Pi, its router, its workflows and their commands. The coordinator builds them (`src/coordinator-runtime/agents/agent-config.ts`); agentx's win over the agent's own.
 
 | Variable | Value | Why |
 |---|---|---|
-| the agent's own | `agents.<name>.env` in `agentx.json`, each a value or a `"$NAME"` | What its commands need, such as a bucket's name, and `TELEGRAM_DEVELOPER_CHAT_ID` ([the developer's chat](agent-runtime/pi-package.md#your-developer)). No secret: the agent can read them |
+| the agent's own | `agents.<name>.env` in `agentx.json`, each a value or a `"$NAME"` | What its commands need, such as a bucket's name. No secret: the agent can read them |
 | `PATH` | `agentx/node_modules/.bin`, then agentx's own `node_modules/.bin`, then the coordinator's `PATH` | So `agentx` and `agent-browser` are the pinned ones |
 | `PI_CODING_AGENT_DIR` | `agentx/.pi` | One login and one Pi state for all agents of the project |
 | `AGENTX_AGENT` | the agent's name | The `agentx` command, which is for people, refuses inside an agent |
