@@ -39,7 +39,7 @@ const bridge = `(() => {
 		if (message.agentx === "answer" && calls.has(message.id)) {
 			const call = calls.get(message.id);
 			calls.delete(message.id);
-			if (message.ok) call.resolve({ ok: true, event: message.event });
+			if (message.ok) call.resolve(message.status === undefined ? { ok: true, event: message.event } : { ok: true, event: message.event, status: message.status, answer: message.answer });
 			else call.reject(new Error(message.error));
 		}
 	});

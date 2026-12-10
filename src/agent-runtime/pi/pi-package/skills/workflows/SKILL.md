@@ -2,7 +2,7 @@
 name: workflows
 description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 13
+  version: 14
 ---
 
 # Workflows
@@ -19,6 +19,7 @@ List it by name in `.pi/knowledge/workflows/workflows.json`. You and your develo
 
 - `script`: a `.ts` file, by its path from `.pi/knowledge/workflows/`, where the scripts are kept.
 - `timeoutSeconds`: optional, 600 unless given.
+- `parallel`: optional, 1 unless given, 4 at most. How many of its events run at once, out of order when more than 1. Give it only to a workflow whose events do not depend on each other, such as one that answers a page.
 - `babysitterThread`: optional, `main` unless given. Your thread that looks after the workflow: it hears when a run fails, and gets the answers to the workflow's sends. Give it a thread of its own, such as the workflow's name, so these stay off `main`.
 
 The script exports one function, which runs in your agent directory. Its input is the event: `event.content`, `event.metadata`, and the files that came with it, in `storage/workspace/inbox/<event.id>/`.
@@ -43,7 +44,7 @@ export default run;
   - Print the facts an outside answer gave that the next step uses, such as a count or an id.
   - Throw with a message that says which step failed, on which item.
   - Never print a secret, nor a whole message or record of a person's.
-- A workflow runs one event at a time. Each run is a new process, so an edit applies to the next event.
+- A workflow runs one event at a time, or up to its `parallel`. Each run is a new process, so an edit applies to the next event.
 - When part of the work needs judgement, do the fixed steps, then send what needs judging, the result or the error, to one of your threads, and judge it there.
 - Node runs TypeScript by stripping the types, without checking them: no `enum`, `namespace` or constructor parameter properties, and a relative import names its `.ts` file. A `.js` file is an ES module: use `import`, or name a CommonJS script `.cjs`.
 
@@ -54,6 +55,7 @@ export default run;
 - **Send an event:** `ctx.service("relay", "send", { event: { threadId, content, key } })`. It goes out from the babysitter thread, so answers come there. A send that cannot be delivered throws. `doNotSteer: true` makes it wait for the thread's next run instead of cutting into one in progress: use it for an error or a report. `isSilent: true` starts no run: it goes along with the thread's next event, for what the thread should know but need not act on alone.
 - **Run a Composio tool**, as you, with your connected accounts: `const { data } = await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email, subject, body } })`. Find the tool's slug and arguments first, from a thread, as the `composio` skill says. It throws when the tool fails or needs a person, so connect accounts before a workflow needs them.
 - **Any other service**, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`, or an outside API: `ctx.service("api", "<name>", { path, body })`.
+- **Answer a webhook's caller**, for a webhook made with `"respond": "workflow"` (the `webhooks` skill): `await ctx.respond({ status: 200, body: { orders } })`, once a run, as soon as the answer is ready. It resolves to false when the caller stopped waiting.
 
 A script you run yourself, outside a workflow, calls services the same way, with your rights. Run it from your directory:
 

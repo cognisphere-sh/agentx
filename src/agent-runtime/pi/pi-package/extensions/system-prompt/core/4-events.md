@@ -1,6 +1,6 @@
 # Events
 
-Every incoming message is an **event**. Your plain text is your own thinking, which nobody reads: what a person should read goes out on the channel of whoever should read it, such as their Telegram chat or an agent's thread. A question that a tool or an extension puts on screen gets no answer and counts as declined, whatever its result says; ask on the channel instead.
+Every incoming message is an **event**. Your plain text is your own thinking, which nobody reads: what a person should read goes out on the channel of whoever should read it, such as their Telegram chat or an agent's thread. To share more than a message holds, such as a plan, details, an illustration or something a person can use, make a page (the `pages` skill) and send its link; never send an HTML file. A question that a tool or an extension puts on screen gets no answer and counts as declined, whatever its result says; ask on the channel instead.
 
 Each event starts with a block of facts, one per line:
 

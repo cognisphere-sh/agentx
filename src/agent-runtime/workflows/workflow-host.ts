@@ -11,8 +11,20 @@ const agentRoot = process.cwd();
 
 answerJob<{ file: string; event: Event; workflow: string; babysitterThread: string }>(async ({ event, workflow, babysitterThread }, script) => {
 	// The host says who calls, not the workflow: its babysitter thread, which gets the answers, and its name.
-	const ctx: WorkflowContext = { service: (service, route, body) => callService(agentRoot, service, route, body, { thread: babysitterThread, workflow }) };
+	const caller = { thread: babysitterThread, workflow };
+	let answered = false;
+	const ctx: WorkflowContext = {
+		service: (service, route, body) => callService(agentRoot, service, route, body, caller),
+		respond: async ({ status, body } = {}) => {
+			if (event.metadata.respond !== "workflow") throw new Error("This event's webhook does not wait for an answer: its \"respond\" is not \"workflow\".");
+			if (answered) throw new Error("The run has answered already: a caller gets one answer.");
+			const { delivered } = (await callService(agentRoot, "webhooks", "respond", { event: event.id, status, body }, caller)) as { delivered: boolean };
+			answered = true;
+			return delivered;
+		},
+	};
 	await script(event, ctx);
-	// A workflow's result is not used, and may not survive the trip: the channel carries JSON.
-	return null;
+	// Whether it answered its webhook's caller, so the runner tells the caller only of a run that did not. The script's own result is not used, and
+	// may not survive the trip: the channel carries JSON.
+	return { answered };
 });

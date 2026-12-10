@@ -5,15 +5,15 @@
 //
 // The inbox's format is in contract/event-and-inbox.ts; only the coordinator writes it (deliver-event.ts), and this file is its reading side.
 
-import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, type FSWatcher, lstatSync, mkdirSync, readFileSync, rmSync, watch } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { checkEvent, eventFile, type InboxEvent, inboxOf, isThreadId, markerId, pendingMarkers, withoutBlockTag, workflowName } from "../../contract/event-and-inbox.js";
 import { Queue } from "./queue.js";
 import { storageOf } from "../../contract/agent-config.js";
 import { type Call, callInChild, type Outcome } from "../utils/child-call.js";
-import { loadWorkflows } from "../workflows/workflows.js";
+import { loadWorkflows } from "../../contract/workflows.js";
+import { Wake } from "../utils/wake.js";
 
 /** The event `id` in `inbox`, as its event.json holds it; undefined when there is none. Throws when its event.json is not a file or not this event. */
 export function readInboxEvent(inbox: string, id: string): InboxEvent | undefined {
@@ -28,7 +28,7 @@ export function readInboxEvent(inbox: string, id: string): InboxEvent | undefine
 	return found;
 }
 
-// How often the inbox is checked when it is empty.
+// How often the inbox is checked when it is empty, besides when a file lands in it.
 const pollMs = 1000;
 // How long the router may take for one event.
 const routerMs = 60_000;
@@ -63,14 +63,21 @@ export class EventRouter {
 	private readonly inbox: string;
 	private stopping = false;
 	private call: Call | undefined;
+	// Ends the nap when the coordinator marks an event waiting, and at stop.
+	private readonly landed = new Wake();
 
-	constructor(private readonly agentRoot: string) {
+	/** `queued` is woken each time events were added to the queue, so the workflow runner starts their runs at once. */
+	constructor(
+		private readonly agentRoot: string,
+		private readonly queued: Wake,
+	) {
 		this.queue = new Queue(agentRoot);
 		this.inbox = inboxOf(storageOf(agentRoot));
 	}
 
 	/** Takes events until `stop` is called. A router call in progress ends first. */
 	async run(): Promise<void> {
+		const watcher = this.watchInbox();
 		while (!this.stopping) {
 			let took = false;
 			// The markers are listed once, so a backlog costs one listing.
@@ -79,15 +86,30 @@ export class EventRouter {
 				await this.takeOne(marker);
 				if (this.stopping) break;
 			}
-			if (!took) await sleep(pollMs);
+			if (took) this.queued.wake();
+			else await this.landed.nap(pollMs);
 		}
+		watcher?.close();
 		this.queue.close();
 	}
 
 	/** Takes no more events; with `force`, ends the router call in progress too, and its event waits for the next start. */
 	stop(force = false): void {
 		this.stopping = true;
+		this.landed.wake();
 		if (force) this.call?.stop();
+	}
+
+	// Watches the folder of waiting markers, which the coordinator writes last for each event. Without a watch, as on a file system that has none,
+	// the poll alone finds them.
+	private watchInbox(): FSWatcher | undefined {
+		try {
+			const pending = join(this.inbox, ".pending");
+			mkdirSync(pending, { recursive: true });
+			return watch(pending, () => this.landed.wake()).on("error", () => undefined);
+		} catch {
+			return undefined;
+		}
 	}
 
 	// Adds the event of a marker to the queue, and ends its wait: deletes the marker.
