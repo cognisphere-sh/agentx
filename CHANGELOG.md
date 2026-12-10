@@ -19,7 +19,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Fixed
 
-- `GET ops` of the `api` service's `web` API lists no operation to an agent whose `methods` leave out `POST`, which runs one: it listed the operations its `paths` grant, which the agent could not call ([the web API](docs/architecture/coordinator-runtime/services/api.md#the-web-api)). ([#TBD](https://github.com/cognisphere-sh/agentx/pulls))
+- `GET ops` of the `api` service's `web` API lists no operation to an agent whose `methods` leave out `POST`, which runs one: it listed the operations its `paths` grant, which the agent could not call ([the web API](docs/architecture/coordinator-runtime/services/api.md#the-web-api)). ([#29](https://github.com/cognisphere-sh/agentx/pull/29))
 
 ## 0.1.7 - 2026-12-09
 
