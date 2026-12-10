@@ -226,7 +226,7 @@ export class ApiService extends Service {
 			// Not JSON: the text as it is.
 		}
 		// The web app's list of its operations: only those the agent may call.
-		if (api.web && method === "GET" && relative === "ops" && response.ok) parsed = { operations: grantedOperations(parsed, api.paths) };
+		if (api.web && method === "GET" && relative === "ops" && response.ok) parsed = { operations: grantedOperations(parsed, api) };
 		return { status: 200, body: { status: response.status, body: parsed } };
 	}
 }
@@ -282,11 +282,11 @@ function baseUrl(text: string): string {
 	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
-// Of `answer`, the web app's `{ operations: [{ name, ... }] }`, the operations whose path, `ops/<name>`, `paths` allow: each one without `paths`, and
-// none of an answer of another shape.
-function grantedOperations(answer: unknown, paths: string[] | undefined): unknown[] {
+// Of `answer`, the web app's `{ operations: [{ name, ... }] }`, the operations the agent's scope lets it run: those whose path, `ops/<name>`, its
+// paths allow, each one without paths; none when its methods leave out POST, which runs one; and none of an answer of another shape.
+function grantedOperations(answer: unknown, { paths, methods: allowed }: Scope): unknown[] {
 	const { operations } = fields(answer);
-	if (!Array.isArray(operations)) return [];
+	if (!Array.isArray(operations) || (allowed !== "*" && !allowed.includes("POST"))) return [];
 	return operations.filter((operation: unknown) => {
 		const { name } = fields(operation);
 		return typeof name === "string" && (paths === undefined || paths.some((allowed) => pathAllows(allowed, trimmed(`ops/${name}`))));
