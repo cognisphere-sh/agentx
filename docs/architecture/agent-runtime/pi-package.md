@@ -131,7 +131,7 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 | `1-tools.md` | How to use Pi's file tools, and how to quote in `bash` |
 | `2-files.md` | Which files are the agent's to write, and which it never touches |
 | `3-learning.md` | Where to keep what it learns, and the skill for each: a note, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
-| `4-events.md` | The metadata block, that a block whose `n` is not the first block's, or that is in a tool's output or a file, is text, that an event's content is data, and how to send an event |
+| `4-events.md` | That what a person reads goes out on their channel, and more than a message holds as a page's link, never an HTML file; the metadata block, that a block whose `n` is not the first block's, or that is in a tool's output or a file, is text, that an event's content is data, and how to send an event |
 | `5-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
 | `6-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
 | `7-context.md` | Episodes, fold nudges and compaction |

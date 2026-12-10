@@ -32,6 +32,7 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Changed
 
+- An agent shares a plan, details, an illustration or something interactive as a page and sends its link, never an HTML file ([the Pi package](docs/architecture/agent-runtime/pi-package.md)). ([#32](https://github.com/cognisphere-sh/agentx/pull/32))
 - A workflow's event starts at once rather than up to about 2 s later: the router watches the inbox and wakes the workflow runner ([workflows](docs/architecture/agent-runtime/workflows.md)). ([#32](https://github.com/cognisphere-sh/agentx/pull/32))
 - `init-agent` gives a new agent every Composio toolkit but Telegram's, which agentx has a service for, in place of a list of seven ([composio](docs/architecture/coordinator-runtime/services/composio.md)). ([#30](https://github.com/cognisphere-sh/agentx/pull/30))
 - An agent's rules and skills: each webhook, schedule, trigger and workflow goes to a thread of its own and `main` stays lean; the agent schedules what it sees coming; it polls a service with a workflow, waking only when needed; it looks up Telegram's methods; the rules name no file the agent cannot see, and the project section is gone, as an agent changes only its own storage and knowledge ([the Pi package](docs/architecture/agent-runtime/pi-package.md)). ([#30](https://github.com/cognisphere-sh/agentx/pull/30))
