@@ -65,7 +65,7 @@ People are never authenticated here. The web app signs them in and calls with th
 
 **A request and its answer:**
 
-- The handler gets the path's parameters, the query, the headers and the body. A body over 1 MB gets 413.
+- The handler gets the path's parameters, the query, the headers and the body. A body over 1 MB gets 413, saying the limit; a route may set another for each request from its path and headers, before the body is read, as [a webhook that takes files](services/webhooks.md#a-form-with-files) does.
 - It answers a status and a body, sent as JSON, or, with a `type`, as the text it is, such as a page.
 - A path no route has gets 404, and one with another method 405.
 - A handler that throws answers 500. The log names the route by its pattern, never by its URL, which may hold a webhook's token.

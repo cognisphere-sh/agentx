@@ -8,6 +8,7 @@ import { finished } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { type Call, callInChild } from "../utils/child-call.js";
+import { dayDateTime } from "../utils/time.js";
 import { type Event, Queue } from "../events/queue.js";
 import { withoutBlockTag, workflowName, workflowPrefix } from "../../contract/event-and-inbox.js";
 import { callService } from "../coordinator-call.js";
@@ -80,7 +81,7 @@ export class WorkflowRunner {
 		const log = createWriteStream(logFile, { flags: "a" });
 		// agentx's own lines open and close the log, so it says when the run started and how it ended, even when the script printed nothing.
 		const started = Date.now();
-		log.write(`[agentx] ${new Date(started).toISOString()} start: workflow ${name}, event ${event.id}\n`);
+		log.write(`[agentx] ${dayDateTime(started)} start: workflow ${name}, event ${event.id}\n`);
 		let written = 0;
 		const call = callInChild(
 			this.agentRoot,
@@ -98,7 +99,7 @@ export class WorkflowRunner {
 		call.done
 			.then(async (outcome) => {
 				const took = `${((Date.now() - started) / 1000).toFixed(1)} s`;
-				log.end(`[agentx] ${new Date().toISOString()} ${"error" in outcome ? `failed after ${took}: ${outcome.error}` : `done after ${took}`}\n`);
+				log.end(`[agentx] ${dayDateTime(Date.now())} ${"error" in outcome ? `failed after ${took}: ${outcome.error}` : `done after ${took}`}\n`);
 				// Written to its end before the run counts as ended, so whoever reads the log then finds its last line.
 				// A log that could not be written does not keep the run from ending.
 				await finished(log).catch(() => undefined);

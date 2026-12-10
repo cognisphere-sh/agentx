@@ -89,11 +89,11 @@ test("each skill is a section of its own with its version, read again on every r
 		["composio", 5],
 		["db", 5],
 		["knowledge", 2],
-		["pages", 7],
+		["pages", 8],
 		["routing", 5],
 		["schedules", 9],
 		["telegram", 7],
-		["webhooks", 14],
+		["webhooks", 16],
 		["workflows", 13],
 	]) {
 		assert.match(prompt, new RegExp(`<agentx-skill-${skill}>\\nname: ${skill}\\nversion: ${version}\\n`));

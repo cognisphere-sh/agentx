@@ -37,7 +37,8 @@ The context is all a service is given:
 | `config` | Its entry under `services` in [`agentx.json`](../runtime.md#agentxjson), with `agents`, each agent's block for it ([below](#an-agents-blocks)), and the value of each `"$NAME"`; `{}` when `services` does not list it. The service checks it |
 | `agents` | The agents the coordinator runs: each one's name, directory and storage folder |
 | `storage` | `agentx/storage/`, where it keeps what is the project's, in a file whose name starts with a dot |
-| `publicUrl` | The project's address from outside, when it has one: the web app's, with a service's routes at `<publicUrl>/agentx/services/<name>/` |
+| `publicUrl` | The project's address from outside, when it has one: the web app's |
+| `routesUrl` | With `publicUrl`, the service's own routes from outside, `<publicUrl>/agentx/services/<name>`, for a URL it gives out |
 | `database` | The web app's database's `postgres://` URL, password and all, when it is Postgres ([the web app's database](#the-web-apps-database)). Only agentx's own services get it, not a project's |
 | `webUrl` | The web app's address on this machine, `http://127.0.0.1:<port>`, at its [port](../../cli.md#ports) |
 | `webSecret` | The secret the web app takes from the coordinator, as in [`.api.json`](../runtime.md#the-api-server), which the [api service](api.md#the-web-api) sends with an agent's call to the web app. Only agentx's own services get it, not a project's |

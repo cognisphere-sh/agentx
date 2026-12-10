@@ -15,6 +15,15 @@ export type Verify = AuthScheme & {
 	signed?: string;
 };
 
+/** The files a webhook takes, in a multipart form: of the content types `types`, such as `image/*`, in a request of `maxMB` at most, its files together. */
+export interface Files {
+	types: string[];
+	maxMB: number;
+}
+
+/** The largest request a webhook that takes files may set, in MB: agentx serve holds the whole body. */
+export const filesCeilingMB = 25;
+
 /** What a webhook answers: a fixed status and JSON body, or the value of a field of the JSON body (`body.<field>`) or of the query (`query.<name>`), as text, for a handshake. */
 export type Respond = { status?: number; body?: unknown } | { echo: string };
 
@@ -28,6 +37,8 @@ export interface HookSettings {
 	description: string;
 	verify?: Verify;
 	respond?: Respond;
+	/** Whether it takes files, and which; without it, none. */
+	files?: Files;
 }
 
 /** The agent's webhooks by name, as its file holds them: an edit by hand may leave a field out. */
@@ -64,14 +75,31 @@ export function usableHook(hooks: Hooks, name: string): HookSettings | undefined
 	return typeof hook === "object" && hook !== null && !Array.isArray(hook) ? (hook as HookSettings) : undefined;
 }
 
+/** `hook` with its `verify`, `respond` and `files` checked, once for a request. Throws what is wrong with one, as after an edit by hand. */
+export function checkedHook(hook: HookSettings): HookSettings {
+	const checked = { ...hook };
+	const check = <T>(key: "verify" | "respond" | "files", parse: (value: unknown) => T): T => {
+		try {
+			return parse(hook[key]);
+		} catch (error) {
+			throw new Error(`its "${key}" is wrong: ${(error as Error).message}`);
+		}
+	};
+	if (hook.verify !== undefined) checked.verify = check("verify", verifyOf);
+	if (hook.respond !== undefined) checked.respond = check("respond", respondOf);
+	if (hook.files !== undefined) checked.files = check("files", filesOf);
+	return checked;
+}
+
 /**
- * The hook `name` of `hooks` when a page may call it; else why not: `missing`, or `verify`, as a hook that checks a signing secret takes an outside
- * service's signed calls, whose events a page must never be able to make.
+ * The hook `name` of `hooks`, checked, when a page may call it; else why not: `missing`, or `verify`, as a hook that checks a signing secret takes an
+ * outside service's signed calls, whose events a page must never be able to make. Throws what is wrong with its settings.
  */
 export function pageHook(hooks: Hooks, name: string): HookSettings | "missing" | "verify" {
 	const hook = usableHook(hooks, name);
 	if (hook === undefined) return "missing";
-	return hook.verify === undefined ? hook : "verify";
+	const checked = checkedHook(hook);
+	return checked.verify === undefined ? checked : "verify";
 }
 
 /** The token of the hook `name` of `agent` on this machine, when it has one. */
@@ -116,6 +144,22 @@ export function respondOf(value: unknown): Respond {
 	if (status !== undefined && (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299)) throw new Error('"status" is a number from 200 to 299.');
 	if (status === undefined && body === undefined) throw new Error('it needs "status", "body" or "echo".');
 	return { status: status as number | undefined, body };
+}
+
+/** The `files` that `value` gives, `maxMB` 10 when it has none. Throws what is wrong with it. */
+export function filesOf(value: unknown): Files {
+	const { types, maxMB = 10 } = fields(value);
+	const type = /^([a-z0-9][\w.+-]*\/([a-z0-9][\w.+-]*|\*)|\*\/\*)$/;
+	if (!Array.isArray(types) || types.length === 0 || !types.every((one) => typeof one === "string" && type.test(one.toLowerCase())))
+		throw new Error('"types" is a list of the content types it takes, such as "application/pdf" or "image/*", or ["*/*"] for any.');
+	if (typeof maxMB !== "number" || !(maxMB > 0) || maxMB > filesCeilingMB) throw new Error(`"maxMB" is the largest request, its files together, in MB: more than 0, ${filesCeilingMB} at most.`);
+	return { types: types.map((one: string) => one.toLowerCase()), maxMB };
+}
+
+/** Whether `files` takes a file of the content type `type`, as its sender gives it; a part sent with none is `text/plain`, as a form's rules say. */
+export function takes(files: Files, type: string): boolean {
+	const given = type.split(";")[0].trim().toLowerCase();
+	return files.types.some((one) => one === "*/*" || one === given || (one.endsWith("/*") && given.startsWith(one.slice(0, -1))));
 }
 
 /** Makes the hook `name` with `settings`, or gives them to the one of that name, in the agent's file. Its token is `issueHook`'s. */

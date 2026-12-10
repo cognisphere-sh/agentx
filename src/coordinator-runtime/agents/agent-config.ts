@@ -7,8 +7,8 @@ import { chmodSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AgentConfig, agentConfigFile, type RunnerLimits, storageOf } from "../../contract/agent-config.js";
-import { isObject, publicUrl, resolved } from "../project/config-values.js";
-import { type AgentEntry, agentXOf, canSendTo, configFile, publicUrlVariable } from "../project/project-config.js";
+import { isObject, resolved } from "../project/config-values.js";
+import { type AgentEntry, agentXOf, canSendTo, configFile } from "../project/project-config.js";
 import type { ServiceAgent } from "./agent.js";
 
 // The commands of agentx's own dependencies, where pnpm links them: `agent-browser`, the browser agentx pins.
@@ -30,20 +30,17 @@ export function writeAgentConfig(agent: ServiceAgent, url: string, token: string
 /**
  * The variables of agent.json for the agent in `agentRoot`: `own`, the agent's `env` in agentx.json, then agentx's, which win. The project's commands and
  * agentx's come first on the PATH, so `agentx` and `agent-browser` are the pinned ones. Pi's agent directory is the project's agentx/.pi: one login
- * and one Pi state for all its agents. `AGENTX_AGENT` names the agent, so that the commands for people refuse inside one. `AGENTX_PUBLIC_URL` is the
- * project's address, the web app's, when it has one, for a command that makes a link. The `AGENT_BROWSER_`
+ * and one Pi state for all its agents. `AGENTX_AGENT` names the agent, so that the commands for people refuse inside one. The `AGENT_BROWSER_`
  * variables make `agent-browser` the agent's own browser: one Chrome profile, in its storage, so a sign-in lasts.
  */
 export function agentEnv(agentRoot: string, own: Record<string, string> = {}): Record<string, string> {
 	const agentX = agentXOf(agentRoot);
 	const browser = join(storageOf(agentRoot), "workspace", "browser");
-	const url = publicUrl(agentX);
 	return {
 		...own,
 		PATH: [join(agentX, "node_modules", ".bin"), pinnedCommands, process.env.PATH].filter(Boolean).join(delimiter),
 		PI_CODING_AGENT_DIR: join(agentX, ".pi"),
 		AGENTX_AGENT: basename(agentRoot),
-		...(url === undefined ? {} : { [publicUrlVariable]: url }),
 		// agent-browser keeps its sockets in ~/.agent-browser/namespaces/<namespace>/, as a socket path in storage/ would be too long: one per agent,
 		// so two agents, also of two projects, never share a browser.
 		AGENT_BROWSER_NAMESPACE: `agentx-${createHash("sha256").update(realpathSync(agentRoot)).digest("hex").slice(0, 12)}`,

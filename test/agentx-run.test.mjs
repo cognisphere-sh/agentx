@@ -170,7 +170,7 @@ test("a workflow gets its event, with its content and metadata as parameters, lo
 	await reach("done", id, bare);
 	const log = (eventId) => readFileSync(join(project.agent, "storage", "workspace", "workflow-logs", "ok", `${eventId}.log`), "utf8");
 	// Between agentx's own first and last lines, what the script printed.
-	const stamp = "\\[agentx\\] \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z";
+	const stamp = "\\[agentx\\] \\w+day \\d{4}-\\d\\d-\\d\\d [\\d:]+ GMT\\S*";
 	assert.match(log(id), new RegExp(`^${stamp} start: workflow ok, event ${id}\nparams \\{"invoice": "4411"\\} january\n${stamp} done after \\d+\\.\\d s\n$`));
 	assert.match(log(bare), new RegExp(`^${stamp} start: workflow ok, event ${bare}\nparams  march\n${stamp} done after \\d+\\.\\d s\n$`));
 	const note = await until(() => events(project.agent).find((found) => found.content === "note from ok"));
@@ -199,7 +199,7 @@ test("a failed run is failed once and reported to main with its log, and a run p
 	assert.equal(report.doNotSteer, true);
 	assert.equal(report.metadata.source, "workflow.broken");
 	assert.match(report.content, new RegExp(`^Workflow \`broken\` failed on event \`${broken}\`: broken on purpose\n\nIts log: \`storage/workspace/workflow-logs/broken/${broken}\\.log\``));
-	assert.match(readFileSync(join(project.agent, "storage", "workspace", "workflow-logs", "broken", `${broken}.log`), "utf8"), /start: workflow broken, [^]*about to fail\n[^]*broken on purpose[^]*\n\[agentx\] \S+ failed after \d+\.\d s: broken on purpose\n$/);
+	assert.match(readFileSync(join(project.agent, "storage", "workspace", "workflow-logs", "broken", `${broken}.log`), "utf8"), /start: workflow broken, [^]*about to fail\n[^]*broken on purpose[^]*\n\[agentx\] .+ failed after \d+\.\d s: broken on purpose\n$/);
 	await until(() => events(project.agent).some((found) => found.content.includes(`failed on event \`${slow}\``)));
 	await reach("done", report.id);
 });

@@ -13,7 +13,6 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 
 | Task | Type | Priority | Status |
 |---|---|---|---|
-| [A page sends files to a webhook, and the agent gets them in the event's folder](backlog/page-file-uploads.md) | feature | none | idea |
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
 
 ## Done
@@ -24,6 +23,8 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | [The web app and the services that share its database run on SQLite or on Postgres, and grant apps and pages to users as well as groups](done/2-postgres.md) | feature | 2026-12-08 |
 | [Each agent's settings for each service sit in the agent's own block of agentx.json](done/3-agent-service-blocks.md) | feature | 2026-12-08 |
 | [Agents work with the web app at the level agentx.json gives each one, from reading the whole database to the app's named operations and API routes](done/4-web-app-access.md) | feature | 2026-12-09 |
+| [A webhook takes files, as a multipart form, when the agent turns it on for that webhook, with its size and types](done/5-webhook-files.md) | feature | 2026-12-10 |
+| [A page sends a form with files to a webhook, and the agent gets them in the event's folder](done/6-page-file-uploads.md) | feature | 2026-12-10 |
 
 ## A task file
 

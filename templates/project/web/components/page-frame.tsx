@@ -4,7 +4,18 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { shownTheme, subscribeTheme } from "./theme-toggle.tsx";
 
-type Message = { agentx?: unknown; id?: unknown; name?: unknown; data?: unknown; height?: unknown };
+type Message = { agentx?: unknown; id?: unknown; name?: unknown; data?: unknown; form?: unknown; height?: unknown };
+
+// A form's entries as the frame posts them: each a field's name and its text or file.
+function formOf(entries: unknown): FormData | undefined {
+	if (!Array.isArray(entries)) return undefined;
+	const form = new FormData();
+	for (const entry of entries) {
+		if (!Array.isArray(entry) || typeof entry[0] !== "string" || !(typeof entry[1] === "string" || entry[1] instanceof File)) return undefined;
+		form.append(entry[0], entry[1]);
+	}
+	return form;
+}
 
 // The shell's frame-src header, which keeps the frame from going elsewhere, comes with the document. A page reached by a link
 // within the app is in a document loaded at another path, without it: such a page is loaded anew instead of shown.
@@ -32,13 +43,18 @@ export function PageFrame({ pageId, title, doc }: { pageId: string; title: strin
 		const post = (message: object) => ref.current?.contentWindow?.postMessage(message, "*");
 		const postTheme = () => post({ agentx: "theme", theme: shownTheme() });
 
-		async function callWebhook(id: unknown, name: unknown, data: unknown) {
+		async function callWebhook(id: unknown, name: unknown, data: unknown, entries: unknown) {
 			let reply: { ok?: boolean; event?: string; error?: string };
+			let form: FormData | undefined;
+			if (entries !== undefined) {
+				form = formOf(entries);
+				if (!form) return post({ agentx: "answer", id, ok: false, error: "The form's fields are not text and files." });
+			}
 			try {
-				const response = await fetch(`/api/pages/${encodeURIComponent(pageId)}/webhook`, {
+				// A form as multipart, which the browser makes with its files; anything else as JSON.
+				const response = await fetch(`/api/pages/${encodeURIComponent(pageId)}/webhook${form ? `?name=${encodeURIComponent(String(name))}` : ""}`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ name, data }),
+					...(form ? { body: form } : { headers: { "content-type": "application/json" }, body: JSON.stringify({ name, data }) }),
 				});
 				reply = (await response.json().catch(() => ({ error: `The app answered ${response.status}.` }))) as typeof reply;
 			} catch {
@@ -53,7 +69,7 @@ export function PageFrame({ pageId, title, doc }: { pageId: string; title: strin
 			const message = event.data as Message;
 			if (message.agentx === "ready") postTheme();
 			if (message.agentx === "height" && typeof message.height === "number") setHeight(Math.min(Math.max(message.height, 120), 100_000));
-			if (message.agentx === "webhook") void callWebhook(message.id, message.name, message.data);
+			if (message.agentx === "webhook") void callWebhook(message.id, message.name, message.data, message.form);
 		}
 
 		addEventListener("message", onMessage);

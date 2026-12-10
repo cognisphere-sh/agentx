@@ -45,15 +45,16 @@ export function bucketPublicUrl(): string | undefined {
 }
 
 /** POSTs a JSON body to a route of agentx serve, such as "services/bucket/web/list", and answers its JSON. */
-export async function callCoordinator<T>(route: string, body: object): Promise<T> {
+export function callCoordinator<T>(route: string, body: object): Promise<T> {
+	return postToCoordinator<T>(route, JSON.stringify(body), { "content-type": "application/json" });
+}
+
+/** POSTs `body` as it is, with `headers`, such as a page's form, to a route of agentx serve, and answers its JSON. */
+export async function postToCoordinator<T>(route: string, body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string>): Promise<T> {
 	const { url, token } = address();
 	let response: Response;
 	try {
-		response = await fetch(`${url}/${route}`, {
-			method: "POST",
-			headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-			body: JSON.stringify(body),
-		});
+		response = await fetch(`${url}/${route}`, { method: "POST", headers: { ...headers, authorization: `Bearer ${token}` }, body });
 	} catch (error) {
 		throw new Error(`agentx serve does not answer at ${url}: is it running?`, { cause: error });
 	}
