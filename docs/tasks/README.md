@@ -13,9 +13,6 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 
 | Task | Type | Priority | Status |
 |---|---|---|---|
-| [The web app and the services that share its database run on SQLite or on Postgres, and grant apps and pages to users as well as groups](backlog/postgres.md) | feature | medium | in-progress |
-| [Each agent's settings for each service sit in the agent's own block of agentx.json](backlog/agent-service-blocks.md) | feature | medium | in-progress |
-| [Agents work with the web app at the level agentx.json gives each one, from reading the whole database to the app's named operations and API routes](backlog/web-app-access.md) | feature | medium | in-progress |
 | [Back up a server's storage with restic, uploading only what changed and encrypted](backlog/restic-backups.md) | feature | none | idea |
 
 ## Done
@@ -23,6 +20,9 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | Task | Type | Done |
 |---|---|---|
 | [The web app starts with sign-in, an app launcher and a Settings app, on a database the agents share](done/1-web-auth-and-db.md) | feature | 2026-12-08 |
+| [The web app and the services that share its database run on SQLite or on Postgres, and grant apps and pages to users as well as groups](done/2-postgres.md) | feature | 2026-12-08 |
+| [Each agent's settings for each service sit in the agent's own block of agentx.json](done/3-agent-service-blocks.md) | feature | 2026-12-08 |
+| [Agents work with the web app at the level agentx.json gives each one, from reading the whole database to the app's named operations and API routes](done/4-web-app-access.md) | feature | 2026-12-09 |
 
 ## A task file
 
