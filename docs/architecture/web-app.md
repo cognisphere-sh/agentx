@@ -86,7 +86,7 @@ export async function completeTask(taskId: number, caller: Caller) {
 - **`run(input, caller)`** is async, and its value is the answer, as JSON. `caller` is the agent that calls ([an API route for agents](#an-api-route-for-agents)). Its writes are one `db.transaction()`, all or none, with no `await` inside ([the database](#the-database)).
 - **A check and its write stay one step** as a conditional write with its `expect`, such as the `UPDATE` above with `{ changes: 1 }`: no one changes the row between them. A failed check undoes the transaction and answers 422, naming the statement.
 - **A refusal** is `throw new OperationError("<why>")`, which answers 422 with its message. Any other error answers 500, and the log says why.
-- **An agent** lists the operations its `paths` grant with `GET ops`, and calls one with its input as the body. `agentx.json` grants them to it as paths, such as `"ops/tracker/*"` ([the web API](coordinator-runtime/services/api.md#the-web-api)).
+- **An agent** lists the operations it may call with `GET ops`, and calls one with its input as the body. `agentx.json` grants them to it as paths, such as `"ops/tracker/*"` ([the web API](coordinator-runtime/services/api.md#the-web-api)).
 
 ### An API route for agents
 

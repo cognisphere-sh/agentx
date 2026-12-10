@@ -1429,11 +1429,12 @@ test("api: the web API calls the web app's /api routes at ports.web, for the age
 	const origin = `http://127.0.0.1:${web.address().port}`;
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
+	const d = addAgent(project, "d");
 	// Named after a key every object has: agentx init-agent lists it, and it finds nothing that is not its own.
 	const c = addAgent(project, "constructor");
 	assert.equal(readConfig(project).agents.constructor.description, "");
 	const api = { web: {}, shop: { baseUrl: `${origin}/shop`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
-	const blocks = { main: { api: { web: { paths: ["ops", "ops/tracker/*", "items"] }, shop: {} } }, b: { api: { web: { methods: ["GET"] } } } };
+	const blocks = { main: { api: { web: { paths: ["ops", "ops/tracker/*", "items"] }, shop: {} } }, b: { api: { web: { methods: ["GET"] } } }, d: { api: { web: { methods: ["GET", "POST"] } } } };
 	editConfig(project, (config) => withServices({ ...config, ports: { agents: 3100, web: web.address().port } }, { api }, blocks));
 	await serve(t, project, "API_SECRET_SHOP=tok\n");
 	const { secret } = JSON.parse(readFileSync(join(projectRoot(project), "agentx", "storage", "web", ".api.json"), "utf8"));
@@ -1449,9 +1450,11 @@ test("api: the web API calls the web app's /api routes at ports.web, for the age
 	// The web app's refusal is the answer, as it gave it.
 	assert.deepEqual(await call(project.agent, "web", { path: "ops/tracker/refused", body: {} }), { status: 422, body: { error: "The task is done already." } });
 
-	// Its operations: those its paths grant; every one for an agent without paths; none when the answer is not a list of them.
+	// Its operations: those its paths grant; every one for an agent without paths; none for one without POST, which runs them; none when the answer is
+	// not a list of them.
 	assert.deepEqual(await call(project.agent, "web", { path: "ops" }), { status: 200, body: { operations: [listing.operations[0]] } });
-	assert.deepEqual((await call(b, "web", { path: "ops" })).body.operations.map(({ name }) => name), ["tracker/complete_task", "billing/refund"]);
+	assert.deepEqual((await call(d, "web", { path: "ops" })).body.operations.map(({ name }) => name), ["tracker/complete_task", "billing/refund"]);
+	assert.deepEqual(await call(b, "web", { path: "ops" }), { status: 200, body: { operations: [] } });
 	listing = [{ name: "billing/refund" }];
 	assert.deepEqual(await call(project.agent, "web", { path: "ops" }), { status: 200, body: { operations: [] } });
 
