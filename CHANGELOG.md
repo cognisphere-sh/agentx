@@ -13,6 +13,16 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+### Added
+
+### Changed
+
+### Fixed
+
+## 0.1.8 - 2026-12-10
+
+### Breaking Changes
+
 - agentx serve's routes are below `/agentx/` of the project's address, such as `<publicUrl>/agentx/services/webhooks/…`, and the rest of that address is the web app's. On a server, run `agentx server setup` again, so Caddy sends `/agentx/*` to agentx serve; until then Telegram's messages, Composio's triggers and webhooks do not arrive. Telegram bots and Composio's webhook are registered at the new address when agentx serve starts; each agent hears its webhooks' new URLs, and the outside services that call them must be given those ([runtime](docs/architecture/coordinator-runtime/runtime.md)). ([#30](https://github.com/cognisphere-sh/agentx/pull/30))
 - An agent's prompt names the web app's address and the developer's Telegram chat from its `promptVars`, no longer from its `env`: in each agent's entry of `agentx.json`, add `"promptVars": { "webAppUrl": "$AGENTX_PUBLIC_URL", "developerChat": "$TELEGRAM_DEVELOPER_CHAT_ID" }`, and take `TELEGRAM_DEVELOPER_CHAT_ID` out of its `env` ([values](docs/architecture/agent-runtime/pi-package.md#system-prompt)). ([#30](https://github.com/cognisphere-sh/agentx/pull/30))
 - A page's calls to a webhook carry the call in a header, and a page may pass a form: `upgrade-project` does not touch `web/`, so copy from agentx's template `web/` its `lib/page-document.ts`, `lib/coordinator.ts`, `components/page-frame.tsx` and `app/api/pages/[id]/webhook/route.ts`, and `allowedDevOrigins` in `next.config.ts`, which lets `agentx dev`'s tunnel open the web app; until then a page's webhook calls fail ([an agent's page](docs/architecture/web-app.md#an-agents-page)). ([#30](https://github.com/cognisphere-sh/agentx/pull/30))
