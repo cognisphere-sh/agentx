@@ -11,8 +11,8 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { agentFolders, agentIn, agentxPath, configFile, isWebName, publicUrlVariable, type ProjectConfig, projectConfig, webStorage } from "./project/project-config.js";
 import type { ServiceAgent } from "./agents/agent.js";
-import type { ProjectModels } from "../contract/agent-config.js";
-import { writeAgentConfig } from "./agents/agent-config.js";
+import type { AgentConfig, ProjectModels } from "../contract/agent-config.js";
+import { agentConfig, writeAgentConfig } from "./agents/agent-config.js";
 import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
 import { AgentManager } from "./agents/agent-manager.js";
 import { deliverEvent } from "./agents/deliver-event.js";
@@ -41,15 +41,15 @@ export class Coordinator {
 	// Every route of the API, the coordinator's and the services', set at start.
 	private routes: Route[] = [];
 	private stopping: Promise<void> | undefined;
-	// The project's models, which the agents get in their agent.json, and Settings › Models' routes, which change them.
-	private models: ProjectModels | undefined;
+	// Settings › Models' routes, which change the project's models.
 	private readonly modelSettings: ReturnType<typeof modelRoutes>;
-	// What the agents' agent.json is written from, kept from the start, so a change of the models writes it again.
-	private agentConfigs: (() => void) | undefined;
+	// The agents' agent.json, as written at start, so a change of the models writes them again with it.
+	private agentConfigs: { agent: ServiceAgent; config: AgentConfig }[] = [];
 
 	/** `builtIn` is agentx's services; a test gives its own. */
 	constructor(
-		private readonly agentX: string,
+		/** The project's agentx/ folder. */
+		readonly agentX: string,
 		private readonly builtIn: Record<string, ServiceClass> = builtInServices,
 	) {
 		const config = (this.config = projectConfig(agentX));
@@ -78,7 +78,6 @@ export class Coordinator {
 		if (this.serviceConfig !== services) console.error(`${configFile(agentX)}: "services" must be an object; the services start without their config.`);
 		for (const why of blocksNotRead(config)) console.error(why);
 		this.publicUrl = publicUrl(agentX);
-		this.models = projectModels(agentX);
 		this.modelSettings = modelRoutes(agentX, (models) => this.giveModels(models));
 		if (config.publicUrl !== undefined && typeof config.publicUrl !== "string") console.error(`${configFile(agentX)}: "publicUrl" must be a URL, as text; it is left out.`);
 	}
@@ -110,18 +109,16 @@ export class Coordinator {
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage. "$AGENTX_PUBLIC_URL" in an
 		// agent's env or promptVars is the project's address as the coordinator has it, publicUrl given as a URL too.
 		const agentValues = this.publicUrl === undefined ? values : { ...values, [publicUrlVariable]: this.publicUrl };
-		this.agentConfigs = () => {
-			for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], agentValues, this.models);
-		};
-		this.agentConfigs();
+		const models = projectModels(this.agentX);
+		this.agentConfigs = tokens.map(({ agent, token }) => ({ agent, config: agentConfig(agent, url, token, this.config.agents[agent.name], agentValues, models) }));
+		for (const { agent, config } of this.agentConfigs) writeAgentConfig(agent, config);
 		for (const agent of this.agents) agent.start();
 		return url;
 	}
 
 	// The project's models changed, from Settings: each agent's next Pi process runs on them, as it reads them from its agent.json.
 	private giveModels(models: ProjectModels): void {
-		this.models = models;
-		this.agentConfigs?.();
+		for (const { agent, config } of this.agentConfigs) writeAgentConfig(agent, { ...config, models });
 	}
 
 	// The agents as a service knows them.

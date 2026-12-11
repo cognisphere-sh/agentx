@@ -9,7 +9,7 @@ The code is `src/coordinator-runtime/`.
 | Part | Does | Doc |
 |---|---|---|
 | `coordinator.ts` | Reads the config, starts and stops the other parts, and has the coordinator's own routes. The only file that knows them all | this file |
-| `project/` | Reads `agentx.json` and the values it names | [below](#agentxjson) |
+| `project/` | Reads `agentx.json` and the values it names, and writes files only the coordinator's user may read | [below](#agentxjson) |
 | `agents/` | Keeps the agents running and writes into their storage | [agents](agents.md) |
 | `models/` | The project's logins to model providers and the models agents run on, which the web app's Settings changes | [below](#models-and-logins) |
 | `api-server.ts` | The one HTTP server | [below](#the-api-server) |

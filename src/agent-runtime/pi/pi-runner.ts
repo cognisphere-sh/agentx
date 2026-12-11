@@ -39,13 +39,28 @@ export function sessionFlags(agentRoot: string, threadId: string): string[] {
 	return ["-nc", "--approve", "-e", piPackage, "--session-dir", threadFolder(agentRoot, threadId), "--continue", "--mode", "rpc"];
 }
 
-/** The agent's own model, `<provider>/<model id>`: `defaultProvider` and `defaultModel` in its .pi/settings.json; undefined when it names none, or the file cannot be read. */
-export function ownModel(agentRoot: string): string | undefined {
+/**
+ * The agent's own provider and model id as Pi takes them: `defaultProvider` and `defaultModel` in its .pi/settings.json, else in the settings.json of
+ * Pi's agent directory `piDir`, the project's, key by key. A file that cannot be read names none: Pi says what is wrong with it when the agent runs.
+ */
+export function ownSettings(agentRoot: string, piDir: string): { provider?: string; id?: string } {
+	const files = [join(agentRoot, ".pi", "settings.json"), join(piDir, "settings.json")].map(settingsIn);
+	const first = (key: string) => files.map((settings) => settings[key]).find((value): value is string => typeof value === "string" && value !== "");
+	return { provider: first("defaultProvider"), id: first("defaultModel") };
+}
+
+/** The agent's own model, `<provider>/<model id>`, from ownSettings; undefined when its settings name no provider or no model. */
+export function ownModel(agentRoot: string, piDir: string): string | undefined {
+	const { provider, id } = ownSettings(agentRoot, piDir);
+	return provider === undefined || id === undefined ? undefined : `${provider}/${id}`;
+}
+
+// The Pi settings file `file`, as an object; empty when it is missing or is not JSON.
+function settingsIn(file: string): Record<string, unknown> {
 	try {
-		const { defaultProvider, defaultModel } = JSON.parse(readFileSync(join(agentRoot, ".pi", "settings.json"), "utf8")) as Record<string, unknown>;
-		return typeof defaultProvider === "string" && defaultProvider !== "" && typeof defaultModel === "string" && defaultModel !== "" ? `${defaultProvider}/${defaultModel}` : undefined;
+		return { ...(JSON.parse(readFileSync(file, "utf8")) as object) } as Record<string, unknown>;
 	} catch {
-		return undefined;
+		return {};
 	}
 }
 
@@ -55,10 +70,11 @@ export function ownModel(agentRoot: string): string | undefined {
  * model a session it continues was on. `fallback` says the agent's own model is not enabled, so the default is used.
  */
 export function modelFlags(agentRoot: string): { flags: string[]; fallback?: string } {
-	const { models } = readAgentConfig(agentRoot);
-	const own = ownModel(agentRoot);
+	const { models, env } = readAgentConfig(agentRoot);
+	if (models === undefined) return { flags: [] };
+	const own = ownModel(agentRoot, env.PI_CODING_AGENT_DIR ?? "");
 	const run = modelToRun(own, models);
-	const parts = models === undefined || run === undefined ? undefined : splitModel(run);
+	const parts = splitModel(run);
 	if (parts === undefined) return { flags: [] };
 	const fallback = run === own ? undefined : `${own === undefined ? "The agent names no model" : `The project does not enable ${own}`}, so it runs on the default, ${run}.`;
 	return { flags: ["--provider", parts.provider, "--model", parts.id], fallback };

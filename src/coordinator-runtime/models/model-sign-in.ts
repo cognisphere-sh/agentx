@@ -14,8 +14,8 @@ type PiStep = Parameters<Interaction["notify"]>[0];
 /** How a provider is signed in to: with an account, or with a key. */
 export type SignInMethod = "oauth" | "api_key";
 
-/** A question of Pi's that waits for the person, by its number in this sign-in. */
-export type SignInPrompt = { id: number } & Omit<PiPrompt, "signal">;
+// A question of Pi's that waits for the person, by its number in this sign-in; each kind keeps its own fields, such as a choice's options.
+type SignInPrompt = { id: number } & (PiPrompt extends infer Kind ? (Kind extends unknown ? Omit<Kind, "signal"> : never) : never);
 
 /** A sign-in as the web app shows it. It never holds what the person answered, such as a key. */
 export interface SignInState {
@@ -38,7 +38,8 @@ const stepMs = 5_000;
 interface Running {
 	state: SignInState;
 	abort: AbortController;
-	waiting?: { id: number; options?: string[]; resolve: (value: string) => void; reject: (reason: Error) => void };
+	// How to answer state.prompt, while there is one.
+	waiting?: { resolve: (value: string) => void; reject: (reason: Error) => void };
 	prompts: number;
 	idle: NodeJS.Timeout;
 	// Called when the state changes, for those waiting to see it.
@@ -83,8 +84,7 @@ export class ModelSignIn {
 			},
 		).finally(() => {
 			clearTimeout(running.idle);
-			running.waiting = undefined;
-			delete running.state.prompt;
+			clearPrompt(running);
 			changed();
 		});
 		await this.nextStep(running);
@@ -95,13 +95,13 @@ export class ModelSignIn {
 	async answer(prompt: number, value: string): Promise<SignInState> {
 		const running = this.current;
 		const waiting = running?.waiting;
-		if (running === undefined || waiting === undefined || waiting.id !== prompt) throw new Error("This sign-in no longer waits for that answer: look at it again.");
+		const asked = running?.state.prompt;
+		if (running === undefined || waiting === undefined || asked?.id !== prompt) throw new Error("This sign-in no longer waits for that answer: look at it again.");
 		if (value.trim() === "") throw new Error("Give an answer.");
-		if (waiting.options !== undefined && !waiting.options.includes(value)) throw new Error("Pick one of the choices.");
+		if (asked.type === "select" && !asked.options.some((option) => option.id === value)) throw new Error("Pick one of the choices.");
 		clearTimeout(running.idle);
 		running.idle = this.idleTimer();
-		running.waiting = undefined;
-		delete running.state.prompt;
+		clearPrompt(running);
 		const next = this.nextStep(running);
 		waiting.resolve(value.trim());
 		await next;
@@ -121,15 +121,14 @@ export class ModelSignIn {
 		const { signal, ...shown } = prompt;
 		const id = ++running.prompts;
 		return new Promise<string>((resolve, reject) => {
-			running.waiting = { id, options: prompt.type === "select" ? prompt.options.map((option) => option.id) : undefined, resolve, reject };
+			running.waiting = { resolve, reject };
 			running.state.prompt = { id, ...shown };
 			changed();
 			signal?.addEventListener(
 				"abort",
 				() => {
-					if (running.waiting?.id !== id) return;
-					running.waiting = undefined;
-					delete running.state.prompt;
+					if (running.state.prompt?.id !== id) return;
+					clearPrompt(running);
 					changed();
 					reject(new Error("Pi no longer waits for this answer."));
 				},
@@ -151,4 +150,10 @@ export class ModelSignIn {
 		timer.unref();
 		return timer;
 	}
+}
+
+// Takes Pi's question away, answered or not.
+function clearPrompt(running: Running): void {
+	running.waiting = undefined;
+	delete running.state.prompt;
 }

@@ -1,6 +1,7 @@
 "use client";
 // The default model: one of those enabled, on which an agent runs when the project does not enable its own.
 import { useState, useTransition } from "react";
+import { Status } from "../../../components/form.tsx";
 import { makeDefault } from "./actions.ts";
 import type { Provider } from "./models.ts";
 
@@ -21,7 +22,7 @@ export function DefaultModel({ providers, enabled, fallback }: { providers: Prov
 					Default model
 				</h2>
 				<p className="caption">
-					{enabled.length === 0
+					{fallback === null
 						? "No model is enabled, so each agent runs on its own. Enable models in a provider below: the first is the default."
 						: `An agent whose own model is not one of the ${enabled.length} enabled runs on this one. A change reaches each agent's next session, and is saved in agentx.json: on a server, commit it.`}
 				</p>
@@ -48,11 +49,7 @@ export function DefaultModel({ providers, enabled, fallback }: { providers: Prov
 					</select>
 				</div>
 			)}
-			{error && (
-				<p className="alert" role="alert">
-					{error}
-				</p>
-			)}
+			<Status state={{ error }} />
 		</section>
 	);
 }

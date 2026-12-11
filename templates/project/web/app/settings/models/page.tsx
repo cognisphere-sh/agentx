@@ -1,6 +1,7 @@
 // Settings › Models: the project's logins to model providers, which every agent uses, and the models agents may run on, with the default: a
 // card per provider, which opens to its models.
 import type { Metadata } from "next";
+import { Status } from "../../../components/form.tsx";
 import { requireAdmin } from "../../../lib/access.ts";
 import { CoordinatorError, getFromCoordinator } from "../../../lib/coordinator.ts";
 import { DefaultModel } from "./default-model.tsx";
@@ -13,26 +14,18 @@ export const metadata: Metadata = { title: "Models" };
 /** The default model, then a card per provider with its models; or why agentx serve could not say. */
 export default async function ModelsPage() {
 	await requireAdmin();
-	let state: ModelsState;
-	try {
-		state = await getFromCoordinator<ModelsState>("models");
-	} catch (error) {
-		return (
-			<>
-				<Head />
-				<p className="alert" role="alert">
-					{error instanceof CoordinatorError ? error.reason : (error as Error).message}
-				</p>
-			</>
-		);
-	}
+	const state = await getFromCoordinator<ModelsState>("models").catch((error: Error) => (error instanceof CoordinatorError ? error.reason : error.message));
 	return (
 		<>
 			<Head />
-			<div className="stack">
-				<DefaultModel providers={state.providers} enabled={state.enabled} fallback={state.default} />
-				<Providers providers={state.providers} enabled={state.enabled} fallback={state.default} signIn={state.signIn} />
-			</div>
+			{typeof state === "string" ? (
+				<Status state={{ error: state }} />
+			) : (
+				<div className="stack">
+					<DefaultModel providers={state.providers} enabled={state.enabled} fallback={state.default} />
+					<Providers providers={state.providers} enabled={state.enabled} fallback={state.default} signIn={state.signIn} />
+				</div>
+			)}
 		</>
 	);
 }

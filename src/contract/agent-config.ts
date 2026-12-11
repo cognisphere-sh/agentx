@@ -33,23 +33,22 @@ export interface ProjectModels {
 	default: string;
 }
 
-/** The model an agent runs on, as `<provider>/<model id>`: its own, `own`, when the project enables it or sets no models, else the project's default. */
-export function modelToRun(own: string | undefined, models: ProjectModels | undefined): string | undefined {
-	if (models === undefined) return own;
+/** The model an agent runs on, as `<provider>/<model id>`, when the project sets its `models`: its own, `own`, when the project enables it, else the default. */
+export function modelToRun(own: string | undefined, models: ProjectModels): string {
 	return own !== undefined && models.enabled.includes(own) ? own : models.default;
 }
 
-/** A model's provider and id from `<provider>/<model id>`: the id may hold slashes, as OpenRouter's do, and a provider's never does. Undefined when it is not of that form. */
+/** A model's provider and id from `<provider>/<model id>`: the id may hold slashes, as OpenRouter's do, and a provider's never does. Undefined when it is not of that form, or holds a space. */
 export function splitModel(model: string): { provider: string; id: string } | undefined {
 	const slash = model.indexOf("/");
-	return slash > 0 && slash < model.length - 1 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : undefined;
+	return slash > 0 && slash < model.length - 1 && !/\s/.test(model) ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : undefined;
 }
 
 /** Whether `value` is a project's `models`: a list of `<provider>/<model id>`, with no space, and a default that is one of them. */
 export function isProjectModels(value: unknown): value is ProjectModels {
 	if (typeof value !== "object" || value === null) return false;
 	const { enabled, default: fallback } = value as Record<string, unknown>;
-	return Array.isArray(enabled) && enabled.every((model) => typeof model === "string" && !/\s/.test(model) && splitModel(model) !== undefined) && typeof fallback === "string" && enabled.includes(fallback);
+	return Array.isArray(enabled) && enabled.every((model) => typeof model === "string" && splitModel(model) !== undefined) && typeof fallback === "string" && enabled.includes(fallback);
 }
 
 /** The limits of an agent's process. */

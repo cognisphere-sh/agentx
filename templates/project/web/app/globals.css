@@ -771,7 +771,8 @@ input[type="checkbox"]:disabled {
 		display: flex;
 		gap: 2px;
 	}
-	.side-nav-item {
+	/* The bar's tabs; More's sheet keeps the sidebar's rows. */
+	.side-nav-list .side-nav-item {
 		flex: 1 1 0;
 		flex-direction: column;
 		justify-content: center;
@@ -781,24 +782,24 @@ input[type="checkbox"]:disabled {
 		padding: 4px 2px;
 		text-align: center;
 	}
-	.side-nav-item:hover,
-	.side-nav-item[aria-current="page"] {
+	.side-nav-list .side-nav-item:hover,
+	.side-nav-list .side-nav-item[aria-current="page"] {
 		background: none;
 	}
-	.side-nav-icon {
+	.side-nav-list .side-nav-icon {
 		width: 56px;
 		height: 30px;
 		border-radius: 999px;
 		background: none;
 	}
-	.side-nav-item[aria-current="page"] .side-nav-icon {
+	.side-nav-list .side-nav-item[aria-current="page"] .side-nav-icon {
 		background: var(--accent-soft);
 	}
-	.side-nav-label {
+	.side-nav-list .side-nav-label {
 		max-width: 100%;
 		font-size: 12px;
 	}
-	.side-nav-sub,
+	.side-nav-list .side-nav-sub,
 	.side-nav-toggle {
 		display: none;
 	}
@@ -821,35 +822,11 @@ input[type="checkbox"]:disabled {
 	.side-nav-more:not(:popover-open) {
 		display: none;
 	}
-	.side-nav-more .side-nav-item {
-		flex-direction: row;
-		justify-content: flex-start;
-		gap: 10px;
-		min-height: 44px;
-		padding: 0 8px;
-		text-align: left;
-	}
-	.side-nav-more .side-nav-item:hover {
-		background: var(--hover);
-	}
-	.side-nav-more .side-nav-icon {
-		width: 34px;
-		height: 34px;
-	}
-	.side-nav-more .side-nav-label {
-		font-size: 14px;
-	}
 	.side-nav-more .side-nav-who {
 		margin-bottom: 4px;
 		padding: 8px;
 		border-bottom: 1px solid var(--line);
 		border-radius: 0;
-	}
-	.side-nav-more .side-nav-who:hover {
-		background: none;
-	}
-	.side-nav-who .side-nav-sub {
-		display: block;
 	}
 	.side-nav:has(.side-nav-more:popover-open) .side-nav-more-button .side-nav-icon {
 		background: var(--accent-soft);

@@ -32,13 +32,13 @@ export function modelRoutes(agentX: string, changed: (models: ProjectModels) => 
 	const save = (models: ProjectModels): ApiResponse => {
 		saveProjectModels(agentX, models);
 		changed(models);
-		return { status: 200, body: { enabled: models.enabled, default: models.default } };
+		return { status: 200, body: models };
 	};
 
 	// The model a body names, `<provider>/<model id>`; or why not.
 	const modelOf = (body: Buffer): { model: string; provider: string; id: string } | string => {
 		const model = jsonBody(body)?.model;
-		const parts = typeof model === "string" && !/\s/.test(model) && model.length <= maxIdLength ? splitModel(model) : undefined;
+		const parts = typeof model === "string" && model.length <= maxIdLength ? splitModel(model) : undefined;
 		if (parts === undefined) return `"model" must be "<provider>/<model id>", with no space, ${maxIdLength} characters at most.`;
 		return { model: model as string, ...parts };
 	};
@@ -133,8 +133,7 @@ export function modelRoutes(agentX: string, changed: (models: ProjectModels) => 
 				const runtime = await piModels(agentX);
 				if (runtime.getProvider(asked.provider) === undefined) return refused(`Pi has no provider "${asked.provider}".`);
 				if (!runtime.getModels(asked.provider).some((model) => model.id === asked.id)) addModelId(agentX, asked.provider, asked.id);
-				const models = projectModels(agentX);
-				if (models === undefined) return save({ enabled: [asked.model], default: asked.model });
+				const models = projectModels(agentX) ?? { enabled: [], default: asked.model };
 				return save({ enabled: models.enabled.includes(asked.model) ? models.enabled : [...models.enabled, asked.model], default: models.default });
 			},
 		},

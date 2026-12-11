@@ -10,25 +10,22 @@ import { initialsOf, signOut } from "./account-menu.tsx";
 import { Icon, icons } from "./icon.tsx";
 import { useTheme } from "./theme-toggle.tsx";
 
-/** A section: its link, its name, a line on what it holds (in the open sidebar only), its icon, and the paths it marks. */
-export type SideNavItem = {
-	href: string;
-	label: string;
-	sub?: string;
-	icon: string;
-	/** Marked only at href itself, not under it. */
-	exact?: boolean;
-	/** Other paths, and the pages under them, that mark this section. */
-	also?: string[];
-};
+/** A section: its link, its name, a line on what it holds (in the open sidebar only), and its icon. It is marked at its link and below it. */
+export type SideNavItem = { href: string; label: string; sub?: string; icon: string };
 
-function under(path: string, href: string): boolean {
-	return path === href || path.startsWith(`${href}/`);
-}
-
-function active(path: string, item: SideNavItem): boolean {
-	if (item.exact) return path === item.href;
-	return under(path, item.href) || (item.also ?? []).some((href) => under(path, href));
+// A row's icon and its name, with a line below it when given.
+function Row({ icon, label, sub }: { icon: string; label: string; sub?: string }) {
+	return (
+		<>
+			<span className="side-nav-icon">
+				<Icon d={icon} size={18} />
+			</span>
+			<span className="side-nav-text">
+				<span className="side-nav-label">{label}</span>
+				{sub && <span className="side-nav-sub">{sub}</span>}
+			</span>
+		</>
+	);
 }
 
 /** The sections, named label for screen readers, the open one marked; the signed-in user; collapsed as the server read it. */
@@ -67,25 +64,14 @@ export function SideNav({
 						key={item.href}
 						href={item.href}
 						className="side-nav-item"
-						aria-current={active(path, item) ? "page" : undefined}
+						aria-current={path === item.href || path.startsWith(`${item.href}/`) ? "page" : undefined}
 						title={tip(item.label)}
 					>
-						<span className="side-nav-icon">
-							<Icon d={item.icon} size={18} />
-						</span>
-						<span className="side-nav-text">
-							<span className="side-nav-label">{item.label}</span>
-							{item.sub && <span className="side-nav-sub">{item.sub}</span>}
-						</span>
+						<Row icon={item.icon} label={item.label} sub={item.sub} />
 					</Link>
 				))}
 				<button type="button" className="side-nav-item side-nav-more-button" popoverTarget="side-nav-more">
-					<span className="side-nav-icon">
-						<Icon d={icons.more} size={18} />
-					</span>
-					<span className="side-nav-text">
-						<span className="side-nav-label">More</span>
-					</span>
+					<Row icon={icons.more} label="More" />
 				</button>
 			</div>
 			{/* The sidebar's bottom part; on a phone, a popover the browser closes on Escape or a tap outside. */}
@@ -100,12 +86,7 @@ export function SideNav({
 					</span>
 				</div>
 				<button type="button" className="side-nav-item" onClick={flipTheme} disabled={theme === null} title={tip(themeLabel)}>
-					<span className="side-nav-icon">
-						<Icon d={theme === "dark" ? icons.sun : icons.moon} size={18} />
-					</span>
-					<span className="side-nav-text">
-						<span className="side-nav-label">{themeLabel}</span>
-					</span>
+					<Row icon={theme === "dark" ? icons.sun : icons.moon} label={themeLabel} />
 				</button>
 				<button
 					type="button"
@@ -117,20 +98,10 @@ export function SideNav({
 					disabled={signingOut}
 					title={tip("Sign out")}
 				>
-					<span className="side-nav-icon">
-						<Icon d={icons.logout} size={18} />
-					</span>
-					<span className="side-nav-text">
-						<span className="side-nav-label">{signingOut ? "Signing out…" : "Sign out"}</span>
-					</span>
+					<Row icon={icons.logout} label={signingOut ? "Signing out…" : "Sign out"} />
 				</button>
 				<button type="button" className="side-nav-item side-nav-toggle" onClick={flip} aria-expanded={!collapsed} aria-label={toggle} title={toggle}>
-					<span className="side-nav-icon">
-						<Icon d={icons.collapse} size={18} />
-					</span>
-					<span className="side-nav-text">
-						<span className="side-nav-label">Collapse</span>
-					</span>
+					<Row icon={icons.collapse} label="Collapse" />
 				</button>
 			</div>
 		</nav>

@@ -2,6 +2,7 @@
 
 import { join } from "node:path";
 import { logInToModel, modelProvider } from "../model-login.js";
+import { projectModels } from "../../coordinator-runtime/models/project-models.js";
 import { agentFolders } from "../../coordinator-runtime/project/project-config.js";
 import { projectAgentX } from "../project.js";
 
@@ -13,7 +14,8 @@ export function login(cwd: string, args: string[]): number {
 	const agentX = projectAgentX(cwd);
 	const flags = args.filter((arg) => arg.startsWith("-"));
 	const named = args.filter((arg) => !arg.startsWith("-"));
-	const providers = named.length > 0 ? named : [...new Set(agentFolders(agentX).flatMap((agent) => modelProvider(join(agentX, "agents", agent)) ?? []))];
+	const models = named.length > 0 ? undefined : projectModels(agentX);
+	const providers = named.length > 0 ? named : [...new Set(agentFolders(agentX).flatMap((agent) => modelProvider(join(agentX, "agents", agent), models) ?? []))];
 	if (providers.length === 0 || named.length > 1 || flags.some((flag) => flag !== "--api-key" && flag !== "--no-browser")) {
 		throw new Error("usage: agentx login [<provider>] [--api-key] [--no-browser]; without a provider, the provider each agent runs on");
 	}

@@ -1,11 +1,14 @@
 // The project's models: `models` in agentx.json, the models it enables and the default an agent falls back to (contract/agent-config.ts); and a model
 // id a person adds for a provider whose list in Pi lacks it, in agentx/.pi/models.json, which every agent's Pi reads, as it is Pi's agent directory.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { isProjectModels, type ProjectModels } from "../../contract/agent-config.js";
+import { isObject } from "../project/config-values.js";
+import { writePrivate } from "../project/private-file.js";
 import { configFile, projectConfig, saveProjectConfig } from "../project/project-config.js";
+
 
 /** Pi's agent directory of the project whose `agentx/` is `agentX`: its logins, its added models, its device id. */
 export const piAgentDir = (agentX: string) => join(agentX, ".pi");
@@ -33,10 +36,11 @@ export function saveProjectModels(agentX: string, models: ProjectModels): void {
 export function addModelId(agentX: string, provider: string, id: string): void {
 	const file = modelsFile(agentX);
 	const config = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as unknown) : {};
-	if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error(`${file} is not a JSON object.`);
+	if (!isObject(config)) throw new Error(`${file} is not a JSON object.`);
 	const providers = ((config as { providers?: Record<string, { models?: { id: string }[] }> }).providers ??= {});
 	const entry = (providers[provider] ??= {});
 	const models = (entry.models ??= []);
 	if (!models.some((model) => model.id === id)) models.push({ id });
-	writeFileSync(file, `${JSON.stringify(config, null, "\t")}\n`, { mode: 0o600 });
+	// Written beside and moved over, as agents' Pi processes read it at any time.
+	writePrivate(file, config);
 }

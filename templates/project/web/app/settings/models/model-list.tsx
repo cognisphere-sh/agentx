@@ -2,6 +2,7 @@
 // A provider's models, opened in its card: a search, and a box to tick for each model the project enables, in a list that scrolls. The default
 // cannot be unticked. An id the provider does not list, such as a new model, is enabled from the search, which adds it on this machine.
 import { useState, useTransition } from "react";
+import { Status } from "../../../components/form.tsx";
 import { disableModel, enableModel } from "./actions.ts";
 import type { Provider } from "./models.ts";
 
@@ -55,11 +56,7 @@ export function ModelList({ id, provider, enabled, fallback }: { id: string; pro
 					Enable {wanted}, a model {provider.name} does not list
 				</button>
 			)}
-			{error && (
-				<p className="alert" role="alert">
-					{error}
-				</p>
-			)}
+			<Status state={{ error }} />
 		</div>
 	);
 }

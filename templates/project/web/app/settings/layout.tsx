@@ -3,9 +3,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon, icons } from "../../components/icon.tsx";
+import { SideNav, type SideNavItem } from "../../components/side-nav.tsx";
 import { requireAdmin } from "../../lib/access.ts";
 import { sidebarCollapsed } from "../../lib/sidebar.ts";
-import { SettingsNav } from "./settings-nav.tsx";
+
+const sections: SideNavItem[] = [
+	{ href: "/settings/users", label: "Users", sub: "Who can sign in", icon: icons.users },
+	{ href: "/settings/groups", label: "Groups", sub: "Members and their apps", icon: icons.groups },
+	{ href: "/settings/pages", label: "Pages", sub: "The agents' pages", icon: icons.pages },
+	{ href: "/settings/models", label: "Models", sub: "Logins and models", icon: icons.models },
+];
 
 /** The tab's title for Settings' pages. */
 export const metadata: Metadata = { title: { default: "Settings", template: "%s · Settings" } };
@@ -24,7 +31,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
 				</div>
 			</header>
 			<div className="app-body">
-				<SettingsNav user={{ name: user.name, email: user.email }} collapsed={await sidebarCollapsed()} />
+				<SideNav label="Settings" items={sections} user={{ name: user.name, email: user.email }} collapsed={await sidebarCollapsed()} />
 				<main>{children}</main>
 			</div>
 		</div>

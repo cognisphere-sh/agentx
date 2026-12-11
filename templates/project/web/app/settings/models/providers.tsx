@@ -3,6 +3,7 @@
 // models to enable (model-list.tsx). A sign-in is Pi's own, whose steps agentx serve holds while the page polls them and sends the answers; one
 // runs at a time.
 import { type FormEvent, useEffect, useState, useTransition } from "react";
+import { Status } from "../../../components/form.tsx";
 import { answerSignIn, cancelSignIn, readSignIn, signOut, startSignIn } from "./actions.ts";
 import { ModelList } from "./model-list.tsx";
 import type { ActionResult, Provider, SignIn, SignInMethod, SignInPrompt, SignInStep } from "./models.ts";
@@ -21,20 +22,28 @@ export function Providers({ providers, enabled, fallback, signIn: first }: { pro
 
 	useEffect(() => {
 		if (!running) return;
-		const timer = setInterval(async () => {
+		// Each read waits for the last, so a slow one does not pile up.
+		let timer: ReturnType<typeof setTimeout>;
+		let stopped = false;
+		const read = async () => {
 			const result = await readSignIn();
+			if (stopped) return;
 			if (result.signIn !== undefined) setSignIn(result.signIn);
-		}, pollMs);
-		return () => clearInterval(timer);
+			timer = setTimeout(read, pollMs);
+		};
+		timer = setTimeout(read, pollMs);
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+		};
 	}, [running]);
 
-	// Runs an action for `provider`, keeping the sign-in it answers, or its error; with `forget`, dropping the provider's sign-in that ended.
-	function run(provider: string, action: () => Promise<ActionResult>, forget = false) {
+	// Runs an action for `provider`, keeping the sign-in it answers, or its error.
+	function run(provider: string, action: () => Promise<ActionResult>) {
 		startTransition(async () => {
 			const result = await action();
 			setError(result.error === undefined ? undefined : { provider, text: result.error });
 			if (result.signIn !== undefined) setSignIn(result.signIn);
-			else if (forget) setSignIn((last) => (last?.provider === provider && last.status !== "running" ? null : last));
 		});
 	}
 
@@ -71,7 +80,7 @@ export function Providers({ providers, enabled, fallback, signIn: first }: { pro
 					busy={running && signIn?.provider !== provider.id}
 					pending={pending}
 					error={error?.provider === provider.id ? error.text : undefined}
-					run={(action, forget) => run(provider.id, action, forget)}
+					run={(action) => run(provider.id, action)}
 				/>
 			))}
 			{shown.length === 0 && <p className="caption">No provider is named so.</p>}
@@ -97,14 +106,12 @@ function ProviderCard({
 	busy: boolean;
 	pending: boolean;
 	error: string | undefined;
-	run: (action: () => Promise<ActionResult>, forget?: boolean) => void;
+	run: (action: () => Promise<ActionResult>) => void;
 }) {
 	const [open, setOpen] = useState(false);
 	const running = signIn?.status === "running";
 	const status = provider.signedIn === "oauth" ? "Signed in with an account" : provider.signedIn === "api_key" ? "Signed in with a key" : "Not signed in";
 	const start = (method: SignInMethod) => run(() => startSignIn(provider.id, method));
-	// Its sign-in's "Signed in." would stay beside "Not signed in".
-	const signOutOf = () => run(() => signOut(provider.id), true);
 
 	return (
 		<article className="card provider-card" aria-labelledby={`provider-${provider.id}`}>
@@ -120,7 +127,7 @@ function ProviderCard({
 				</div>
 				<div className="provider-actions">
 					{provider.signedIn ? (
-						<button type="button" className="button small danger" disabled={pending || running} onClick={signOutOf}>
+						<button type="button" className="button small danger" disabled={pending || running} onClick={() => run(() => signOut(provider.id))}>
 							Sign out
 						</button>
 					) : (
@@ -145,22 +152,11 @@ function ProviderCard({
 				</div>
 			</div>
 			{running && <Running signIn={signIn} pending={pending} run={run} />}
-			{signIn?.status === "done" && (
-				<p className="notice" role="status">
-					Signed in.
-				</p>
-			)}
-			{signIn?.status === "failed" && (
-				<p className="alert" role="alert">
-					The sign-in failed: {signIn.error}
-				</p>
-			)}
+			{/* Not once signed out again. */}
+			{signIn?.status === "done" && provider.signedIn && <Status state={{ done: "Signed in." }} />}
+			{signIn?.status === "failed" && <Status state={{ error: `The sign-in failed: ${signIn.error}` }} />}
 			{signIn?.status === "cancelled" && <p className="caption">The sign-in was cancelled{signIn.error ? `: ${signIn.error}` : "."}</p>}
-			{error && (
-				<p className="alert" role="alert">
-					{error}
-				</p>
-			)}
+			<Status state={{ error }} />
 			{open && <ModelList id={`models-${provider.id}`} provider={provider} enabled={enabled} fallback={fallback} />}
 		</article>
 	);

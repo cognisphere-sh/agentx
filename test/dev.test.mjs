@@ -9,22 +9,22 @@ import { test } from "node:test";
 import { modelProvider } from "../dist/cli/model-login.js";
 import { addAgent, alive, background, createAgent, editConfig, editSettings, freePort, projectRoot, stub, until } from "./project.mjs";
 
-test("an agent's model provider is its defaultProvider, else the project's; a settings file that is not JSON names none; with the project's models, that of the model it runs on", () => {
+test("an agent's model provider is its own as Pi takes it, its settings over the project's, key by key; a settings file that is not JSON names none; with the project's models, that of the model it runs on", () => {
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-provider-"));
 	const agent = join(agentX, "agents", "main");
 	mkdirSync(join(agent, ".pi"), { recursive: true });
 	mkdirSync(join(agentX, ".pi"));
-	writeFileSync(join(agentX, ".pi", "settings.json"), JSON.stringify({ defaultProvider: "anthropic" }));
-	assert.equal(modelProvider(agent), "anthropic");
+	writeFileSync(join(agentX, ".pi", "settings.json"), JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-x" }));
+	assert.equal(modelProvider(agent, undefined), "anthropic");
 	writeFileSync(join(agent, ".pi", "settings.json"), JSON.stringify({ defaultProvider: "openai" }));
-	assert.equal(modelProvider(agent), "openai");
+	assert.equal(modelProvider(agent, undefined), "openai");
 	writeFileSync(join(agent, ".pi", "settings.json"), "{ not json");
-	assert.equal(modelProvider(agent), "anthropic");
+	assert.equal(modelProvider(agent, undefined), "anthropic");
+	// The project's model, of the project's provider, is the agent's own, so enabled.
+	assert.equal(modelProvider(agent, { enabled: ["anthropic/claude-x", "openrouter/a/b"], default: "openrouter/a/b" }), "anthropic");
 	writeFileSync(join(agent, ".pi", "settings.json"), JSON.stringify({ defaultProvider: "openai", defaultModel: "gpt-6.2-sol" }));
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, models: { enabled: ["openai/gpt-6.2-sol", "openrouter/a/b"], default: "openrouter/a/b" } }));
-	assert.equal(modelProvider(agent), "openai");
-	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, models: { enabled: ["openrouter/a/b"], default: "openrouter/a/b" } }));
-	assert.equal(modelProvider(agent), "openrouter");
+	assert.equal(modelProvider(agent, { enabled: ["openai/gpt-6.2-sol", "openrouter/a/b"], default: "openrouter/a/b" }), "openai");
+	assert.equal(modelProvider(agent, { enabled: ["openrouter/a/b"], default: "openrouter/a/b" }), "openrouter");
 });
 
 // The body of a stand-in that writes its pid to `pidFile`, prints `lines`, and stays until it is stopped.

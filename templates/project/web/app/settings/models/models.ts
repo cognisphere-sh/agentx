@@ -1,5 +1,7 @@
 // What agentx serve's routes for Settings › Models answer, in a plain module so the page, its actions and its client parts share it.
 
+import type { FormState } from "../../../lib/form.ts";
+
 /** How a provider is signed in to: with an account, or with a key. */
 export type SignInMethod = "oauth" | "api_key";
 
@@ -44,4 +46,4 @@ export type SignIn = {
 export type ModelsState = { providers: Provider[]; enabled: string[]; default: string | null; signIn: SignIn | null };
 
 /** What an action answers: the sign-in when it has one, or why it failed. */
-export type ActionResult = { signIn?: SignIn | null; error?: string };
+export type ActionResult = FormState & { signIn?: SignIn | null };

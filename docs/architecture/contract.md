@@ -143,7 +143,7 @@ Nothing else of the coordinator's environment reaches an agent, except what any 
 | `maxThreads` | 4 | Pi threads that run at once |
 | `stallSeconds` | 600 | A Pi process that writes nothing this long is stopped |
 
-**`models`.** Which model a Pi process runs on (`modelToRun` in `src/contract/agent-config.ts`): the agent's own, `defaultProvider/defaultModel` of its `.pi/settings.json`, when the project enables it, else the project's default. Without `models`, the agent's own, as Pi picks it. The runner reads `models` again at each Pi process it starts, so a change from Settings reaches a running agent at its next session, without a restart ([the Pi runner](agent-runtime/pi.md#how-pi-is-started)).
+**`models`.** Which model a Pi process runs on (`modelToRun` in `src/contract/agent-config.ts`): the agent's own, `defaultProvider/defaultModel` as Pi takes them (`ownModel` in `src/agent-runtime/pi/pi-runner.ts`: its `.pi/settings.json` over `agentx/.pi/settings.json`, key by key), when the project enables it, else the project's default. Without `models`, the agent's own, as Pi picks it. The runner reads `models` again at each Pi process it starts, so a change from Settings reaches a running agent at its next session, without a restart ([the Pi runner](agent-runtime/pi.md#how-pi-is-started)).
 
 A change to `agentx.json` reaches a running agent when `agentx serve` starts again, but `models`, which the coordinator gives it as it changes.
 
