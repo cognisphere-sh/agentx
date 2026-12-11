@@ -11,8 +11,8 @@ Every command but `init-project` runs in the project root, `agentx/` or `agentx/
 | `agentx init-project [name]` | Creates `<name>/` from the project template, or fills the current directory if it is empty. Pins agentx at its own version and runs `git init`, so Pi loads no skills from the folders above ([Pi reference](agent-runtime/pi-reference.md#skills-discovery)). |
 | `agentx init-agent <name>` | Creates `agentx/agents/<name>` (letters, digits and dashes; not `web` in any case, whose storage is the web app's) from the agent template, with its storage. Lists it in `agentx.json` with [its defaults](contract.md#agentjson), and [blocks](coordinator-runtime/services/services.md#an-agents-blocks) for Composio, with a user id `<name>@<project>`, and for Telegram, with the variables for its bot's token and [the developer's chat](coordinator-runtime/services/telegram.md#config), and adds a commented-out line to `agentx/.env` and `agentx/.env.example` for each new variable. |
 | `agentx upgrade-project` | Installs the latest agentx, then lets that copy add what its templates have and the project lacks ([below](#design)). Prints each change. |
-| `agentx login [<provider>] [--api-key] [--no-browser]` | Logs the project in to a model provider with Pi's own login, which every agent uses. With no provider, to each `defaultProvider` the agents name. `--api-key` saves a key instead; `--no-browser` signs in without a browser. |
-| `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1` at [the agents' port](#ports), or at `--port` (`--port 0` picks a free port). Asks nothing; logs each agent with no [model login](#logins-and-the-api-token). |
+| `agentx login [<provider>] [--api-key] [--no-browser]` | Logs the project in to a model provider with Pi's own login, which every agent uses. With no provider, to the provider each agent runs on ([logins](#logins)). `--api-key` saves a key instead; `--no-browser` signs in without a browser. |
+| `agentx serve [--port <port>]` | Runs the coordinator ([how it starts and stops](contract.md#the-coordinator)): every agent and the services, with the API on `127.0.0.1` at [the agents' port](#ports), or at `--port` (`--port 0` picks a free port). Asks nothing; once it runs, logs each agent with no [model login](#logins). |
 | `agentx dev` | Runs the project on a laptop ([below](#agentx-dev)). |
 | `agentx server setup\|start\|stop [--force]\|status\|logs\|backup\|restore [<backup>] [--yes]` | Runs the project on an Ubuntu server, and backs up its storage ([below](#agentx-server)). |
 | `agentx remove-thread <thread-id> --agent <name> [--yes]` | Deletes a thread of an agent: its sessions, and its episodes and its entry in the agent's memory. Asks first unless `--yes`. Refuses while the thread runs or has events waiting. |
@@ -57,12 +57,10 @@ The agent's storage is in [the contract](contract.md#storage), and the web app's
 
 A project is two processes: the agents (`agentx serve`) and the web app (`next`). `agentx dev` runs both on a laptop, `agentx server` on a server.
 
-<a id="logins-and-the-api-token"></a>
+<a id="logins"></a>
 
-Before they start the project, both check:
-
-- **Each agent's model login.** The provider is `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`. The login is the project's, in `agentx/.pi/auth.json`, checked and made with Pi's own `auth check` and `auth login`. A missing one runs Pi's login (with `--no-browser` over SSH). While it is still missing, or with no terminal to log in, nothing starts. An agent that names no provider runs on any login ([Pi reference](agent-runtime/pi-reference.md#config-locations)), so the project must have at least one. With none, the login is to the provider the agent template names.
-- **The API token.** They make it in `agentx/.env` when it is missing. The coordinator gives it to the web app's server, with its address, in [`agentx/storage/web/.api.json`](coordinator-runtime/runtime.md#the-api-server).
+- **The API token.** Before they start the project, both make it in `agentx/.env` when it is missing. The coordinator gives it to the web app's server, with its address, in [`agentx/storage/web/.api.json`](coordinator-runtime/runtime.md#the-api-server).
+- **The model logins.** A project starts without one: an admin signs it in from the web app's [Settings › Models](web-app.md#models-and-logins), or a developer with `agentx login`. The login is the project's, in `agentx/.pi/auth.json`, which every agent uses. Once it runs, `agentx serve` logs each agent with none for the provider it runs on, checked with Pi's own `auth check`: that of the model it runs on when the project sets [`models`](coordinator-runtime/runtime.md#agentxjson), else `defaultProvider` in the agent's `.pi/settings.json`, else in `agentx/.pi/settings.json`. An agent that names no provider runs on any login ([Pi reference](agent-runtime/pi-reference.md#config-locations)); with none, the log names the provider the agent template names. Until the project is signed in, an event that reaches an agent fails, with Pi's reason, after its attempts ([events](agent-runtime/events.md)). A login made while the project runs is used from each thread's next Pi process.
 
 A missing service key stops nothing: the coordinator logs it, and that service alone is off.
 
@@ -88,7 +86,7 @@ The agents and the web app listen on `127.0.0.1`, each at a port of its own, whi
 ### `agentx dev`
 
 1. Opens an ngrok tunnel to a proxy of its own, on a free port, that does what Caddy does on a server: `/agentx/*` to the agents, without `/agentx`, and everything else to the web app. It sets `AGENTX_PUBLIC_URL` to the tunnel's address for this run, so that address is the web app's and the agents' alike, as `publicUrl` is on a server. With no tunnel, the run has no public address, and the services that need one are off.
-2. Does the checks above.
+2. Makes the API token when it is missing.
 3. Runs the coordinator and `next dev`, each at [its port](#ports), with `AGENTX_DATABASE_URL` set to `database` in `agentx.json`, the one value of `agentx/.env` the web app gets ([the database](web-app.md#the-database)). If `web/` is not installed, only the agents run.
 
 Ctrl-C stops everything at once ([what that means for running work](agent-runtime/runtime.md#the-agents-process)). A Telegram bot and a Composio project each send to one address, so a laptop's `agentx/.env` needs its own bots and Composio key, never the server's.
@@ -189,7 +187,7 @@ pnpm agentx server start
 pnpm agentx server status
 ```
 
-`setup` asks for the sudo password, and logs you in to each model provider the agents lack a login for. A sign-in that ends on a local port needs that port forwarded: for ChatGPT's, connect with `ssh -t -L 1455:127.0.0.1:1455 deploy@<server ip>`, so it completes by itself. What each action does is [below](#what-each-action-does). `start` also starts the backups: once the first has run, `pnpm agentx server restore` lists it.
+`setup` asks for the sudo password. Once the project runs, sign it in to a model provider in the web app's Settings › Models. Or here, with `pnpm agentx login`: a sign-in that ends on a local port needs that port forwarded, for ChatGPT's with `ssh -t -L 1455:127.0.0.1:1455 deploy@<server ip>`, so it completes by itself. What each action does is [below](#what-each-action-does). `start` also starts the backups: once the first has run, `pnpm agentx server restore` lists it.
 
 ##### 7. Deploy a change
 
@@ -205,8 +203,8 @@ pnpm agentx server start
 
 | Action | Does |
 |---|---|
-| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here, sending to the [ports](#ports); the system libraries of the agents' Chrome; that the [backups'](#backups) bucket opens with its keys; the logins and the token; then `deploy/setup.sh`. |
-| `start` | Refuses until `setup` has run for `publicUrl`. Does the checks, builds the web app, and starts or restarts both services, each at [its port](#ports). The web app's build and unit get `AGENTX_DATABASE_URL`, `database` in `agentx.json`, and nothing else of `agentx/.env`; the units are written readable by the project's user only, as the web app's then holds the database's password. Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
+| `setup` | Does what the server lacks, so it can run again: lingering, so the services start at boot and run after you log out; Caddy, with a certificate it renews itself for the domain of `publicUrl`, which must be `https://<domain>` with its DNS pointing here, sending to the [ports](#ports); the system libraries of the agents' Chrome; that the [backups'](#backups) bucket opens with its keys; the API token; then `deploy/setup.sh`. |
+| `start` | Refuses until `setup` has run for `publicUrl`. Makes the API token when it is missing, runs `deploy/check.sh`, builds the web app, and starts or restarts both services, each at [its port](#ports). The web app's build and unit get `AGENTX_DATABASE_URL`, `database` in `agentx.json`, and nothing else of `agentx/.env`; the units are written readable by the project's user only, as the web app's then holds the database's password. Running agents finish their work first. Starts the backups' timer, or removes it when backups are off. |
 | `stop [--force]` | Stops both and the backups' timer, and they stay stopped after a reboot. The agents finish their running work first, for up to 10 minutes; with `--force` they stop at once. |
 | `status` | Shows both services and the backups with their latest log lines. |
 | `logs [journalctl options]` | Follows the logs of both and of the backups, such as with `--since today`. |
@@ -264,7 +262,7 @@ Keep `agentx/storage/`, `agentx/.pi/` and `agentx/.env` across deploys, such as 
 - **For people only.** The CLI refuses to run inside an agent's processes, and no command gives an agent an event: a person reaches an agent through the coordinator's services, such as Telegram. The runtimes never import the CLI.
 - **The pinned copy does the work.** Any `agentx` hands over to the copy installed in the project's `agentx/`, so a project runs its own agentx, Pi and templates. In a fresh clone, run `pnpm install` first.
 - **One shape for every command.** A function of its directory and arguments, in its own file. It throws an `Error` for the user; only the entry point prints it and exits.
-- **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env`, `agentx/.env.example` and `.gitignore`, or those files, and the root's and `web/`'s `pnpm-workspace.yaml` when they are missing. The one value it changes is a Pi package's version, to the one the template pins. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
+- **An upgrade adds.** `upgrade-project` adds what the templates have and the project lacks: keys in `agentx.json` and in the `agentx` settings of each agent's `.pi/settings.json`, lines in `agentx/.env`, `agentx/.env.example` and `.gitignore`, or those files, and the root's and `web/`'s `pnpm-workspace.yaml` when they are missing. The one value it changes is a Pi package's version, to the one the template pins. It never adds `models`, as the template's would move every agent to its default. Running it again changes nothing; `git diff` shows what it did. A project that pins agentx as a link stays on it.
 - **Running a project is agentx's.** `dev` and `server` hold the steps every project needs, so each fix comes with agentx. What one project alone needs goes in `deploy/check.sh`, such as a check for a key one of its extensions reads, and `deploy/setup.sh`, such as a system package it uses. A new project has both, as commented stubs.
 
 ## Limits

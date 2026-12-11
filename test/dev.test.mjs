@@ -1,4 +1,4 @@
-// Tests of `agentx dev`, which runs a project on a laptop, and of what it settles first: model logins and the API token. A fake
+// Tests of `agentx dev`, which runs a project on a laptop, of the API token it makes, and of the model logins it reports. A fake
 // ngrok on the PATH and a stand-in `next` in the project's web/ take the places of the real ones.
 
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { modelProvider } from "../dist/cli/model-login.js";
 import { addAgent, alive, background, createAgent, editConfig, editSettings, freePort, projectRoot, stub, until } from "./project.mjs";
 
-test("an agent's model provider is its defaultProvider, else the project's; a settings file that is not JSON names none", () => {
+test("an agent's model provider is its defaultProvider, else the project's; a settings file that is not JSON names none; with the project's models, that of the model it runs on", () => {
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-provider-"));
 	const agent = join(agentX, "agents", "main");
 	mkdirSync(join(agent, ".pi"), { recursive: true });
@@ -20,6 +20,11 @@ test("an agent's model provider is its defaultProvider, else the project's; a se
 	assert.equal(modelProvider(agent), "openai");
 	writeFileSync(join(agent, ".pi", "settings.json"), "{ not json");
 	assert.equal(modelProvider(agent), "anthropic");
+	writeFileSync(join(agent, ".pi", "settings.json"), JSON.stringify({ defaultProvider: "openai", defaultModel: "gpt-6.2-sol" }));
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, models: { enabled: ["openai/gpt-6.2-sol", "openrouter/a/b"], default: "openrouter/a/b" } }));
+	assert.equal(modelProvider(agent), "openai");
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, models: { enabled: ["openrouter/a/b"], default: "openrouter/a/b" } }));
+	assert.equal(modelProvider(agent), "openrouter");
 });
 
 // The body of a stand-in that writes its pid to `pidFile`, prints `lines`, and stays until it is stopped.
@@ -86,36 +91,27 @@ test("agentx dev opens a tunnel to its proxy, which sends /agentx/* to the agent
 	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))) && !alive(Number(readFileSync(join(root, "next.pid"), "utf8"))));
 });
 
-test("agentx dev stops before anything starts when an agent has no model login and no terminal to log in from, and the tunnel ends with it", async (t) => {
+test("agentx dev starts when an agent has no model login, and says how the project signs in: in the web app or with agentx login, to the provider the agent runs on, or a new agent's when it names none", async (t) => {
 	const project = createAgent(9);
 	const root = projectRoot(project);
-	editSettings(project.agent, (settings) => ({ ...settings, defaultProvider: "openai" }));
-	mkdirSync(join(root, "deploy"), { recursive: true });
-	writeFileSync(join(root, "deploy", "check.sh"), 'echo "check ran"');
-	const bin = fakeNgrok(['t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:3100 url=https://dev-tunnel.ngrok.app']);
-
-	const dev = background(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, ["dev"]);
-	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
-	assert.equal(await dev.exited, 1);
-	assert.match(dev.output(), /Agent "main" has no openai login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
-	assert.doesNotMatch(dev.output(), /check ran|Agents main on/);
-	await until(() => !alive(Number(readFileSync(join(bin, "ngrok.pid"), "utf8"))));
-});
-
-test("agentx dev stops before anything starts when an agent names no provider and the project has no login at all", async (t) => {
-	const project = createAgent(9);
-	const root = projectRoot(project);
-	editSettings(project.agent, ({ defaultProvider, defaultModel, ...settings }) => settings);
-	// The fake provider's key is a login too.
+	editSettings(project.agent, (settings) => ({ ...settings, defaultProvider: "openai", defaultModel: "gpt-6.2-sol" }));
+	editSettings(addAgent(project, "b"), ({ defaultProvider, defaultModel, ...settings }) => settings);
+	const [agents, web] = [await freePort(), await freePort()];
+	// No models, so each agent runs on its own; and no login at all, as the fake provider's key is one.
+	editConfig(project, ({ models, ...config }) => ({ ...config, ports: { agents, web } }));
 	rmSync(join(root, "agentx", ".pi", "models.json"));
-	const bin = fakeNgrok(['t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:3100 url=https://dev-tunnel.ngrok.app']);
+	fakeNext(root);
+	const bin = fakeNgrok([`t=now lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:${agents} url=https://dev-tunnel.ngrok.app`]);
 
 	const dev = background(root, { ...project.env, PATH: `${bin}${delimiter}${project.env.PATH}` }, ["dev"]);
 	t.after(() => alive(dev.child.pid) && process.kill(-dev.child.pid, "SIGKILL"));
-	assert.equal(await dev.exited, 1);
-	// The login it names is the one a new agent starts with.
-	assert.match(dev.output(), /Agent "main" has no model login, so it cannot think\. Log in with agentx login openai\. Stopped: nothing was started\./);
-	assert.doesNotMatch(dev.output(), /Agents main on/);
+	await until(() => /Agent "b" has no/.test(dev.output()) && /Agent "main" has no/.test(dev.output()), 30_000);
+	const output = dev.output();
+	assert.match(output, /Agents b, main on /);
+	assert.match(output, /Agent "main" has no openai login, so it cannot think until the project signs in: in the web app's Settings › Models, or with agentx login openai\./);
+	assert.match(output, /Agent "b" has no model login, so it cannot think until the project signs in: in the web app's Settings › Models, or with agentx login openai\./);
+	process.kill(-dev.child.pid, "SIGINT");
+	assert.equal(await dev.exited, 0);
 });
 
 test("agentx dev goes on without a tunnel when ngrok stops, and a failing deploy/check.sh stops it before anything starts", async (t) => {

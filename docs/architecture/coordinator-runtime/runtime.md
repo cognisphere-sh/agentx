@@ -11,11 +11,12 @@ The code is `src/coordinator-runtime/`.
 | `coordinator.ts` | Reads the config, starts and stops the other parts, and has the coordinator's own routes. The only file that knows them all | this file |
 | `project/` | Reads `agentx.json` and the values it names | [below](#agentxjson) |
 | `agents/` | Keeps the agents running and writes into their storage | [agents](agents.md) |
+| `models/` | The project's logins to model providers and the models agents run on, which the web app's Settings changes | [below](#models-and-logins) |
 | `api-server.ts` | The one HTTP server | [below](#the-api-server) |
 | `services/` | Everything else the coordinator does: the contract of a service, agentx's nine, and the project's own | [services](services/services.md) |
 | `web-app-api.ts` | Writes `.api.json`, the web app's way in, with the secret the web app takes from the coordinator | [below](#the-api-server) |
 
-Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `services/`, then `web-app-api.ts`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
+Imports go one way: `project/`, then `agents/`, then `models/`, then `api-server.ts`, then `services/`, then `web-app-api.ts`, then `coordinator.ts`. Each imports only what comes before it, and [the contract](../contract.md). No service imports another.
 
 <a id="agentxjson"></a>
 
@@ -29,6 +30,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 | `services` | Each service's config that is the project's, by the service's name; `{}` for one that is left out. The service checks it ([services](services/services.md)) |
 | `database` | The web app's database, a `postgres://` URL holding its password, such as Supabase's; `"$AGENTX_DATABASE_URL"` in a new project. None, or an empty value, is the SQLite file. The `db` and `pages` services use it, and `agentx dev` and `agentx server` give it to the web app ([the database](../web-app.md#the-database)) |
 | `publicUrl` | The project's address from outside, such as `https://example.com`: the web app, and the API server below `/agentx/`, for a service that gives out a URL. Each agent's prompt names it as the web app's address (`promptVars.webAppUrl`); a slash at its end is dropped. `AGENTX_PUBLIC_URL` in the coordinator's environment wins over it for one run, as `agentx dev` sets it; an empty one means none |
+| `models` | The models agents run on: `enabled`, a list of `<provider>/<id>`, and `default`, one of them ([which an agent runs on](../contract.md#agentjson)). None runs each agent on its own model. A new project enables the template agent's, `openai/gpt-6.2-sol`. A value of another shape is logged and left out |
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
 | `apiToken` | The token of the [private routes](#the-api-server) |
 | `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
@@ -43,7 +45,7 @@ Imports go one way: `project/`, then `agents/`, then `api-server.ts`, then `serv
 - A service, and an agent's `env` and `promptVars`, get the config with each value in its place, and without a key or a list item whose value is missing: `["$A", "$B"]` with `B` unset is `[<A's value>]`.
 - At start the coordinator logs each variable that has no value, but those of `backup`, which only the CLI reads, and of `ports` and `database`, as none is the default port or the SQLite file: `<path> in agentx.json has no value: <NAME> is not set, in the environment or agentx/.env.`, the path giving a list item's index, such as `agents.main.services.telegram.chats[1]`.
 
-**When it is read.** When `agentx serve` starts, so a change applies when it starts again. Two things are read at each use: whether an agent is in the project, and whom an agent may send to.
+**When it is read.** When `agentx serve` starts, so a change applies when it starts again. Two things are read at each use: whether an agent is in the project, and whom an agent may send to. And `models`, which Settings changes through the coordinator, applies at once.
 
 ## The API server
 
@@ -78,6 +80,28 @@ People are never authenticated here. The web app signs them in and calls with th
 | `GET /agents` | private | [How each agent is](agents.md#how-each-agent-is) |
 | `GET /routes` | private | Every route, with its method, path, access and summary |
 | `GET /agent/routes` | agent | The routes an agent may call, each with its service and summary, which the agent's prompt lists. One of a service that is off says so |
+
+## Models and logins
+
+What [Settings › Models](../web-app.md#models-and-logins) shows and changes, in `models/`, through Pi's own `ModelRuntime` over the project's `agentx/.pi/auth.json` and `models.json` ([Pi reference](../agent-runtime/pi-reference.md#logins-and-models)).
+
+- **A login** is the project's, which every agent uses, as `agentx login` makes ([logins](../cli.md#logins)). The coordinator runs Pi's sign-in and holds its steps: a link to open, a device code, a question. The web app reads them and sends the answers. One sign-in runs at a time: a new one cancels it, and so does no answer for 10 minutes. The steps never hold an answer, so never a key.
+- **The models.** Enabling, disabling or making a model the default saves [`models`](#agentxjson) in `agentx.json` and writes it into every agent's `agent.json` at once, where each agent's next session reads it ([`models`](../contract.md#agentjson)). The default cannot be disabled. The first model enabled becomes the default.
+- **A model Pi does not list**, such as a new one, is added to its provider in `agentx/.pi/models.json` when it is enabled, with Pi's defaults. That file is not in git, so it is added on that machine only: on another, enable it again.
+
+**Its routes**, private, under `/models`:
+
+| Route | Body | Answers |
+|---|---|---|
+| `GET /models` | | `{ providers, enabled, default, signIn }`: each provider Pi signs in to, `{ id, name, signedIn, account?, key?, models }`, `signedIn` being `oauth`, `api_key` or `null`; the sign-in, or `null` |
+| `GET /models/sign-in` | | The sign-in: `{ provider, method, status, steps, prompt?, error? }`, `status` being `running`, `done`, `failed` or `cancelled` |
+| `POST /models/sign-in` | `{ provider, method }`, `method` being `oauth` or `api_key` | Starts one, and answers it at its first step |
+| `POST /models/sign-in/answer` | `{ prompt, value }` | Answers the question `prompt`, and the sign-in at its next step |
+| `POST /models/sign-in/cancel` | | The sign-in, cancelled |
+| `POST /models/sign-out` | `{ provider }` | Removes the project's login |
+| `POST /models/enable`, `/models/disable`, `/models/default` | `{ model }`, `<provider>/<id>` | The models, `{ enabled, default }` |
+
+A wrong provider, method, prompt or model answers 400 saying why.
 
 ## Limits
 

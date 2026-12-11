@@ -4,12 +4,14 @@
 // and its "$NAME" values (config-values.ts). It owns the API server: its own routes, which say how the agents are, and each service's routes under
 // /services/<name>/. It is the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it
 // makes every agent a token of its own, and it gives the web app its address, the API token and the secret with which the api service calls the web
-// app (web-app-api.ts).
+// app (web-app-api.ts). Its routes for Settings › Models sign the project in to model providers and change its models (models/), which it gives
+// every agent in its agent.json.
 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { agentFolders, agentIn, agentxPath, configFile, isWebName, publicUrlVariable, type ProjectConfig, projectConfig, webStorage } from "./project/project-config.js";
 import type { ServiceAgent } from "./agents/agent.js";
+import type { ProjectModels } from "../contract/agent-config.js";
 import { writeAgentConfig } from "./agents/agent-config.js";
 import { centralStorage, usesCentralStorage } from "./agents/central-storage.js";
 import { AgentManager } from "./agents/agent-manager.js";
@@ -25,6 +27,8 @@ import { ServiceRunner } from "./services/service-runner.js";
 import { bucketPublicUrl } from "./services/bucket/bucket.js";
 import { builtInServices, type ServiceClass } from "./services/services.js";
 import { writeWebAppApi } from "./web-app-api.js";
+import { modelRoutes } from "./models/model-routes.js";
+import { projectModels } from "./models/project-models.js";
 
 /** Runs the agents and the services of the project's `agentx/` directory, and serves on 127.0.0.1. */
 export class Coordinator {
@@ -37,6 +41,11 @@ export class Coordinator {
 	// Every route of the API, the coordinator's and the services', set at start.
 	private routes: Route[] = [];
 	private stopping: Promise<void> | undefined;
+	// The project's models, which the agents get in their agent.json, and Settings › Models' routes, which change them.
+	private models: ProjectModels | undefined;
+	private readonly modelSettings: ReturnType<typeof modelRoutes>;
+	// What the agents' agent.json is written from, kept from the start, so a change of the models writes it again.
+	private agentConfigs: (() => void) | undefined;
 
 	/** `builtIn` is agentx's services; a test gives its own. */
 	constructor(
@@ -69,6 +78,8 @@ export class Coordinator {
 		if (this.serviceConfig !== services) console.error(`${configFile(agentX)}: "services" must be an object; the services start without their config.`);
 		for (const why of blocksNotRead(config)) console.error(why);
 		this.publicUrl = publicUrl(agentX);
+		this.models = projectModels(agentX);
+		this.modelSettings = modelRoutes(agentX, (models) => this.giveModels(models));
 		if (config.publicUrl !== undefined && typeof config.publicUrl !== "string") console.error(`${configFile(agentX)}: "publicUrl" must be a URL, as text; it is left out.`);
 	}
 
@@ -99,9 +110,18 @@ export class Coordinator {
 		// Written before the agents start, so their first call finds it; only the agent's own processes read its storage. "$AGENTX_PUBLIC_URL" in an
 		// agent's env or promptVars is the project's address as the coordinator has it, publicUrl given as a URL too.
 		const agentValues = this.publicUrl === undefined ? values : { ...values, [publicUrlVariable]: this.publicUrl };
-		for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], agentValues);
+		this.agentConfigs = () => {
+			for (const { agent, token } of tokens) writeAgentConfig(agent, url, token, this.config.agents[agent.name], agentValues, this.models);
+		};
+		this.agentConfigs();
 		for (const agent of this.agents) agent.start();
 		return url;
+	}
+
+	// The project's models changed, from Settings: each agent's next Pi process runs on them, as it reads them from its agent.json.
+	private giveModels(models: ProjectModels): void {
+		this.models = models;
+		this.agentConfigs?.();
 	}
 
 	// The agents as a service knows them.
@@ -185,6 +205,7 @@ export class Coordinator {
 			if (force) for (const agent of this.agents) void agent.stop(true);
 			return this.stopping;
 		}
+		this.modelSettings.signIn.cancel();
 		this.stopping = (async () => {
 			await Promise.all(this.agents.map((agent) => agent.stop(force)));
 			for (const runner of [...this.services].reverse()) await runner.stop();
@@ -206,6 +227,7 @@ export class Coordinator {
 				summary: "The routes an agent may call.",
 				handle: () => ({ status: 200, body: { routes: this.agentRoutes() } }),
 			},
+			...this.modelSettings.routes,
 		];
 	}
 

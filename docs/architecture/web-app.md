@@ -1,6 +1,6 @@
 # Web app
 
-`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. An agent changes its data with the app's own rules through its [operations](#operations), and calls its [API routes](#an-api-route-for-agents), through the [`api` service](coordinator-runtime/services/api.md#the-web-api). Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
+`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user, and signs the project in to model providers. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. An agent changes its data with the app's own rules through its [operations](#operations), and calls its [API routes](#an-api-route-for-agents), through the [`api` service](coordinator-runtime/services/api.md#the-web-api). Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
 
 The code is `templates/project/web/`, which `agentx init-project` copies ([the project](cli.md#the-project)).
 
@@ -30,6 +30,19 @@ A user opens an app one of their groups is granted, or one ticked on their own p
 - **Settings › Groups › New group**: a name, its members and its apps. The group's id is made from the name, such as `sales-team` for "Sales team": lowercase letters `a` to `z`, digits and dashes, 48 at most. The form shows it before the group is made. A name whose id another group has is refused, as is one with no letter or digit.
 - **A group's page** changes its name, members and apps. The id never changes: agents name the group by it, for a [private page](#agent-pages).
 - **Deleting a group** asks first. Its members lose the apps it opens, and a private page that named only it is seen by admins only.
+
+### Models and logins
+
+**Settings › Models** is the project's logins to model providers, which every agent uses, and the models agents may run on. A project starts with no login, so this is where an admin first signs it in ([logins](cli.md#logins)).
+
+- **Default model**: one of those enabled, for an agent whose own model is not ([which model an agent runs on](contract.md#agentjson)).
+- **A card per provider** that Pi signs in to, those signed in first, with a search. It says whether the project is signed in, and has **Sign out**, or a button for each way in: with an account, such as ChatGPT, Codex or OpenRouter, or with a key, such as Vercel AI Gateway.
+- **A sign-in** shows Pi's steps in the card: a link to open, a device code, a box for a key, a choice. A sign-in with an account opens a page that comes back to the machine agentx runs on. On a server, the browser then ends on a page that does not load: copy its whole address into the box the card shows. **Cancel** stops it.
+- **Models (n)** opens the provider's models, as Pi lists them, in a list that scrolls, with a search. A box ticked enables a model; the default cannot be unticked. An id the provider does not list, such as a new model, is typed in the search and enabled with the button under the list: it is added on that machine only ([models and logins](coordinator-runtime/runtime.md#models-and-logins)).
+
+A change reaches each agent's next session. It is saved in `agentx.json`, so on a server, commit it.
+
+**The Settings frame** is a side bar on a wide screen, which folds to its icons and stays so (a cookie, `sidebar`), with the account and the theme at its foot; on a phone, a bar at the bottom, whose **More** opens the rest.
 
 ### Add an app
 
@@ -185,14 +198,16 @@ export async function attach(orderId: string, form: FormData) {
 | `lib/rate-limit.ts` | The calls per minute of a page, and the tries at its password; a client's address |
 | `page-templates/` | The page templates and the kit |
 | `proxy.ts` | The first check on each request, the public pages, an agent's call, and the 404 of an agent's page that is not there |
-| `lib/coordinator.ts` | `callCoordinator`: a call to a private route of `agentx serve`; and `apiFile`, its `.api.json`, which `agentCaller` reads too |
+| `lib/coordinator.ts` | `callCoordinator` and `getFromCoordinator`: a call to a private route of `agentx serve`; and `apiFile`, its `.api.json`, which `agentCaller` reads too |
 | `lib/files.ts` | The files in the bucket |
 | `lib/agent-call.ts` | `agentCaller`: the agent that calls, by agentx's secret |
 | `operations.ts`, `app/api/ops/` | The operations agents call: `GET /api/ops` lists them, and `POST /api/ops/<group>/<name>` checks the input and runs one |
-| `next.config.ts` | The size of an upload, `forbidden()`, the header of an agent's page, and `allowedDevOrigins`: the host of `AGENTX_PUBLIC_URL`, `agentx dev`'s tunnel, which `next dev` otherwise refuses its scripts to |
+| `next.config.ts` | The size of an upload, `forbidden()`, the header of an agent's page, `next dev`'s badge at the bottom right, clear of the side bar, and `allowedDevOrigins`: the host of `AGENTX_PUBLIC_URL`, `agentx dev`'s tunnel, which `next dev` otherwise refuses its scripts to |
 | `app/login/`, `app/page.tsx` | Sign-in and the launcher |
 | `app/not-found.tsx` | Every 404: a path the app does not have, and an agent's page that is not there or is turned off |
-| `app/settings/` | The Settings app: Users, Groups, Pages |
+| `app/settings/` | The Settings app: Users, Groups, Pages, Models |
+| `app/settings/models/` | Settings › Models: the provider cards, a sign-in's steps, the models to tick, the default |
+| `components/side-nav.tsx`, `lib/sidebar.ts` | The Settings frame: a side bar that folds, or a bottom bar on a phone; whether it is folded |
 | `app/pages/[id]/` | An agent's page in its shell |
 | `app/api/pages/[id]/webhook/` | `POST /api/pages/<id>/webhook`, a page's call to a webhook |
 | `app/api/auth/[...all]/` | Better Auth's routes |
@@ -264,7 +279,7 @@ The files `create-admin` loads, `lib/db.ts`, `lib/storage.ts`, `lib/auth.ts` and
 
 ### Calling agentx serve
 
-`callCoordinator(route, body)` in `lib/coordinator.ts` POSTs JSON to a private route of `agentx serve`, such as `services/bucket/web/list`, with the API token. It reads the address and the token at each call from `agentx/storage/web/.api.json`, which `agentx serve` writes when it starts ([the API server](coordinator-runtime/runtime.md#the-api-server)). Without the file, or without a token in it, it fails saying `agentx serve` has not started since the project was made, or `AGENTX_API_TOKEN` is not set. An error answer throws a `CoordinatorError` with the status and the coordinator's reason. `import "server-only"` stops a client component from importing it.
+`callCoordinator(route, body)` in `lib/coordinator.ts` POSTs JSON, and `getFromCoordinator(route)` GETs, a private route of `agentx serve`, such as `services/bucket/web/list`, with the API token. It reads the address and the token at each call from `agentx/storage/web/.api.json`, which `agentx serve` writes when it starts ([the API server](coordinator-runtime/runtime.md#the-api-server)). Without the file, or without a token in it, it fails saying `agentx serve` has not started since the project was made, or `AGENTX_API_TOKEN` is not set. An error answer throws a `CoordinatorError` with the status and the coordinator's reason. `import "server-only"` stops a client component from importing it.
 
 ### Calls from agents
 

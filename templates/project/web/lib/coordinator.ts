@@ -50,11 +50,20 @@ export function callCoordinator<T>(route: string, body: object): Promise<T> {
 }
 
 /** POSTs `body` as it is, with `headers`, such as a page's form, to a route of agentx serve, and answers its JSON. */
-export async function postToCoordinator<T>(route: string, body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string>): Promise<T> {
+export function postToCoordinator<T>(route: string, body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string>): Promise<T> {
+	return askCoordinator<T>(route, { method: "POST", headers, body });
+}
+
+/** GETs a route of agentx serve, such as "models", and answers its JSON. */
+export function getFromCoordinator<T>(route: string): Promise<T> {
+	return askCoordinator<T>(route, { method: "GET", headers: {} });
+}
+
+async function askCoordinator<T>(route: string, request: { method: string; headers: Record<string, string>; body?: string | Uint8Array<ArrayBuffer> }): Promise<T> {
 	const { url, token } = address();
 	let response: Response;
 	try {
-		response = await fetch(`${url}/${route}`, { method: "POST", headers: { ...headers, authorization: `Bearer ${token}` }, body });
+		response = await fetch(`${url}/${route}`, { ...request, headers: { ...request.headers, authorization: `Bearer ${token}` } });
 	} catch (error) {
 		throw new Error(`agentx serve does not answer at ${url}: is it running?`, { cause: error });
 	}

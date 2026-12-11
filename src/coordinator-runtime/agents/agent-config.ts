@@ -1,12 +1,12 @@
 // Writes an agent's agent.json into its storage, which the agent's process reads at each start (contract/agent-config.ts): where and with which
-// token it calls the coordinator, the agents it may send to, the limits of its process, the values for its system prompt, and its
-// environment, which the agent's process sets on itself, so Pi, the router, the workflows and every command inherit it.
+// token it calls the coordinator, the agents it may send to, the limits of its process, the values for its system prompt, the project's models, and
+// its environment, which the agent's process sets on itself, so Pi, the router, the workflows and every command inherit it.
 
 import { createHash } from "node:crypto";
-import { chmodSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AgentConfig, agentConfigFile, type RunnerLimits, storageOf } from "../../contract/agent-config.js";
+import { type AgentConfig, agentConfigFile, type ProjectModels, type RunnerLimits, storageOf } from "../../contract/agent-config.js";
 import { isObject, resolved } from "../project/config-values.js";
 import { type AgentEntry, agentXOf, canSendTo, configFile } from "../project/project-config.js";
 import type { ServiceAgent } from "./agent.js";
@@ -15,16 +15,18 @@ import type { ServiceAgent } from "./agent.js";
 const pinnedCommands = fileURLToPath(new URL("../../../node_modules/.bin", import.meta.url));
 
 /**
- * Writes the agent.json of `agent`, readable by the coordinator's user alone: the coordinator's address `url`, the agent's own `token`, and from
- * `entry`, the agent's in agentx.json, its `env` and `promptVars`, with the "$NAME" values in `values`, and its `runner` limits.
+ * Writes the agent.json of `agent`, readable by the coordinator's user alone: the coordinator's address `url`, the agent's own `token`, from
+ * `entry`, the agent's in agentx.json, its `env` and `promptVars`, with the "$NAME" values in `values`, and its `runner` limits, and the project's `models`.
  */
-export function writeAgentConfig(agent: ServiceAgent, url: string, token: string, entry: AgentEntry | undefined, values: Record<string, string>): void {
+export function writeAgentConfig(agent: ServiceAgent, url: string, token: string, entry: AgentEntry | undefined, values: Record<string, string>, models: ProjectModels | undefined): void {
 	const env = agentEnv(agent.root, resolved(entry?.env ?? {}, values) as Record<string, string>);
-	const config: AgentConfig = { url, token, canSendTo: canSendTo(agent.root), env, promptVars: promptVars(agent, entry, values), runner: runnerLimits(agent, entry) };
+	const config: AgentConfig = { url, token, canSendTo: canSendTo(agent.root), env, promptVars: promptVars(agent, entry, values), runner: runnerLimits(agent, entry), models };
 	const file = join(agent.storage, agentConfigFile);
-	writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
-	// A new file gets its mode as it is made; one that was there, as from a copy, gets it now.
-	chmodSync(file, 0o600);
+	// Written beside and renamed, as the agent reads it while it runs, for its models: it never reads half of it.
+	writeFileSync(`${file}.new`, JSON.stringify(config), { mode: 0o600 });
+	// A new file gets its mode as it is made; one that was there, as from a crash, gets it now.
+	chmodSync(`${file}.new`, 0o600);
+	renameSync(`${file}.new`, file);
 }
 
 /**

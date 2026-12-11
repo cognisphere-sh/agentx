@@ -1,4 +1,4 @@
-// `agentx dev`: runs a project on a laptop. It logs in each agent that lacks a model login, runs the project's deploy/check.sh, opens an ngrok tunnel, through a proxy that
+// `agentx dev`: runs a project on a laptop. It makes the API token when there is none, runs the project's deploy/check.sh, opens an ngrok tunnel, through a proxy that
 // sends /agentx/* to the agents and the rest to the web app, as Caddy does on a server, and runs the agents, as agentx serve does, and the web app, with next dev. Ctrl-C stops it at once.
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -8,7 +8,7 @@ import { databaseUrl } from "../../coordinator-runtime/project/config-values.js"
 import { agentxPath, publicUrlVariable, webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { projectAgentX } from "../project.js";
-import { askSetup } from "../deploy/ask-setup.js";
+import { makeApiToken } from "../deploy/api-token.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
 import { projectPorts } from "../../coordinator-runtime/project/ports.js";
 import { startProxy } from "../deploy/proxy.js";
@@ -34,7 +34,7 @@ export async function dev(cwd: string): Promise<void> {
 	process.env[publicUrlVariable] = typeof tunnel === "string" ? "" : tunnel.url;
 
 	const coordinator = new Coordinator(agentX);
-	await askSetup(agentX, coordinator);
+	makeApiToken(agentX);
 	runProjectScript(root, "check");
 
 	const { address, stopped } = await runCoordinator(coordinator, ports.agents);

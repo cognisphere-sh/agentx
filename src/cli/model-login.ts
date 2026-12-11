@@ -4,15 +4,25 @@
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { piCli } from "../agent-runtime/pi/pi-runner.js";
+import { ownModel, piCli } from "../agent-runtime/pi/pi-runner.js";
+import { modelToRun, splitModel } from "../contract/agent-config.js";
+import { projectModels } from "../coordinator-runtime/models/project-models.js";
 import { agentXOf } from "../coordinator-runtime/project/project-config.js";
 import { templateText } from "./templates.js";
 
 /**
- * The provider the agent's Pi starts with: `defaultProvider` in its .pi/settings.json, else in the project's agentx/.pi/settings.json; undefined when
- * neither names one. A file that cannot be read names none: Pi says what is wrong with it when the agent runs.
+ * The provider the agent's Pi starts with. When the project sets its models, that of the model the agent runs on: its own when enabled, else the
+ * default. Otherwise `defaultProvider` in its .pi/settings.json, else in the project's agentx/.pi/settings.json; undefined when neither names one.
+ * A file that cannot be read names none: Pi says what is wrong with it when the agent runs.
  */
 export function modelProvider(agentRoot: string): string | undefined {
+	let models;
+	try {
+		models = projectModels(agentXOf(agentRoot));
+	} catch {
+		// No agentx.json to read: the agent's own settings say.
+	}
+	if (models !== undefined) return splitModel(modelToRun(ownModel(agentRoot), models) ?? "")?.provider;
 	for (const file of [join(agentRoot, ".pi", "settings.json"), join(agentXOf(agentRoot), ".pi", "settings.json")]) {
 		const provider = settingOf(file);
 		if (typeof provider === "string" && provider !== "") return provider;

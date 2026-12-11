@@ -6,7 +6,7 @@ What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0, and
 
 - Pi reads config from its agent directory (`PI_CODING_AGENT_DIR`, default `~/.pi/agent`) and from `<cwd>/.pi/`. It does not look for `.pi/` in parent folders (`src/core/settings-manager.ts`). So an agent reads its own `.pi/`, and `agentx/.pi/`, the agent directory that `agent-env.ts` and `model-login.ts` set, holds the project's Pi state.
 - The agent directory holds `settings.json` (such as `defaultProvider`) and `auth.json`, the logins.
-- Pi starts with the settings' `defaultProvider` and `defaultModel` when both are set and that provider has a login. Otherwise it takes a model of a provider it has a login for: that provider's default model, else the first one; with none, no model (`findInitialModel` in `src/core/model-resolver.ts`). So an agent that names no provider runs on any login of the project, and `agentx dev` checks that there is one (`hasModelLogin` in `src/cli/model-login.ts`). The model Pi itself takes for `openai` is `gpt-6.2-sol` (`defaultModelPerProvider`), the one the [agent template](../cli.md#the-project) names.
+- Pi starts with the settings' `defaultProvider` and `defaultModel` when both are set and that provider has a login. Otherwise it takes a model of a provider it has a login for: that provider's default model, else the first one; with none, no model (`findInitialModel` in `src/core/model-resolver.ts`). So an agent that names no provider runs on any login of the project, and `agentx serve` says when there is none (`hasModelLogin` in `src/cli/model-login.ts`). The model Pi itself takes for `openai` is `gpt-6.2-sol` (`defaultModelPerProvider`), the one the [agent template](../cli.md#the-project) names.
 - In `.pi/settings.json`, `extensions` and `skills` list more folders, by their path from `.pi/`. Pi loads them when a session starts. An extension is a `.ts` or `.js` file, or a folder with an `index.ts` or a `package.json`, one level deep. A folder that does not exist is skipped with no warning (`collectFilesFromPaths` in `src/core/package-manager.ts`). The agent template lists `knowledge/extensions` and `knowledge/skills`.
 - An agent's own MCP servers are in its `.pi/mcp.json`, read only in a trusted project (`docs/mcp.md`). The agent template has an empty one.
 - Pi keeps settings keys it does not know, with no warning. `pi.getSettings()` gives an extension the user and project settings merged (`docs/extensions.md`). The `agentx` key and the skills extension's scan depend on this.
@@ -20,6 +20,18 @@ What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0, and
 - `auth check --provider <provider>` exits 0 when the provider has credentials (a login, an environment key, or a key in `models.json`), 1 when it has none, 2 when they are invalid. It refreshes an expired login unless given `--no-refresh` (`docs/cli.md`; `hasModelLogin`). It needs a provider or a model: nothing checks for any login.
 - `--list-models` prints a table of the models whose provider has credentials, on stdout. With none, the first line there starts with `No models available`. It exits 0 either way and starts no session (`src/cli/list-models.ts`). `hasModelLogin` reads it as the check for any login.
 - The `bash` tool runs commands in Pi's own environment (`getShellEnv` in `src/utils/shell.ts`), so `AGENTX_AGENT` reaches them, and `agentx` refuses to run inside an agent.
+
+## Logins and models
+
+What `src/coordinator-runtime/models/` uses for [Settings › Models](../coordinator-runtime/runtime.md#models-and-logins), and `pi-runner.ts` to pick an agent's model.
+
+- `ModelRuntime.create({ authPath, modelsPath })` is Pi's own logins and models over those two files, as `auth login` uses (`src/core/model-runtime.ts`). `getProviders()` gives each provider's `auth`: `oauth`, with its `name`, for a sign-in with an account; `apiKey.login` for one that takes a key. `getModels(provider)` its models, `listCredentials()` the logins stored, `logout(provider)` removes one.
+- `login(provider, "oauth" | "api_key", interaction, { getDeviceId })` runs a sign-in through `interaction`: `notify` shows a step (`info`, `auth_url`, `device_code`, `progress`), `prompt` asks and waits (`text`, `secret`, `select`, `manual_code`), and `signal` cancels. Pi does not export these types; agentx takes them from `login`'s parameters.
+- ChatGPT's sign-in needs a device id: `SettingsManager.getOrCreateDeviceId()` keeps it in the agent directory's `settings.json`.
+- A sign-in with an account opens a page that comes back to a server on this machine, such as `localhost:1455` for OpenAI and Codex, or a random port for OpenRouter. When the browser is on another machine, it ends on a page that does not load, and Pi takes its address as the `manual_code` answer. OpenAI's fails at once when another program holds port 1455. Codex also offers a device code.
+- In `models.json`, `{ "id" }` alone under a built-in provider's `models` adds a model with Pi's defaults: a 128,000-token window, text only.
+- `--provider <p> --model <id>` wins over the model a continued session saved, which Pi otherwise goes on with, ignoring `defaultModel`. It matches the id loosely (`resolveCliModel`), and works for a provider an extension adds.
+- `enabledModels` in settings would put its first model above `defaultModel` in every new session (`findInitialModel`), so agentx keeps its own list in `agentx.json` instead.
 
 ## Sessions
 

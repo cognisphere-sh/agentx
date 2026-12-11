@@ -15,7 +15,7 @@ export function login(cwd: string, args: string[]): number {
 	const named = args.filter((arg) => !arg.startsWith("-"));
 	const providers = named.length > 0 ? named : [...new Set(agentFolders(agentX).flatMap((agent) => modelProvider(join(agentX, "agents", agent)) ?? []))];
 	if (providers.length === 0 || named.length > 1 || flags.some((flag) => flag !== "--api-key" && flag !== "--no-browser")) {
-		throw new Error("usage: agentx login [<provider>] [--api-key] [--no-browser]; without a provider, each defaultProvider the agents' .pi/settings.json name");
+		throw new Error("usage: agentx login [<provider>] [--api-key] [--no-browser]; without a provider, the provider each agent runs on");
 	}
 	return providers.map((provider) => logInToModel(agentX, provider, flags)).find((status) => status !== 0) ?? 0;
 }

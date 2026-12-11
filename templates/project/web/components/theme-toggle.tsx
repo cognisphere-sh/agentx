@@ -27,20 +27,25 @@ export function subscribeTheme(onChange: () => void): () => void {
 	};
 }
 
-/** A button that switches to the other theme. */
-export function ThemeToggle() {
-	// Null on the server, which cannot know the system's.
+/** The theme shown, null on the server, which cannot know the system's; and a function that switches to the other one. */
+export function useTheme(): ["light" | "dark" | null, () => void] {
 	const theme = useSyncExternalStore(subscribeTheme, shownTheme, () => null);
-	const dark = theme === "dark";
-	const label = dark ? "Switch to light theme" : "Switch to dark theme";
 
 	function flip() {
-		const next = dark ? "light" : "dark";
+		const next = theme === "dark" ? "light" : "dark";
 		document.documentElement.dataset.theme = next;
 		// A year; a browser that blocks cookies still changes the theme for this page.
 		document.cookie = `theme=${next}; path=/; max-age=31536000; samesite=lax`;
 	}
 
+	return [theme, flip];
+}
+
+/** A button that switches to the other theme. */
+export function ThemeToggle() {
+	const [theme, flip] = useTheme();
+	const dark = theme === "dark";
+	const label = dark ? "Switch to light theme" : "Switch to dark theme";
 	return (
 		<button type="button" className="icon-button" onClick={flip} aria-label={label} title={label} disabled={theme === null}>
 			<Icon d={dark ? icons.sun : icons.moon} />

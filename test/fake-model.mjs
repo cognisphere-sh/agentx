@@ -7,17 +7,19 @@
 
 import { createServer } from "node:http";
 
-/** Starts the endpoint on a free port. `requests` collects, per request, the texts of its user messages, `systemPrompts` its system prompt, and `tools` the names of its tools. */
+/** Starts the endpoint on a free port. `requests` collects, per request, the texts of its user messages, `systemPrompts` its system prompt, `tools` the names of its tools, and `models` the model it asks for. */
 export async function startFakeModel() {
 	const requests = [];
 	const systemPrompts = [];
 	const tools = [];
+	const models = [];
 	const scripts = [];
 	const server = createServer((request, response) => {
 		let body = "";
 		request.on("data", (chunk) => (body += chunk));
 		request.on("end", () => {
-			const { messages, tools: declared } = JSON.parse(body);
+			const { messages, tools: declared, model: asking } = JSON.parse(body);
+			models.push(asking);
 			tools.push((declared ?? []).map((tool) => tool.function.name));
 			const text = (message) => (typeof message.content === "string" ? message.content : (message.content ?? []).map((part) => part.text ?? "").join("\n"));
 			const last = messages.at(-1);
@@ -65,6 +67,7 @@ export async function startFakeModel() {
 		requests,
 		systemPrompts,
 		tools,
+		models,
 		port: server.address().port,
 		answerWhen: (match, directive) => {
 			scripts.push([match, directive]);
