@@ -15,13 +15,13 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Added
 
-- Settings › Models in the web app: an admin signs the project in to a model provider, with an account (ChatGPT, Codex, OpenRouter and the others Pi signs in to) or a key (Vercel AI Gateway and others), or signs it out. A card per provider opens its models, as Pi lists them, to tick those the project enables, and a model Pi does not list is enabled by its id
-- `models` in `agentx.json`: the models agents may run on and the default, on which an agent runs when the project does not enable its own. A change from Settings reaches each agent's next session. A new project enables `openai/gpt-6.2-sol`; `upgrade-project` adds none, so an existing project runs as before
+- Settings › Models in the web app: an admin signs the project in to a model provider, with an account (ChatGPT, Codex, OpenRouter and the others Pi signs in to) or a key (Vercel AI Gateway and others), or signs it out. A card per provider opens its models, as Pi lists them, to tick those the project enables, and a model Pi does not list is enabled by its id ([#36](https://github.com/cognisphere-sh/agentx/pull/36))
+- `models` in `agentx.json`: the models agents may run on and the default, on which an agent runs when the project does not enable its own. A change from Settings reaches each agent's next session. A new project enables `openai/gpt-6.2-sol`; `upgrade-project` adds none, so an existing project runs as before ([#36](https://github.com/cognisphere-sh/agentx/pull/36))
 
 ### Changed
 
-- `agentx dev`, `agentx server setup` and `agentx server start` start a project with no model login, and ask for none: `agentx serve` logs each agent that lacks one, and an admin signs the project in from Settings › Models, or a developer with `agentx login`
-- The Settings app has a side bar that folds to its icons, with the account and the theme at its foot, and a bar at the bottom on a phone
+- `agentx dev`, `agentx server setup` and `agentx server start` start a project with no model login, and ask for none: `agentx serve` logs each agent that lacks one, and an admin signs the project in from Settings › Models, or a developer with `agentx login` ([#36](https://github.com/cognisphere-sh/agentx/pull/36))
+- The Settings app has a side bar that folds to its icons, with the account and the theme at its foot, and a bar at the bottom on a phone ([#36](https://github.com/cognisphere-sh/agentx/pull/36))
 
 ### Fixed
 
