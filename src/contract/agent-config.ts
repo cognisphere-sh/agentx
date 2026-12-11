@@ -1,5 +1,6 @@
 // agent.json, in an agent's storage: what the coordinator gives the agent, readable by its owner alone. The coordinator writes it when agentx serve starts, before it
-// starts the agent (coordinator-runtime/agents/agent-config.ts), and the agent's process reads it (agent-runtime/utils/agent-config.ts) and no other config.
+// starts the agent, and again when the project's models change (coordinator-runtime/agents/agent-config.ts), and the agent's process reads it
+// (agent-runtime/utils/agent-config.ts) and no other config. The rule for which model an agent runs on is here, as the agent applies it and the CLI checks its login.
 
 import { join } from "node:path";
 
@@ -22,6 +23,32 @@ export interface AgentConfig {
 	/** The values its developer set for its system prompt, after its notes, by name. */
 	promptVars: Record<string, string>;
 	runner: RunnerLimits;
+	/** The project's models, from `models` in agentx.json; none when it sets none, and the agent then runs on its own model. Read again at each Pi process's start. */
+	models?: ProjectModels;
+}
+
+/** The models the project enables, each `<provider>/<model id>`, and the one of them an agent runs on when its own model is not enabled. */
+export interface ProjectModels {
+	enabled: string[];
+	default: string;
+}
+
+/** The model an agent runs on, as `<provider>/<model id>`, when the project sets its `models`: its own, `own`, when the project enables it, else the default. */
+export function modelToRun(own: string | undefined, models: ProjectModels): string {
+	return own !== undefined && models.enabled.includes(own) ? own : models.default;
+}
+
+/** A model's provider and id from `<provider>/<model id>`: the id may hold slashes, as OpenRouter's do, and a provider's never does. Undefined when it is not of that form, or holds a space. */
+export function splitModel(model: string): { provider: string; id: string } | undefined {
+	const slash = model.indexOf("/");
+	return slash > 0 && slash < model.length - 1 && !/\s/.test(model) ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : undefined;
+}
+
+/** Whether `value` is a project's `models`: a list of `<provider>/<model id>`, with no space, and a default that is one of them. */
+export function isProjectModels(value: unknown): value is ProjectModels {
+	if (typeof value !== "object" || value === null) return false;
+	const { enabled, default: fallback } = value as Record<string, unknown>;
+	return Array.isArray(enabled) && enabled.every((model) => typeof model === "string" && splitModel(model) !== undefined) && typeof fallback === "string" && enabled.includes(fallback);
 }
 
 /** The limits of an agent's process. */

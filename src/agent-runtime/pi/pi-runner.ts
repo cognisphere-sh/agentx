@@ -2,14 +2,18 @@
 // It only starts the processes: the Pi CLI in RPC mode. The event queue extension in the session
 // takes the thread's events, delivers and settles them, and ends the session when the thread has no more.
 // The runner changes an event's status only when a thread's process ends with a failure. Workflow threads are the WorkflowRunner's.
+// It names each process's model: the agent's own, or the project's default when the project does not enable it (contract/agent-config.ts).
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 // Types only, which the build removes: the runner does not load Pi.
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
+import { modelToRun, splitModel } from "../../contract/agent-config.js";
 import { Queue } from "../events/queue.js";
+import { readAgentConfig } from "../utils/agent-config.js";
 
 // How often the queue is checked for threads with work.
 const pollMs = 1000;
@@ -35,6 +39,47 @@ export function sessionFlags(agentRoot: string, threadId: string): string[] {
 	return ["-nc", "--approve", "-e", piPackage, "--session-dir", threadFolder(agentRoot, threadId), "--continue", "--mode", "rpc"];
 }
 
+/**
+ * The agent's own provider and model id as Pi takes them: `defaultProvider` and `defaultModel` in its .pi/settings.json, else in the settings.json of
+ * Pi's agent directory `piDir`, the project's, key by key. A file that cannot be read names none: Pi says what is wrong with it when the agent runs.
+ */
+export function ownSettings(agentRoot: string, piDir: string): { provider?: string; id?: string } {
+	const files = [join(agentRoot, ".pi", "settings.json"), join(piDir, "settings.json")].map(settingsIn);
+	const first = (key: string) => files.map((settings) => settings[key]).find((value): value is string => typeof value === "string" && value !== "");
+	return { provider: first("defaultProvider"), id: first("defaultModel") };
+}
+
+/** The agent's own model, `<provider>/<model id>`, from ownSettings; undefined when its settings name no provider or no model. */
+export function ownModel(agentRoot: string, piDir: string): string | undefined {
+	const { provider, id } = ownSettings(agentRoot, piDir);
+	return provider === undefined || id === undefined ? undefined : `${provider}/${id}`;
+}
+
+// The Pi settings file `file`, as an object; empty when it is missing or is not JSON.
+function settingsIn(file: string): Record<string, unknown> {
+	try {
+		return { ...(JSON.parse(readFileSync(file, "utf8")) as object) } as Record<string, unknown>;
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * Pi's model flags for a process of the agent in `agentRoot`, from agent.json read now, so a change of the project's models reaches the next process:
+ * none when the project sets no models, so Pi takes the agent's own as it does by itself. Else the model it runs on, named, which also wins over the
+ * model a session it continues was on. `fallback` says the agent's own model is not enabled, so the default is used.
+ */
+export function modelFlags(agentRoot: string): { flags: string[]; fallback?: string } {
+	const { models, env } = readAgentConfig(agentRoot);
+	if (models === undefined) return { flags: [] };
+	const own = ownModel(agentRoot, env.PI_CODING_AGENT_DIR ?? "");
+	const run = modelToRun(own, models);
+	const parts = splitModel(run);
+	if (parts === undefined) return { flags: [] };
+	const fallback = run === own ? undefined : `${own === undefined ? "The agent names no model" : `The project does not enable ${own}`}, so it runs on the default, ${run}.`;
+	return { flags: ["--provider", parts.provider, "--model", parts.id], fallback };
+}
+
 // The records in Pi's RPC output that the runner acts on. All others report the session's activity. Pi exports no type for an extension's error.
 type PiRecord = RpcExtensionUIRequest | { type: "extension_error"; event: string; extensionPath: string; error: string };
 
@@ -49,6 +94,8 @@ export class PiRunner {
 	// When each Pi process last wrote to its output. Pi writes while a run makes progress: the model's text, tool calls, tool output.
 	private readonly heardAt = new Map<ChildProcessWithoutNullStreams, number>();
 	private stopping = false;
+	// The fallback last logged, so it is logged when it changes, not at each process.
+	private fallback: string | undefined;
 
 	constructor(
 		private readonly agentRoot: string,
@@ -97,7 +144,10 @@ export class PiRunner {
 	// In RPC mode Pi stays open until its input closes, so a session ends when it decides to, and at the latest with the runner.
 	// In a process group of its own, so that a terminal's Ctrl-C does not reach Pi, which ends on SIGINT at once: the agent's process decides when a session stops.
 	private work(threadId: string): void {
-		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId)], {
+		const model = modelFlags(this.agentRoot);
+		if (model.fallback !== this.fallback && model.fallback !== undefined) console.error(model.fallback);
+		this.fallback = model.fallback;
+		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId), ...model.flags], {
 			cwd: this.agentRoot,
 			detached: true,
 		});

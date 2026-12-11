@@ -37,6 +37,8 @@ export interface ProjectConfig {
 	publicUrl?: string;
 	/** The project's time zone, such as "Asia/Kolkata", which the coordinator and every agent run in; null or left out for the machine's. */
 	timezone?: string | null;
+	/** The models the project enables and the default an agent falls back to, which Settings › Models changes (models/project-models.ts); none for no limit. */
+	models?: unknown;
 	/** The token of the coordinator's private routes, "$AGENTX_API_TOKEN" in a new project. */
 	apiToken?: string;
 	/** Backups of agentx/storage/ on a server, which `agentx server` makes and the coordinator does not read: the bucket, its keys, how often and how many. */

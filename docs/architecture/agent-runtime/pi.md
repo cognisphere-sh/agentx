@@ -30,6 +30,7 @@ In the agent's directory, so Pi reads its `.pi/`, with the variables of [`agent.
 | `--session-dir storage/sessions/<thread>` | A thread is a folder of sessions; no table maps them |
 | `--continue` | The thread's latest session goes on, or a first one starts |
 | `--mode rpc` | Pi stays open with no terminal, and reports what it does as JSON |
+| `--provider <p> --model <id>` | The model it runs on ([which](../contract.md#agentjson)), when `agent.json` has the project's `models`; left out otherwise. Read at each process, so a continued thread moves to a model the project changed: without it, Pi goes on with the session's own. The runner logs a fallback to the default, once until it changes |
 
 Pi runs in a process group of its own, so a terminal's Ctrl-C does not reach it.
 

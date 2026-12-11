@@ -8,10 +8,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { databaseUrl, publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { webDatabaseVariable } from "../../coordinator-runtime/project/project-config.js";
-import { Coordinator } from "../../coordinator-runtime/coordinator.js";
 import { confirmed } from "../confirmed.js";
 import { projectAgentX } from "../project.js";
-import { askSetup } from "../deploy/ask-setup.js";
+import { makeApiToken } from "../deploy/api-token.js";
 import { type Backups, backUp, backups, backupsOff, findBackup, listBackups, megabytes, restoreBackup } from "../deploy/backup.js";
 import { projectPorts } from "../../coordinator-runtime/project/ports.js";
 import { runProjectScript } from "../deploy/project-scripts.js";
@@ -20,7 +19,7 @@ import { caddyConfig, setUpServer } from "../deploy/server-setup.js";
 import { output, run } from "../deploy/system.js";
 
 const usage = `usage, on the server, in the project's root, agentx/ or agentx/agents/:
-  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, the backups' bucket, the model logins, then deploy/setup.sh
+  agentx server setup      set this Ubuntu server up: Caddy with HTTPS for publicUrl, Chrome, the backups' bucket, the API token, then deploy/setup.sh
   agentx server start      build the web app, then start it and the agents, again when they run, and the backups, and at every boot from now on
   agentx server stop [--force]
                            stop both and the backups, the agents once their running work is done, or now with --force, and keep them stopped
@@ -95,7 +94,7 @@ async function start(agentX: string, agents: string, web: string, backup: string
 		throw new Error("Caddy does not serve the project's publicUrl: set it to https://<domain>, in agentx/.env as the variable agentx.json's publicUrl names, then run agentx server setup.");
 	}
 	const settings = backups(agentX);
-	await askSetup(agentX, new Coordinator(agentX));
+	makeApiToken(agentX);
 	runProjectScript(root, "check");
 	if (!existsSync(nextCli(root))) throw new Error("web/ is not installed: run pnpm install in the project's root.");
 	const database = databaseUrl(agentX);

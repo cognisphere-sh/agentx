@@ -7,7 +7,8 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from "node:path";
 import { ownValue } from "../../project/config-values.js";
 import { type AuthScheme, authScheme, fields } from "../shared/auth.js";
-import { readPrivate, writePrivate } from "../shared/secret-store.js";
+import { writePrivate } from "../../project/private-file.js";
+import { readPrivate } from "../shared/secret-store.js";
 
 /** How a webhook checks that a request is its service's: by a scheme, with its signing secret, which a person submitted for it. */
 export type Verify = AuthScheme & {

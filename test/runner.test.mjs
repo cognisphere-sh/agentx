@@ -14,7 +14,7 @@ import { deliverEvent } from "../dist/coordinator-runtime/agents/deliver-event.j
 import { agentEnv } from "../dist/coordinator-runtime/agents/agent-config.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { piCli, sessionFlags } from "../dist/agent-runtime/pi/pi-runner.js";
-import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, serviceCall, sessions, until, work, writeAgentConfig } from "./project.mjs";
+import { addAgent, agentx, alive, asAgent, cli, createAgent, editConfig, events, holder, inboxEvents, onlySession, onQueueFile, person, projectRoot, readConfig, relayFor, runner, scratch, readAgentConfig, serviceCall, sessions, until, work, writeAgentConfig } from "./project.mjs";
 
 let model;
 before(async () => {
@@ -779,4 +779,36 @@ test("a model that an extension of the agent provides serves queued events like 
 	start();
 	await reach("done", id);
 	assert.equal(event(id).attempts, 1);
+});
+
+test("an agent runs on its own model when the project enables it, else on the project's default, saying so; a change of agent.json reaches its next Pi process, on a thread it continues too; with no models it runs on its own", async (t) => {
+	const { project, queue } = setup(t);
+	// A second model of the fake provider.
+	const modelsFile = join(projectRoot(project), "agentx", ".pi", "models.json");
+	const piModels = JSON.parse(readFileSync(modelsFile, "utf8"));
+	piModels.providers.fake.models.push({ ...piModels.providers.fake.models[0], id: "fake-other", name: "Other" });
+	writeFileSync(modelsFile, JSON.stringify(piModels));
+	// Runs an event on main under the project's `models`, as the coordinator writes them; resolves to the models the fake model was asked for, and the agent's log.
+	const run = async (models) => {
+		const storage = join(project.agent, "storage");
+		const base = existsSync(join(storage, "agent.json")) ? readAgentConfig(project.agent) : { url: "http://127.0.0.1:1", token: "", canSendTo: [], env: agentEnv(project.agent), promptVars: {} };
+		const { models: _, ...rest } = base;
+		writeAgentConfig(storage, models === undefined ? rest : { ...rest, models });
+		const from = model.models.length;
+		const id = queue.enqueue({ threadId: "main", content: "which model" });
+		const agent = runner(project);
+		await until(() => events(project.agent).find((event) => event.id === id)?.status === "done");
+		await agent.end();
+		return { asked: [...new Set(model.models.slice(from))], log: agent.output() };
+	};
+	assert.deepEqual((await run(undefined)).asked, ["fake-model"]);
+	const both = await run({ enabled: ["fake/fake-model", "fake/fake-other"], default: "fake/fake-other" });
+	assert.deepEqual(both.asked, ["fake-model"]);
+	assert.doesNotMatch(both.log, /runs on the default/);
+	// The thread's session goes on, yet it runs on the default now.
+	const other = await run({ enabled: ["fake/fake-other"], default: "fake/fake-other" });
+	assert.deepEqual(other.asked, ["fake-other"]);
+	assert.match(other.log, /The project does not enable fake\/fake-model, so it runs on the default, fake\/fake-other\./);
+	assert.equal(sessions(project).length, 1);
+	assert.deepEqual((await run({ enabled: ["fake/fake-model"], default: "fake/fake-model" })).asked, ["fake-model"]);
 });

@@ -3,6 +3,7 @@
 import { parseArgs } from "node:util";
 import { hasModelLogin, modelProvider, templateProvider } from "../model-login.js";
 import { Coordinator } from "../../coordinator-runtime/coordinator.js";
+import { projectModels } from "../../coordinator-runtime/models/project-models.js";
 import { projectAgentX } from "../project.js";
 import { defaultPorts, projectPorts } from "../../coordinator-runtime/project/ports.js";
 
@@ -18,6 +19,17 @@ export async function runCoordinator(coordinator: Coordinator, port: number): Pr
 	const address = await coordinator.start(port);
 	const names = coordinator.agents.map((agent) => agent.agent);
 	console.log(`Agents ${names.length === 0 ? "none" : names.join(", ")} on ${address} with services ${coordinator.servicesOn().join(", ")}. Ctrl-C stops it.`);
+	// The services say why they are off; nothing else says an agent cannot reach its model until it runs. A project starts without a login, as an
+	// admin signs it in from the web app. One at a time, and once a provider, as they share the project's login.
+	const models = projectModels(coordinator.agentX);
+	const checked = new Map<string | undefined, boolean>();
+	for (const { agent, root } of coordinator.agents) {
+		const provider = modelProvider(root, models);
+		if (!checked.has(provider)) checked.set(provider, await hasModelLogin(root, provider));
+		if (!checked.get(provider)) {
+			console.error(`Agent "${agent}" has no ${provider ?? "model"} login, so it cannot think until the project signs in: in the web app's Settings › Models, or with agentx login ${provider ?? templateProvider()}.`);
+		}
+	}
 	return { address, stopped };
 }
 
@@ -33,10 +45,5 @@ export async function serve(cwd: string, args: string[]): Promise<void> {
 	const port = flag ?? projectPorts(agentX).agents;
 	const coordinator = new Coordinator(agentX);
 	const { stopped } = await runCoordinator(coordinator, port);
-	// The services say why they are off; nothing else says an agent cannot reach its model until it runs. One at a time: they share the project's login.
-	for (const { agent, root } of coordinator.agents) {
-		const provider = modelProvider(root);
-		if (!(await hasModelLogin(root, provider))) console.error(`Agent "${agent}" has no ${provider ?? "model"} login, so it cannot think: log in with agentx login ${provider ?? templateProvider()}.`);
-	}
 	await stopped;
 }

@@ -26,6 +26,7 @@ The tasks before this folder are in [docs_archived/tasks/](../../docs_archived/t
 | [A webhook takes files, as a multipart form, when the agent turns it on for that webhook, with its size and types](done/5-webhook-files.md) | feature | 2026-12-10 |
 | [A page sends a form with files to a webhook, and the agent gets them in the event's folder](done/6-page-file-uploads.md) | feature | 2026-12-10 |
 | [A webhook answers its caller with what its workflow says, and a workflow runs several events at once](done/7-workflow-answers.md) | feature | 2026-12-10 |
+| [An admin signs the project in to model providers and picks the project's models in the web app's Settings](done/8-web-model-logins.md) | feature | 2026-12-12 |
 
 ## A task file
 
