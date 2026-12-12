@@ -13,10 +13,15 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+- The `api` service is now the `proxy` service, and an agent calls an outside API by plain HTTP through it, with `curl` or a workflow's `ctx.proxy`, in place of `POST /services/api/<api>` with `{ path, method, body, files }`, which is gone ([proxy](docs/architecture/coordinator-runtime/services/proxy.md)). In `agentx.json`, rename `services.api` to `services.proxy`, and `api` to `proxy` in each agent's `services` block; rename `agentx/storage/.api-secrets.json` to `.proxy-secrets.json` to keep the keys people gave the agents; and change a workflow's `ctx.service("api", …)` to `ctx.proxy(…)`
+- `GET ops` of the web API lists all the web app's operations, no longer only those the agent may run: the agent's scope is checked when it runs one ([the web API](docs/architecture/coordinator-runtime/services/proxy.md#the-web-api))
+
 ### Added
 
 - Settings › Models in the web app: an admin signs the project in to a model provider, with an account (ChatGPT, Codex, OpenRouter and the others Pi signs in to) or a key (Vercel AI Gateway and others), or signs it out. A card per provider opens its models, as Pi lists them, to tick those the project enables, and a model Pi does not list is enabled by its id ([#36](https://github.com/cognisphere-sh/agentx/pull/36))
 - `models` in `agentx.json`: the models agents may run on and the default, on which an agent runs when the project does not enable its own. A change from Settings reaches each agent's next session. A new project enables `openai/gpt-6.2-sol`; `upgrade-project` adds none, so an existing project runs as before ([#36](https://github.com/cognisphere-sh/agentx/pull/36))
+- An agent's call to an outside API takes any method in its scope, headers and body, such as a form with a field many times or a file of any size, and gets the API's answer as it is, its status, headers and bytes, such as an image it saves with `curl -o`. A call may take as long as it needs, if it is not silent for 5 minutes ([proxy](docs/architecture/coordinator-runtime/services/proxy.md#how-it-works))
+- `ctx.proxy(api, path, init)` in a workflow, and `callProxy` for an agent's own script, call an outside API through the proxy and answer as `fetch` does ([workflows](docs/architecture/agent-runtime/workflows.md#the-script))
 
 ### Changed
 

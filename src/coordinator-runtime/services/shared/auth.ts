@@ -1,4 +1,4 @@
-// How a request is authenticated with a secret, in either direction: the api service adds it to a call it makes, and the webhooks service checks it
+// How a request is authenticated with a secret, in either direction: the proxy service adds it to a call it passes on, and the webhooks service checks it
 // on a request it takes. The secret is a bearer token, the value of a header, or the key of an HMAC-SHA256 sent in a header as hex after a prefix.
 
 import { createHmac } from "node:crypto";

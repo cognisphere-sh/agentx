@@ -12,7 +12,7 @@ A workflow handles an event with a fixed script instead of the model, such as fi
 
 - **No model.** Work that needs no judgement is a script: cheaper, and the same every time.
 - **One attempt.** A run is never retried, since it may have done part of its work. A failure is reported instead.
-- **One way out.** A script reaches the outside only through `ctx.service`, the coordinator's services, so it holds no credential.
+- **Two ways out.** A script reaches the outside only through the coordinator: `ctx.service`, its services, and `ctx.proxy`, an outside API through the [proxy](../coordinator-runtime/services/proxy.md), so it holds no credential.
 - **A babysitter thread.** One thread of the agent looks after each workflow. It hears of failed runs and gets the answers to the workflow's sends.
 
 ## The list of workflows
@@ -60,6 +60,7 @@ export default run;
   - `ctx.service("relay", "send", { event, to, files })` sends an event, to this agent or with `to` to another, and resolves to `{ id }` ([an event](events.md#an-event)). The answer comes to the babysitter thread.
   - `ctx.service("composio", "execute", { tool, arguments })` runs a Composio tool with the agent's connected accounts.
   - Any other service the same way, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`.
+- **`ctx.proxy(api, path, init?)`** calls an outside API through the [proxy service](../coordinator-runtime/services/proxy.md#call-an-api), as the agent, from the babysitter thread and the workflow: `path` below the API's base URL, with its query, and `init` as `fetch` takes it, such as `{ method: "POST", body: form }` with a `FormData`. It resolves to the API's answer as `fetch` gives it, whatever its status, or the proxy's refusal, a 400, 404 or 502 with `{ error }`, and throws when `agentx serve` is not running.
 - **`ctx.respond({ status?, body? })`** answers the caller of a webhook that waits for its workflow's answer ([an answer from its workflow](../coordinator-runtime/services/webhooks.md#an-answer-from-its-workflow)), once a run. It resolves to whether a caller got it, false after the caller's wait ran out, and throws for an event whose webhook does not wait and for a second answer. The run may go on after it. When a run of such an event ends without an answer, the runner tells the webhooks service, so the caller gets 502 at once.
 - **Return** means the run worked; **throw** means it failed.
 - Send errors and reports with `doNotSteer: true` ([an event](events.md#an-event)).

@@ -1,6 +1,6 @@
 # Web app
 
-`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user, and signs the project in to model providers. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. An agent changes its data with the app's own rules through its [operations](#operations), and calls its [API routes](#an-api-route-for-agents), through the [`api` service](coordinator-runtime/services/api.md#the-web-api). Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
+`web/` is the project's Next.js app. A new project's app has sign-in, a launcher of apps, and a Settings app where an admin adds users, puts them in groups and grants apps to each group or user, and signs the project in to model providers. It shows the pages agents make, at `/pages/<id>`. Its data is in one database, the SQLite file or Postgres, such as Supabase's ([the database](#the-database)), which the agents reach through the [`db` service](coordinator-runtime/services/db.md), and its files are in the agents' bucket. An agent changes its data with the app's own rules through its [operations](#operations), and calls its [API routes](#an-api-route-for-agents), through the [`proxy` service](coordinator-runtime/services/proxy.md#the-web-api). Each app, such as Orders, builds its own pages: there is no shared shell but the one around an agent's page.
 
 The code is `templates/project/web/`, which `agentx init-project` copies ([the project](cli.md#the-project)).
 
@@ -99,11 +99,11 @@ export async function completeTask(taskId: number, caller: Caller) {
 - **`run(input, caller)`** is async, and its value is the answer, as JSON. `caller` is the agent that calls ([an API route for agents](#an-api-route-for-agents)). Its writes are one `db.transaction()`, all or none, with no `await` inside ([the database](#the-database)).
 - **A check and its write stay one step** as a conditional write with its `expect`, such as the `UPDATE` above with `{ changes: 1 }`: no one changes the row between them. A failed check undoes the transaction and answers 422, naming the statement.
 - **A refusal** is `throw new OperationError("<why>")`, which answers 422 with its message. Any other error answers 500, and the log says why.
-- **An agent** lists the operations it may call with `GET ops`, and calls one with its input as the body. `agentx.json` grants them to it as paths, such as `"ops/tracker/*"` ([the web API](coordinator-runtime/services/api.md#the-web-api)).
+- **An agent** lists the operations it may call with `GET ops`, and calls one with its input as the body. `agentx.json` grants them to it as paths, such as `"ops/tracker/*"` ([the web API](coordinator-runtime/services/proxy.md#the-web-api)).
 
 ### An API route for agents
 
-Any route below `/api/` can take an agent's call through the `api` service, such as one that takes a file. It checks the caller with `agentCaller(request)` from `web/lib/agent-call.ts`, as a page checks its user:
+Any route below `/api/` can take an agent's call through the `proxy` service, such as one that takes a file. It checks the caller with `agentCaller(request)` from `web/lib/agent-call.ts`, as a page checks its user:
 
 ```ts
 // web/app/api/reports/route.ts
@@ -283,7 +283,7 @@ The files `create-admin` loads, `lib/db.ts`, `lib/storage.ts`, `lib/auth.ts` and
 
 ### Calls from agents
 
-The [`api` service](coordinator-runtime/services/api.md#the-web-api) calls the web app for an agent at `http://127.0.0.1:<port>/api/<path>`, once it has checked the agent's grants, with the secret `agentx serve` makes at each start as a bearer token, and who calls in headers. The web app does not check the grants again: it runs what is asked, for the agent named.
+The [`proxy` service](coordinator-runtime/services/proxy.md#the-web-api) passes an agent's call to the web app at `http://127.0.0.1:<port>/api/<path>`, once it has checked the agent's grants, with the secret `agentx serve` makes at each start as a bearer token, and who calls in headers. The web app does not check the grants again: it runs what is asked, for the agent named.
 
 - **`agentCaller`** reads the secret from `.api.json` at each request, as a new start of `agentx serve` changes it, and compares it in constant time. Without the secret, the headers count for nothing: anyone who reaches the app can send them.
 - **`proxy.ts`** lets a request with the secret through below `/api/` only, so the secret opens no page. The routes that are open anyway, `/api/auth/*`, `/api/pages/*` and `/api/health`, never read it, so to them an agent is a visitor signed out.

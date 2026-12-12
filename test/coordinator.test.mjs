@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { connect, createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,16 +11,17 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { gzipSync } from "node:zlib";
 import pg from "pg";
-import { callService } from "../dist/agent-runtime/coordinator-call.js";
+import { callProxy, callService } from "../dist/agent-runtime/coordinator-call.js";
 import { readInboxEvent } from "../dist/agent-runtime/events/event-router.js";
 import { processHost } from "../dist/coordinator-runtime/agents/agent-host.js";
 import { AgentManager } from "../dist/coordinator-runtime/agents/agent-manager.js";
 import { Coordinator } from "../dist/coordinator-runtime/coordinator.js";
 import { grantsOf } from "../dist/coordinator-runtime/services/db/grants.js";
 import { grantTables, rolePrefix, roleName } from "../dist/coordinator-runtime/services/db/pg-roles.js";
-import { ApiService } from "../dist/coordinator-runtime/services/api/api.js";
 import { PagesService } from "../dist/coordinator-runtime/services/pages/pages.js";
+import { ProxyService } from "../dist/coordinator-runtime/services/proxy/proxy.js";
 import { Service } from "../dist/coordinator-runtime/services/service.js";
 import { Scheduler, SchedulerService } from "../dist/coordinator-runtime/services/scheduler/scheduler.js";
 import { startFakeComposio } from "./fake-composio.mjs";
@@ -268,12 +269,12 @@ export default async function () { writeFileSync("storage/workspace/env.json", J
 	);
 	const api = { shop: { baseUrl: "http://127.0.0.1:1", auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
 	// Its blocks for the services name secrets too, which are the services' alone.
-	const blocks = { api: { shop: { paths: [] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
+	const blocks = { proxy: { shop: { paths: [] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] } };
 	// main's env, from init-agent, has nothing: the developer's chat is a prompt value. Its promptVars: a "$NAME", one whose value is empty and a blank one, both none, a number, a bad name
 	// and a value of another type.
 	const promptVars = { WEB: "$AGENTX_PUBLIC_URL", ADMIN_CHAT_ID: "$SALES_ADMIN_CHAT_ID", GONE: "$EMPTY_VALUE", BLANK: " ", LIMIT: 5, "bad-name": "x", LIST: ["$SALES_ADMIN_CHAT_ID"] };
 	const agents = (config) => ({ ...config.agents, main: { ...config.agents.main, env: { ...config.agents.main.env, BUCKET: "$MAIN_BUCKET", REGION: "eu", SITE: "$AGENTX_PUBLIC_URL" }, promptVars, services: { ...config.agents.main.services, ...blocks } } });
-	editConfig(project, (config) => ({ ...config, agents: agents(config), publicUrl: "https://agents.example.com", services: { ...config.services, api, telegram: { apiUrl: "http://127.0.0.1:1" } } }));
+	editConfig(project, (config) => ({ ...config, agents: agents(config), publicUrl: "https://agents.example.com", services: { ...config.services, proxy: api, telegram: { apiUrl: "http://127.0.0.1:1" } } }));
 	// As a deployment sets them, in the environment agentx serve starts in: every variable agentx.json names stays the coordinator's.
 	const secrets = { AGENTX_API_TOKEN: "the-token", COMPOSIO_API_KEY: "a-composio-key", API_SECRET_SHOP: "a-shop-key", TELEGRAM_BOT_TOKEN_MAIN: "1:a-bot-token" };
 	const values = { TELEGRAM_DEVELOPER_CHAT_ID: "111", SALES_ADMIN_CHAT_ID: "-222", EMPTY_VALUE: "" };
@@ -288,6 +289,9 @@ export default async function () { writeFileSync("storage/workspace/env.json", J
 	assert.equal(env.TELEGRAM_DEVELOPER_CHAT_ID, undefined);
 	// The project's address is no variable of the agent's own; "$AGENTX_PUBLIC_URL" in its env or promptVars is publicUrl, given here as a URL.
 	assert.deepEqual([env.AGENTX_PUBLIC_URL, env.SITE], [undefined, "https://agents.example.com"]);
+	// Where and with which token its commands call through the proxy.
+	const { url, token } = readAgentConfig(project.agent);
+	assert.deepEqual([env.AGENTX_PROXY, env.AGENTX_TOKEN], [`${url}/services/proxy/call`, token]);
 	assert.deepEqual(JSON.parse(readFileSync(join(project.agent, "storage", "agent.json"), "utf8")).promptVars, { WEB: "https://agents.example.com", ADMIN_CHAT_ID: "-222", LIMIT: "5" });
 	for (const name of ["bad-name", "LIST"]) assert.ok(server.output().includes(`agents.main.promptVars["${name}"] is left out: `), name);
 });
@@ -539,7 +543,7 @@ test("services start with their config, with the value of each \"$NAME\" in it a
 	assert.ok(said.includes("probe: a failing run"));
 });
 
-test('a service\'s config has "agents", each agent\'s block for it in agentx.json, and each API of the api service\'s has its own; a block that "services" does not take, or for a service of agentx\'s that keeps nothing for an agent, listed or not, is logged, and agents listed under "services" leave that service off, saying where they go', async (t) => {
+test('a service\'s config has "agents", each agent\'s block for it in agentx.json, and each API of the proxy service\'s has its own; a block that "services" does not take, or for a service of agentx\'s that keeps nothing for an agent, listed or not, is logged, and agents listed under "services" leave that service off, saying where they go', async (t) => {
 	const errors = t.mock.method(console, "error", () => {}).mock;
 	const said = () => errors.calls.map((call) => String(call.arguments[0]));
 	const agentX = mkdtempSync(join(tmpdir(), "agentx-blocks-"));
@@ -554,28 +558,28 @@ test('a service\'s config has "agents", each agent\'s block for it in agentx.jso
 		};
 	const start = async (config) => {
 		writeFileSync(join(agentX, "agentx.json"), JSON.stringify(config));
-		const coordinator = new Coordinator(agentX, { probe: recording("probe"), api: recording("api"), old: recording("old") });
+		const coordinator = new Coordinator(agentX, { probe: recording("probe"), proxy: recording("proxy"), old: recording("old") });
 		t.after(() => coordinator.stop(true));
 		return [coordinator, await coordinator.start(0)];
 	};
 	const agents = {
-		main: { services: { probe: { token: "$PROBE_TOKEN" }, api: { shop: { paths: ["x"] }, nowhere: {} }, unlisted: {} } },
+		main: { services: { probe: { token: "$PROBE_TOKEN" }, proxy: { shop: { paths: ["x"] }, nowhere: {} }, unlisted: {} } },
 		// Blocks for webhooks, which "services" does not list, and for the bucket, which it does: neither keeps anything for an agent.
-		b: { services: { probe: {}, api: { shop: {} }, webhooks: {}, bucket: {} } },
+		b: { services: { probe: {}, proxy: { shop: {} }, webhooks: {}, bucket: {} } },
 		c: { services: [] },
 	};
 	const api = { shop: { baseUrl: "https://shop.example.com" }, plain: { baseUrl: "https://plain.example.com" } };
-	const [coordinator, address] = await start({ agents, services: { probe: { greeting: "hi" }, api, old: { agents: {} }, bucket: {} } });
+	const [coordinator, address] = await start({ agents, services: { probe: { greeting: "hi" }, proxy: api, old: { agents: {} }, bucket: {} } });
 	assert.deepEqual(seen.probe, { greeting: "hi", agents: { main: { token: "a-token" }, b: {} } });
-	assert.deepEqual(seen.api, { shop: { ...api.shop, agents: { main: { paths: ["x"] }, b: {} } }, plain: { ...api.plain, agents: {} } });
+	assert.deepEqual(seen.proxy, { shop: { ...api.shop, agents: { main: { paths: ["x"] }, b: {} } }, plain: { ...api.plain, agents: {} } });
 	// "agents" under a service, even an empty one, is no longer read: the service is off, and its routes say why.
 	const why = "services.old.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.old, then delete services.old.agents.";
-	assert.deepEqual(coordinator.servicesOn(), ["probe", "api"]);
+	assert.deepEqual(coordinator.servicesOn(), ["probe", "proxy"]);
 	assert.deepEqual(await request(address, "GET", "/services/old/ping"), { status: 503, body: JSON.stringify({ error: `Service "old" is off: ${why}` }) });
 	for (const line of [
 		`Service "old" is off: ${why}`,
 		'agents.main.services.unlisted in agentx.json is not read: "services" does not list "unlisted"; list it there, as "unlisted": {}.',
-		'agents.main.services.api.nowhere in agentx.json is not read: services.api lists no API "nowhere".',
+		'agents.main.services.proxy.nowhere in agentx.json is not read: services.proxy lists no API "nowhere".',
 		"agents.c.services in agentx.json is not read: it is { \"<service>\": <the agent's block for it> }.",
 		"agents.b.services.webhooks in agentx.json is not read: the webhooks service has no settings of an agent.",
 		"agents.b.services.bucket in agentx.json is not read: the bucket service has no settings of an agent.",
@@ -584,10 +588,10 @@ test('a service\'s config has "agents", each agent\'s block for it in agentx.jso
 	}
 	assert.ok(!said().some((line) => line.includes('does not list "webhooks"')));
 
-	// So with an API's agents: the api service is off.
-	await start({ agents: {}, services: { api: { shop: { ...api.shop, agents: { main: {} } } } } });
-	const apiWhy = "services.api.shop.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.api.shop, then delete services.api.shop.agents.";
-	assert.ok(said().includes(`Service "api" is off: ${apiWhy}`));
+	// So with an API's agents: the proxy service is off.
+	await start({ agents: {}, services: { proxy: { shop: { ...api.shop, agents: { main: {} } } } } });
+	const apiWhy = "services.proxy.shop.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.proxy.shop, then delete services.proxy.shop.agents.";
+	assert.ok(said().includes(`Service "proxy" is off: ${apiWhy}`));
 });
 
 test("a service's routes answer 503 until the services have started, and a port that is taken stops the coordinator before any service starts", async (t) => {
@@ -723,7 +727,7 @@ export default class Echo implements ServiceDefinition {
 	const coordinator = new Coordinator(agentX);
 	t.after(() => coordinator.stop(true));
 	const address = await coordinator.start(0);
-	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "telegram", "webhooks", "api", "db", "pages", "echo"]);
+	assert.deepEqual(coordinator.servicesOn(), ["relay", "scheduler", "composio", "telegram", "webhooks", "proxy", "db", "pages", "echo"]);
 	assert.deepEqual(globalThis.echoStarted, [{ greeting: "hi", key: "the-key", agents: { main: { mine: "the-key" } } }]);
 	const response = await request(address, "POST", "/services/echo/in", { body: "hello from a webhook" });
 	assert.equal(response.status, 200);
@@ -1495,14 +1499,37 @@ test("Telegram: an agent calls the Bot API through the service as its own bot, i
 	assert.match(list.stdout, /^telegram bot\/:method\n  Calls a method of Telegram's Bot API/m);
 });
 
-test("api: an agent calls an outside API by a path and a method agentx.json lists for it, with a body and files, and the service adds the API's authentication; another path, method or agent is refused; an agent's own API has the scope a person saw when they submitted its secret", async (t) => {
+// A call of the agent in `agentRoot` through the proxy as curl sends it: the path as it is, with any headers; its status, headers and body.
+function rawProxyCall(agentRoot, path, { method = "GET", headers = {}, body } = {}) {
+	const { url, token } = readAgentConfig(agentRoot);
+	const { hostname, port } = new URL(url);
+	return new Promise((resolve, reject) => {
+		// The path as it is, which a URL would resolve.
+		const call = httpRequest({ hostname, port, path: `/services/proxy/call/${path}`, method, headers: { authorization: `Bearer ${token}`, ...headers } }, async (response) => {
+			const chunks = [];
+			for await (const chunk of response) chunks.push(chunk);
+			resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) });
+		});
+		call.on("error", reject);
+		call.end(body);
+	});
+}
+
+// A proxy's refusal: its status and its error.
+const refusal = async (answer) => [answer.status, (await answer.json()).error];
+
+test("proxy: an agent calls an outside API by plain HTTP, with any body, headers and method in the scope agentx.json lists for it, and the service puts the API's authentication in place of the agent's token and streams both ways: a form with a field many times, a large upload, a binary answer and a gzip one arrive as they were; another path, method or agent is refused; an agent's own API has the scope a person saw when they submitted its secret", async (t) => {
 	const seen = [];
+	const blob = randomBytes(3 * 1024 * 1024);
 	const upstream = createServer(async (request, response) => {
 		const chunks = [];
 		for await (const chunk of request) chunks.push(chunk);
-		seen.push({ method: request.method, url: request.url, headers: request.headers, body: Buffer.concat(chunks).toString() });
+		seen.push({ method: request.method, url: request.url, headers: request.headers, body: Buffer.concat(chunks) });
+		if (request.url === "/files/blob") return response.writeHead(200, { "content-type": "image/png" }).end(blob);
+		if (request.url === "/files/gzip") return response.writeHead(200, { "content-type": "application/json", "content-encoding": "gzip" }).end(gzipSync(JSON.stringify({ zipped: true })));
+		if (request.url === "/files/moved") return response.writeHead(302, { location: "https://cdn.example.com/x.png" }).end();
 		const refuse = request.url.endsWith("/refuse");
-		response.writeHead(refuse ? 403 : 200, { "content-type": "application/json" }).end(JSON.stringify(refuse ? { reason: "no" } : { ok: true }));
+		response.writeHead(refuse ? 403 : 200, { "content-type": "application/json", "x-request-id": "r-1" }).end(JSON.stringify(refuse ? { reason: "no" } : { ok: true }));
 	});
 	await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
 	t.after(() => upstream.close());
@@ -1512,88 +1539,107 @@ test("api: an agent calls an outside API by a path and a method agentx.json list
 	const api = {
 		shop: { baseUrl: `${base}/gateway/`, auth: { type: "hmac-sha256", header: "X-Signature", prefix: "sha256=", secret: "$API_SECRET_SHOP" } },
 		plain: { baseUrl: base, auth: { type: "bearer", secret: "$API_SECRET_PLAIN" } },
+		files: { baseUrl: `${base}/files`, auth: { type: "header", header: "X-Key", secret: "$API_SECRET_PLAIN" } },
 	};
-	const scopes = { main: { api: { shop: { paths: ["products", "/refuse"], methods: ["GET", "POST"] } } }, b: { api: { plain: { paths: ["x"] } } } };
-	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { api }, scopes));
+	const scopes = { main: { proxy: { shop: { paths: ["products", "/refuse"], methods: ["GET", "POST"] }, files: {} } }, b: { proxy: { plain: { paths: ["x"] } } } };
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { proxy: api }, scopes));
 	const server = await serve(t, project, "API_SECRET_SHOP=s3cret\nAPI_SECRET_PLAIN=tok\n");
-	const call = (agent, name, body) => serviceCall({ ...project, agent }, "api", name, JSON.stringify(body));
+	const call = (agent, name, path, init) => callProxy(agent, name, path, init);
 	const signed = (body) => `sha256=${createHmac("sha256", "s3cret").update(body).digest("hex")}`;
+	const json = { method: "POST", headers: { "content-type": "application/json" } };
 
-	// With a body, a POST, signed over the exact bytes sent; without one, a GET.
-	assert.deepEqual(JSON.parse((await call(project.agent, "shop", { path: "products", body: { a: 1 } })).stdout), { status: 200, body: { ok: true } });
-	assert.deepEqual([seen[0].method, seen[0].url, seen[0].body, seen[0].headers["x-signature"]], ["POST", "/gateway/products", '{"a":1}', signed('{"a":1}')]);
-	await call(project.agent, "shop", { path: "/products/" });
+	// A POST with its JSON, signed over the exact bytes sent; a GET, over none. The agent's token goes to no API.
+	const posted = await call(project.agent, "shop", "products", { ...json, body: '{"a":1}' });
+	assert.deepEqual([posted.status, await posted.json(), posted.headers.get("x-request-id")], [200, { ok: true }, "r-1"]);
+	assert.deepEqual([seen[0].method, seen[0].url, seen[0].body.toString(), seen[0].headers["x-signature"], seen[0].headers.authorization], ["POST", "/gateway/products", '{"a":1}', signed('{"a":1}'), undefined]);
+	await call(project.agent, "shop", "/products/");
 	assert.deepEqual([seen[1].method, seen[1].headers["x-signature"]], ["GET", signed("")]);
 	// The API's refusal is the answer, as it gave it.
-	assert.deepEqual(JSON.parse((await call(project.agent, "shop", { path: "refuse", body: {} })).stdout), { status: 403, body: { reason: "no" } });
-	assert.equal((await call(b, "plain", { path: "x" })).status, 0);
+	const refused = await call(project.agent, "shop", "refuse", { ...json, body: "{}" });
+	assert.deepEqual([refused.status, await refused.json()], [403, { reason: "no" }]);
+	assert.equal((await call(b, "plain", "x")).status, 200);
 	assert.equal(seen[3].headers.authorization, "Bearer tok");
 
-	// A path or a method the API does not list for the agent, and an API that lists another agent.
-	assert.match((await call(project.agent, "shop", { path: "orders" })).stderr, /^API "shop" was not called: this agent may call only "products", "refuse" below http:\/\/127\.0\.0\.1:\d+\/gateway\.$/m);
-	assert.match((await call(project.agent, "shop", { path: "products", method: "DELETE" })).stderr, /^API "shop" was not called: this agent may call it only with GET, POST\.$/m);
-	assert.match((await call(project.agent, "plain", { path: "x" })).stderr, /^You have no API "plain": agentx\.json lists none of that name for you, and no secret of that name was submitted for an API of yours\.$/m);
+	// A path or a method the API does not list for the agent, and an API that lists another agent: refused, and not called.
+	assert.deepEqual(await refusal(await call(project.agent, "shop", "orders")), [400, `API "shop" was not called: this agent may call only "products", "refuse" below ${base}/gateway.`]);
+	assert.deepEqual(await refusal(await call(project.agent, "shop", "products", { method: "DELETE" })), [400, 'API "shop" was not called: this agent may call it only with GET, POST.']);
+	assert.deepEqual(await refusal(await call(project.agent, "shop", "products", { method: "OPTIONS" })), [400, 'API "shop" was not called: the method is one of GET, POST, PUT, PATCH, DELETE.']);
+	assert.deepEqual(await refusal(await call(project.agent, "plain", "x")), [404, 'You have no API "plain": agentx.json lists none of that name for you, and no secret of that name was submitted for an API of yours.']);
+	// A path that leads out of the API leads to another name, which the agent's call reaches no further than its own APIs.
+	for (const path of ["shop/../plain/x", "shop/%2e%2e/plain/x", "shop/..\\plain/x"]) assert.equal((await rawProxyCall(project.agent, path)).status, 404, path);
 	assert.equal(seen.length, 4);
 
-	// A body and files together: a form with each field and each file, from the agent's own folders, signed over the exact bytes sent.
-	writeFileSync(join(project.agent, "storage", "workspace", "photo.jpg"), "the photo's bytes");
-	assert.equal((await call(project.agent, "shop", { path: "products", body: { sku: "a1", tags: ["x"] }, files: { photo: "storage/workspace/photo.jpg" } })).status, 0);
-	const form = seen.at(-1);
-	assert.deepEqual([form.method, form.url], ["POST", "/gateway/products"]);
-	assert.match(form.headers["content-type"], /^multipart\/form-data; boundary=/);
-	for (const part of ['name="sku"\r\n\r\na1\r\n', 'name="tags"\r\n\r\n["x"]\r\n', 'name="photo"; filename="photo.jpg"', "the photo's bytes"]) assert.ok(form.body.includes(part), part);
-	assert.equal(form.headers["x-signature"], signed(form.body));
-	assert.match((await call(project.agent, "shop", { path: "products", files: { f: "/etc/hosts" } })).stderr, /is outside the agent's directory and storage/);
-	assert.match((await call(project.agent, "shop", { path: "products", body: [1], files: { photo: "storage/workspace/photo.jpg" } })).stderr, /with "files", "body" is an object/);
+	// A form with a field many times, as an image edit takes its images, signed over the very bytes sent, which arrive as they were.
+	const form = new FormData();
+	form.append("prompt", "a cat");
+	for (const name of ["a.png", "b.png"]) form.append("image[]", new Blob([randomBytes(1000)]), name);
+	const made = new Request("http://localhost/", { method: "POST", body: form });
+	const bytes = Buffer.from(await made.arrayBuffer());
+	assert.equal((await call(project.agent, "shop", "products", { method: "POST", headers: { "content-type": made.headers.get("content-type") }, body: bytes })).status, 200);
+	assert.deepEqual([seen[4].body.equals(bytes), seen[4].headers["x-signature"], seen[4].headers["content-type"]], [true, signed(bytes), made.headers.get("content-type")]);
+	assert.equal(seen[4].body.toString("latin1").split('name="image[]"').length, 3);
+	// A body larger than a service call takes, streamed, with the API's key in place of the agent's own header of that name.
+	assert.equal((await call(project.agent, "files", "upload", { method: "PUT", headers: { "x-key": "forged", "content-type": "image/png" }, body: blob })).status, 200);
+	assert.deepEqual([seen[5].method, seen[5].body.equals(blob), seen[5].headers["x-key"]], ["PUT", true, "tok"]);
+	// Refused, a large body still gets its answer.
+	assert.deepEqual(await refusal(await call(project.agent, "shop", "orders", { method: "POST", body: blob })), [400, `API "shop" was not called: this agent may call only "products", "refuse" below ${base}/gateway.`]);
+	// A binary answer and a compressed one, as the API sent them; a redirect, not followed.
+	const image = await call(project.agent, "files", "blob");
+	assert.deepEqual([image.headers.get("content-type"), Buffer.from(await image.arrayBuffer()).equals(blob)], ["image/png", true]);
+	assert.deepEqual(await (await call(project.agent, "files", "gzip")).json(), { zipped: true });
+	const moved = await rawProxyCall(project.agent, "files/moved");
+	assert.deepEqual([moved.status, moved.headers.location], [302, "https://cdn.example.com/x.png"]);
+	assert.equal(seen.length, 9);
 
 	// An API an agent adds: a person submits its secret for a base URL, paths, methods and a way to authenticate, all of which the page shows.
-	const asked = (agent, name, scope) => serviceCall({ ...project, agent }, "api", "request", JSON.stringify({ name, description: "A key.", ...scope }));
+	const asked = (agent, name, scope) => serviceCall({ ...project, agent }, "proxy", "request", JSON.stringify({ name, description: "A key.", ...scope }));
 	for (const [address, why] of [["http://shop.example.com/v1", "is not an https address"], ["https://shop.example.com@evil.example.com/", "must have no user, query or fragment"], ["nowhere", "is not an https address"]]) {
 		assert.match((await asked(project.agent, "mine", { baseUrl: address, auth: { type: "bearer" } })).stderr, new RegExp(`^The secret was not asked for: "${address.replaceAll(".", "\\.")}" ${why}\\.$`, "m"));
 	}
 	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "header" } })).stderr, /for "auth", type "header" needs "header", the header's name\.$/m);
 	assert.match((await asked(project.agent, "mine", { baseUrl: `${base}/v1`, auth: { type: "bearer" }, methods: ["TRACE"] })).stderr, /"methods" is "\*" or a list of GET, POST, PUT, PATCH, DELETE\.$/m);
-	assert.match((await asked(project.agent, "list", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete; "web" is the web app's\.$/m);
+	assert.match((await asked(project.agent, "my api", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stderr, /"name": an API's name has only letters, digits and dashes; "web" is the web app's\.$/m);
 	const mine = { name: "mine", description: "The key of mine.", baseUrl: `${base}/v1/`, paths: ["items", "items/*"], methods: ["GET", "PUT", "DELETE"], auth: { type: "header", header: "X-Key" } };
-	await submitSecret(server, project, project.agent, "api", "request", mine, "kk");
+	await submitSecret(server, project, project.agent, "proxy", "request", mine, "kk");
 	const page = await (await fetch(`${server.address}${servedPath(JSON.parse((await asked(b, "later", { baseUrl: `${base}/v1`, auth: { type: "bearer" } })).stdout).url)}`)).text();
 	assert.ok(page.includes(`<p class="where">${base}/v1</p><p>For every path below it, with every method, as a bearer token, in the Authorization header. Check`), page);
 	seen.length = 0;
-	assert.deepEqual(JSON.parse((await call(project.agent, "mine", { path: "/items?x=1" })).stdout), { status: 200, body: { ok: true } });
-	await call(project.agent, "mine", { path: "items/7", method: "DELETE" });
-	await call(project.agent, "mine", { path: "items/7", method: "PUT", body: { a: 2 } });
-	assert.deepEqual(seen.map((one) => [one.method, one.url, one.headers["x-key"], one.body]), [["GET", "/v1/items?x=1", "kk", ""], ["DELETE", "/v1/items/7", "kk", ""], ["PUT", "/v1/items/7", "kk", '{"a":2}']]);
-	// Only its paths and methods; not out of the base URL or out of a path, however the path is spelled; not another agent's.
-	assert.match((await call(project.agent, "mine", { path: "orders" })).stderr, /^API "mine" was not called: this agent may call only "items", "items\/\*" below http:\/\/127\.0\.0\.1:\d+\/v1\.$/m);
-	assert.match((await call(project.agent, "mine", { path: "items/../orders" })).stderr, /this agent may call only "items"/m);
-	assert.match((await call(project.agent, "mine", { path: "items", body: {} })).stderr, /^API "mine" was not called: this agent may call it only with GET, PUT, DELETE\.$/m);
-	for (const path of ["../gateway/products", "%2e%2e/gateway/products", "items/../../gateway", "..\\gateway"]) {
-		assert.match((await call(project.agent, "mine", { path })).stderr, /^API "mine" was not called: ".*" is not a path below http:\/\/127\.0\.0\.1:\d+\/v1\.$/m);
-	}
-	assert.match((await call(project.agent, "mine", { path: "items", method: "TRACE" })).stderr, /"method" is one of GET, POST, PUT, PATCH, DELETE\.$/m);
-	assert.match((await call(b, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
+	assert.deepEqual(await (await call(project.agent, "mine", "/items?x=1")).json(), { ok: true });
+	await call(project.agent, "mine", "items/7", { method: "DELETE" });
+	await call(project.agent, "mine", "items/7", { method: "PUT", body: '{"a":2}' });
+	assert.deepEqual(seen.map((one) => [one.method, one.url, one.headers["x-key"], one.body.toString()]), [["GET", "/v1/items?x=1", "kk", ""], ["DELETE", "/v1/items/7", "kk", ""], ["PUT", "/v1/items/7", "kk", '{"a":2}']]);
+	// Only its paths and methods, however the path is spelled; not another agent's.
+	assert.deepEqual(await refusal(await call(project.agent, "mine", "orders")), [400, `API "mine" was not called: this agent may call only "items", "items/*" below ${base}/v1.`]);
+	assert.match(JSON.parse((await rawProxyCall(project.agent, "mine/items/../orders")).body).error, /this agent may call only "items"/);
+	assert.deepEqual(await refusal(await call(project.agent, "mine", "items", { method: "POST", body: "{}" })), [400, 'API "mine" was not called: this agent may call it only with GET, PUT, DELETE.']);
+	assert.equal((await call(b, "mine", "items")).status, 404);
 	// Its list shows agentx.json's APIs and its own, with their scopes, never a secret.
-	const apis = JSON.parse((await serviceCall(project, "api", "list")).stdout);
-	assert.deepEqual(apis.listed, [{ name: "shop", baseUrl: `${base}/gateway`, paths: ["products", "refuse"], methods: ["GET", "POST"] }]);
-	assert.deepEqual(apis.own.map(({ name, status, use }) => [name, status, use.paths, use.methods]), [["mine", "submitted", ["items", "items/*"], ["GET", "PUT", "DELETE"]]]);
+	const apis = JSON.parse((await serviceCall(project, "proxy", "list")).stdout);
+	assert.deepEqual(apis.listed, [
+		{ name: "shop", baseUrl: `${base}/gateway`, paths: ["products", "refuse"], methods: ["GET", "POST"] },
+		{ name: "files", baseUrl: `${base}/files`, methods: "*" },
+	]);
+	assert.deepEqual(apis.own.map(({ name, description, status, use }) => [name, description, status, use.paths, use.methods]), [["mine", "The key of mine.", "submitted", ["items", "items/*"], ["GET", "PUT", "DELETE"]]]);
 	assert.ok(!JSON.stringify(apis).includes("kk"));
 	// An agent's secret named as an API of agentx.json that is not its own is its own API: it never gets that API's secret from agentx/.env.
-	await submitSecret(server, project, b, "api", "request", { name: "shop", description: "x", baseUrl: `${base}/b`, auth: { type: "bearer" } }, "b-own");
-	await call(b, "shop", { path: "products" });
+	await submitSecret(server, project, b, "proxy", "request", { name: "shop", description: "x", baseUrl: `${base}/b`, auth: { type: "bearer" } }, "b-own");
+	await call(b, "shop", "products");
 	assert.deepEqual([seen.length, seen[3].url, seen[3].headers.authorization, seen[3].headers["x-signature"]], [4, "/b/products", "Bearer b-own", undefined]);
 	// An API agentx.json lists for the agent wins over its secret of that name, with its own scope.
-	await submitSecret(server, project, project.agent, "api", "request", { name: "shop", description: "x", baseUrl: `${base}/mine`, auth: { type: "bearer" } }, "m-own");
-	await call(project.agent, "shop", { path: "products" });
+	await submitSecret(server, project, project.agent, "proxy", "request", { name: "shop", description: "x", baseUrl: `${base}/mine`, auth: { type: "bearer" } }, "m-own");
+	await call(project.agent, "shop", "products");
 	assert.deepEqual([seen[4].url, seen[4].headers.authorization, seen[4].headers["x-signature"]], ["/gateway/products", undefined, signed("")]);
 	// Deleted, an API of its own is gone.
-	assert.deepEqual(JSON.parse((await serviceCall(project, "api", "delete", JSON.stringify({ name: "mine" }))).stdout), { deleted: "mine" });
-	assert.match((await call(project.agent, "mine", { path: "items" })).stderr, /^You have no API "mine"/m);
+	assert.deepEqual(JSON.parse((await serviceCall(project, "proxy", "delete", JSON.stringify({ name: "mine" }))).stdout), { deleted: "mine" });
+	assert.equal((await call(project.agent, "mine", "items")).status, 404);
+	// The service tool lists the route, for a call with curl.
+	assert.match((await serviceList(project)).stdout, /^proxy call\/:api\/\*\n {2}Not for the service tool: call an API with curl or fetch at \$AGENTX_PROXY/m);
 });
 
-test("api: the web API calls the web app's /api routes at ports.web, for the agents and paths agentx.json grants, with the secret of .api.json and who calls, which no other API gets; GET ops lists only the operations the agent may call; no path leaves /api; an agent named constructor has nothing that is not its own; its entry with any key leaves the service off; a web app that is not running is a 502", async (t) => {
+test("proxy: the web API passes calls to the web app's /api routes at ports.web, for the agents and paths agentx.json grants, with the secret of .api.json and who calls, which no agent can forge and no other API gets; GET ops lists every operation; no path leaves /api; an agent named constructor has nothing that is not its own; its entry with any key leaves the service off; a web app that is not running is a 502", async (t) => {
 	// A stand-in for the web app: its list of operations, an operation's refusal, and any other route's answer.
 	const seen = [];
-	let listing = { operations: [{ name: "tracker/complete_task", description: "Completes a task.", input: { type: "object" } }, { name: "billing/refund", description: "Refunds an order.", input: {} }, null] };
+	const listing = { operations: [{ name: "tracker/complete_task", description: "Completes a task.", input: { type: "object" } }, { name: "billing/refund", description: "Refunds an order.", input: {} }] };
 	const web = createServer(async (request, response) => {
 		const chunks = [];
 		for await (const chunk of request) chunks.push(chunk);
@@ -1606,63 +1652,61 @@ test("api: the web API calls the web app's /api routes at ports.web, for the age
 	const origin = `http://127.0.0.1:${web.address().port}`;
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
-	const d = addAgent(project, "d");
 	// Named after a key every object has: agentx init-agent lists it, and it finds nothing that is not its own.
 	const c = addAgent(project, "constructor");
 	assert.equal(readConfig(project).agents.constructor.description, "");
 	const api = { web: {}, shop: { baseUrl: `${origin}/shop`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
-	const blocks = { main: { api: { web: { paths: ["ops", "ops/tracker/*", "items"] }, shop: {} } }, b: { api: { web: { methods: ["GET"] } } }, d: { api: { web: { methods: ["GET", "POST"] } } } };
-	editConfig(project, (config) => withServices({ ...config, ports: { agents: 3100, web: web.address().port } }, { api }, blocks));
+	const blocks = { main: { proxy: { web: { paths: ["ops", "ops/tracker/*", "items"] }, shop: {} } }, b: { proxy: { web: { methods: ["GET"] } } } };
+	editConfig(project, (config) => withServices({ ...config, ports: { agents: 3100, web: web.address().port } }, { proxy: api }, blocks));
 	await serve(t, project, "API_SECRET_SHOP=tok\n");
 	const { secret } = JSON.parse(readFileSync(join(projectRoot(project), "agentx", "storage", "web", ".api.json"), "utf8"));
-	const call = (agent, name, body, caller) => callService(agent, "api", name, body, caller).catch((error) => error.message);
+	const call = (agent, name, path, init, caller) => callProxy(agent, name, path, init, caller);
+	const post = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 	// An operation, with the secret as a bearer token, and who calls: the agent by its token, its thread and its workflow.
-	assert.deepEqual(await call(project.agent, "web", { path: "ops/tracker/complete_task", body: { task: 7 } }, { thread: "t-1", workflow: "nightly" }), { status: 200, body: { ok: true } });
+	assert.deepEqual(await (await call(project.agent, "web", "ops/tracker/complete_task", post({ task: 7 }), { thread: "t-1", workflow: "nightly" })).json(), { ok: true });
 	const [op] = seen;
 	assert.deepEqual([op.method, op.url, op.body, op.headers.authorization], ["POST", "/api/ops/tracker/complete_task", '{"task":7}', `Bearer ${secret}`]);
 	assert.deepEqual([op.headers["agentx-agent"], op.headers["agentx-thread"], op.headers["agentx-workflow"]], ["main", "t-1", "nightly"]);
-	await call(project.agent, "web", { path: "items?open=1" });
+	await call(project.agent, "web", "items?open=1");
 	assert.deepEqual([seen[1].method, seen[1].url, seen[1].headers["agentx-agent"], seen[1].headers["agentx-thread"], "agentx-workflow" in seen[1].headers], ["GET", "/api/items?open=1", "main", "main", false]);
+	// An agent that names another in its headers is still itself.
+	await rawProxyCall(b, "web/items", { headers: { "agentx-agent": "main", "agentx-thread": "t-2" } });
+	assert.deepEqual([seen[2].headers["agentx-agent"], seen[2].headers["agentx-thread"]], ["b", "t-2"]);
 	// The web app's refusal is the answer, as it gave it.
-	assert.deepEqual(await call(project.agent, "web", { path: "ops/tracker/refused", body: {} }), { status: 422, body: { error: "The task is done already." } });
-
-	// Its operations: those its paths grant; every one for an agent without paths; none for one without POST, which runs them; none when the answer is
-	// not a list of them.
-	assert.deepEqual(await call(project.agent, "web", { path: "ops" }), { status: 200, body: { operations: [listing.operations[0]] } });
-	assert.deepEqual((await call(d, "web", { path: "ops" })).body.operations.map(({ name }) => name), ["tracker/complete_task", "billing/refund"]);
-	assert.deepEqual(await call(b, "web", { path: "ops" }), { status: 200, body: { operations: [] } });
-	listing = [{ name: "billing/refund" }];
-	assert.deepEqual(await call(project.agent, "web", { path: "ops" }), { status: 200, body: { operations: [] } });
+	const refused = await call(project.agent, "web", "ops/tracker/refused", post({}));
+	assert.deepEqual([refused.status, await refused.json()], [422, { error: "The task is done already." }]);
+	// Its list of operations, as the web app gave it: the scope says which ones the agent may run.
+	assert.deepEqual(await (await call(b, "web", "ops")).json(), listing);
 
 	// Only its paths and methods, never out of /api however the path is spelled; an agent whose blocks do not name the web API has none, nor an own API of that name.
 	const count = seen.length;
-	assert.match(await call(project.agent, "web", { path: "ops/billing/refund", body: {} }), /^API "web" was not called: this agent may call only "ops", "ops\/tracker\/\*", "items" below http:\/\/127\.0\.0\.1:\d+\/api\.$/);
-	for (const path of ["auth/sign-in/email", "pages/x/webhook", "ops/tracker/../../auth/sign-in/email"]) assert.match(await call(project.agent, "web", { path, body: {} }), /this agent may call only/, path);
+	assert.deepEqual(await refusal(await call(project.agent, "web", "ops/billing/refund", post({}))), [400, `API "web" was not called: this agent may call only "ops", "ops/tracker/*", "items" below ${origin}/api.`]);
+	for (const path of ["auth/sign-in/email", "pages/x/webhook"]) assert.match((await refusal(await call(project.agent, "web", path, post({}))))[1], /this agent may call only/, path);
+	assert.match(JSON.parse((await rawProxyCall(project.agent, "web/ops/tracker/../../auth/sign-in/email", { method: "POST", body: "{}" })).body).error, /this agent may call only/);
 	// An encoded slash, which the web app would decode in a segment, as in a path the scope grants.
 	for (const [agent, path] of [[project.agent, "ops/tracker/..%2fbilling%2frefund"], [project.agent, "ops/tracker/..%5Cbilling"], [b, "..%2Fauth"]]) {
-		assert.match(await call(agent, "web", { path, body: agent === b ? undefined : {} }), /^API "web" was not called: ".*" holds an encoded \/ or \\, which no path of the web app's has\.$/, path);
+		const answer = await rawProxyCall(agent, `web/${path}`, agent === b ? {} : { method: "POST", body: "{}" });
+		assert.deepEqual([answer.status, JSON.parse(answer.body).error], [400, `API "web" was not called: "${path}" holds an encoded / or \\, which no path of the web app's has.`], path);
 	}
-	for (const path of ["../login", "%2e%2e/login", "ops/../../settings", "..\\login"]) {
-		assert.match(await call(b, "web", { path }), /^API "web" was not called: ".*" is not a path below http:\/\/127\.0\.0\.1:\d+\/api\.$/, path);
-	}
-	assert.match(await call(b, "web", { path: "ops/tracker/complete_task", body: {} }), /this agent may call it only with GET\.$/);
-	assert.match(await call(c, "web", { path: "ops" }), /^You have no API "web"/);
-	assert.match(await call(c, "request", { name: "web", description: "x", baseUrl: "https://web.example.com", auth: { type: "bearer" } }), /"name": an API's name has only letters, digits and dashes, and is none of request, list, delete; "web" is the web app's\.$/);
-	assert.deepEqual(await call(c, "list", {}), { listed: [], own: [] });
+	for (const path of ["../login", "%2e%2e/login", "ops/../../settings", "..\\login"]) assert.notEqual((await rawProxyCall(b, `web/${path}`)).status, 200, path);
+	assert.deepEqual(await refusal(await call(b, "web", "ops/tracker/complete_task", post({}))), [400, 'API "web" was not called: this agent may call it only with GET.']);
+	assert.equal((await call(c, "web", "ops")).status, 404);
+	assert.match(await serviceAnswer({ ...project, agent: c }, "proxy", "request", { name: "web", description: "x", baseUrl: "https://web.example.com", auth: { type: "bearer" } }), /"name": an API's name has only letters, digits and dashes; "web" is the web app's\.$/);
+	assert.deepEqual(await serviceAnswer({ ...project, agent: c }, "proxy", "list", {}), { listed: [], own: [] });
 	// Its secrets and its webhooks' tokens are its own only: deleting "keys" deletes no Object.keys from agentx serve, whose calls below still work.
-	assert.equal(await call(c, "delete", { name: "keys" }), 'You have no API of your own "keys".');
+	assert.equal(await serviceAnswer({ ...project, agent: c }, "proxy", "delete", { name: "keys" }), 'You have no API of your own "keys".');
 	await callService(c, "webhooks", "create", { name: "keys", description: "A test." });
 	assert.deepEqual(await callService(c, "webhooks", "delete", { name: "keys" }), { deleted: "keys", description: "A test." });
 	assert.equal(seen.length, count);
 
 	// An outside API gets its own secret, and neither the web app's nor who calls.
-	await call(project.agent, "shop", { path: "x" });
+	await rawProxyCall(project.agent, "shop/x", { headers: { "agentx-agent": "main", "agentx-workflow": "w" } });
 	const outside = seen.at(-1);
 	assert.deepEqual([outside.url, outside.headers.authorization], ["/shop/x", "Bearer tok"]);
 	for (const header of ["agentx-agent", "agentx-thread", "agentx-workflow"]) assert.equal(outside.headers[header], undefined, header);
 	// Its list names the web API with its address and the agent's scope, never the secret.
-	const { listed } = await call(project.agent, "list", {});
+	const { listed } = await serviceAnswer(project, "proxy", "list", {});
 	assert.deepEqual(listed.find(({ name }) => name === "web"), { name: "web", baseUrl: `${origin}/api`, paths: ["ops", "ops/tracker/*", "items"], methods: "*" });
 	assert.ok(!JSON.stringify(listed).includes(secret));
 
@@ -1671,24 +1715,24 @@ test("api: the web API calls the web app's /api routes at ports.web, for the age
 		web.close(resolve);
 		web.closeAllConnections();
 	});
-	assert.equal(await call(project.agent, "web", { path: "items" }), `The web app does not answer at ${origin}, ports.web in agentx.json: it is not running, so a person starts it.`);
+	assert.deepEqual(await refusal(await call(project.agent, "web", "items")), [502, `The web app does not answer at ${origin}, ports.web in agentx.json: it is not running, so a person starts it.`]);
 
 	// The web API's address and credential are agentx's, and its agents are in their blocks: an entry with any key leaves the service off.
 	for (const [entry, why] of [
-		[{ baseUrl: "https://web.example.com" }, 'services.api: "web" is the web app\'s API, whose address and credential agentx sets: it is {}.'],
-		[{ auth: { type: "bearer", secret: "x" } }, 'services.api: "web" is the web app\'s API, whose address and credential agentx sets: it is {}.'],
-		[{ agents: {} }, "services.api.web.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.api.web, then delete services.api.web.agents."],
+		[{ baseUrl: "https://web.example.com" }, 'services.proxy: "web" is the web app\'s API, whose address and credential agentx sets: it is {}.'],
+		[{ auth: { type: "bearer", secret: "x" } }, 'services.proxy: "web" is the web app\'s API, whose address and credential agentx sets: it is {}.'],
+		[{ agents: {} }, "services.proxy.web.agents in agentx.json is no longer read: move each agent's entry to its own block, agents.<agent>.services.proxy.web, then delete services.proxy.web.agents."],
 	]) {
 		const agentX = mkdtempSync(join(tmpdir(), "agentx-web-api-"));
-		writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: { api: { web: entry } } }));
-		const coordinator = new Coordinator(agentX, { api: ApiService });
+		writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ agents: {}, services: { proxy: { web: entry } } }));
+		const coordinator = new Coordinator(agentX, { proxy: ProxyService });
 		t.after(() => coordinator.stop(true));
 		const logged = [];
 		t.mock.method(console, "error", (line) => logged.push(String(line)));
 		await coordinator.start(0);
 		t.mock.restoreAll();
 		assert.deepEqual(coordinator.servicesOn(), []);
-		assert.ok(logged.includes(`Service "api" is off: ${why}`), logged.join("\n"));
+		assert.ok(logged.includes(`Service "proxy" is off: ${why}`), logged.join("\n"));
 	}
 });
 
@@ -1704,7 +1748,7 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 	const project = createAgent(model.port);
 	const b = addAgent(project, "b");
 	const api = { shop: { baseUrl: `http://127.0.0.1:${upstream.address().port}`, auth: { type: "bearer", secret: "$API_SECRET_SHOP" } } };
-	const blocks = { api: { shop: { paths: ["products"] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] }, needy: { token: "$NEEDY_TOKEN_MAIN" } };
+	const blocks = { proxy: { shop: { paths: ["products"] } }, telegram: { botToken: "$TELEGRAM_BOT_TOKEN_MAIN", chats: [1] }, needy: { token: "$NEEDY_TOKEN_MAIN" } };
 	// A service of the project's own that is off without main's token.
 	const needy = join(projectRoot(project), "agentx", "services", "needy");
 	mkdirSync(needy, { recursive: true });
@@ -1718,11 +1762,11 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 }
 `,
 	);
-	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { api, telegram: { apiUrl: telegram.url }, needy: {} }, { main: blocks }));
+	editConfig(project, (config) => withServices({ ...config, publicUrl: "https://agents.example.com" }, { proxy: api, telegram: { apiUrl: telegram.url }, needy: {} }, { main: blocks }));
 	const server = await serve(t, project);
 	const call = (service, route, body = {}) => serviceCall(project, service, route, JSON.stringify(body));
 
-	assert.match((await call("api", "shop", { path: "products" })).stderr, /^API "shop" was not called: its secret, services\.api\.shop\.auth\.secret in agentx\.json, has no value: the project's developer sets it in agentx\/\.env\.$/m);
+	assert.deepEqual(await refusal(await callProxy(project.agent, "shop", "products")), [400, "API \"shop\" was not called: its secret, services.proxy.shop.auth.secret in agentx.json, has no value: the project's developer sets it in agentx/.env."]);
 	for (const agent of [project.agent, b]) assert.match((await serviceCall({ ...project, agent }, "telegram", "bot/sendMessage", "{}")).stderr, /^Agent "(main|b)" has no Telegram bot: agentx\.json gives it no block for the service, agents\.(main|b)\.services\.telegram, or its botToken has no value, which the project's developer sets in agentx\/\.env\.$/m);
 	assert.match((await call("needy", "ping")).stderr, /^Service "needy" is off: no token\.$/m);
 	assert.match((await serviceList(project)).stdout, /^needy ping\n {2}Off: no token\. Call it to see what to do\.$/m);
@@ -1732,17 +1776,17 @@ test("a value that a service's config names comes from agentx/.env alone: withou
 	process.kill(-server.child.pid, "SIGKILL");
 	await sleep(200);
 	await serve(t, project, "API_SECRET_SHOP=from-env\nTELEGRAM_BOT_TOKEN_MAIN=1:good\nNEEDY_TOKEN_MAIN=a-token\n");
-	await call("api", "shop", { path: "products" });
+	await callProxy(project.agent, "shop", "products");
 	assert.equal(seen.at(-1), "Bearer from-env");
 	assert.deepEqual(telegram.calls.map((one) => one.method), ["setWebhook", "getMe"]);
 	assert.deepEqual(JSON.parse((await call("needy", "ping")).stdout), { pong: true });
 
 	// A store broken by hand stops nothing, and asking for a secret fails rather than write over it.
 	const agentX = join(projectRoot(project), "agentx");
-	writeFileSync(join(agentX, "storage", ".api-secrets.json"), "{broken");
+	writeFileSync(join(agentX, "storage", ".proxy-secrets.json"), "{broken");
 	t.mock.method(console, "error", () => {});
-	assert.notEqual((await call("api", "request", { name: "k", description: "x", baseUrl: "https://k.example.com", auth: { type: "bearer" } })).status, 0);
-	assert.equal(readFileSync(join(agentX, "storage", ".api-secrets.json"), "utf8"), "{broken");
+	assert.notEqual((await call("proxy", "request", { name: "k", description: "x", baseUrl: "https://k.example.com", auth: { type: "bearer" } })).status, 0);
+	assert.equal(readFileSync(join(agentX, "storage", ".proxy-secrets.json"), "utf8"), "{broken");
 });
 
 test("bucket: an agent uploads a file of its own to its folder in the project's bucket, private or public, gets a link that downloads one until it expires, lists and deletes its files, and reaches no other agent's", async (t) => {
@@ -1813,7 +1857,7 @@ test("bucket: the web app, with the API token, uploads a file of agentx/storage/
 	symlinkSync(join(web, ".app.db"), join(web, "files", "app.db"));
 	const server = await serve(t, project);
 
-	// The coordinator's address, the API token and the secret the api service calls the web app with, for the web app's server alone.
+	// The coordinator's address, the API token and the secret the proxy service calls the web app with, for the web app's server alone.
 	const api = join(web, ".api.json");
 	const { secret, ...written } = JSON.parse(readFileSync(api, "utf8"));
 	assert.deepEqual(written, { url: server.address, token: "the-token" });

@@ -22,7 +22,7 @@ export interface AgentEntry {
 	promptVars?: Record<string, string | number>;
 	/** The limits of its process, which depend on its tools: Pi threads at once (4), and the seconds a Pi process may write nothing before it is stopped (600). */
 	runner?: Partial<RunnerLimits>;
-	/** Its block for each service, by the service's name, which that service gets in the "agents" of its config; the api service's is by API. */
+	/** Its block for each service, by the service's name, which that service gets in the "agents" of its config; the proxy service's is by API. */
 	services?: Record<string, unknown>;
 }
 

@@ -19,7 +19,7 @@ What agentx relies on in `@earendil-works/pi-coding-agent`, pinned at 1.6.0, and
 - `auth login <provider>` writes `auth.json` in the agent directory without starting a session. It needs a terminal. `--api-key` saves a key instead; `--no-browser` signs in another way, such as over SSH (`agentx login`).
 - `auth check --provider <provider>` exits 0 when the provider has credentials (a login, an environment key, or a key in `models.json`), 1 when it has none, 2 when they are invalid. It refreshes an expired login unless given `--no-refresh` (`docs/cli.md`; `hasModelLogin`). It needs a provider or a model: nothing checks for any login.
 - `--list-models` prints a table of the models whose provider has credentials, on stdout. With none, the first line there starts with `No models available`. It exits 0 either way and starts no session (`src/cli/list-models.ts`). `hasModelLogin` reads it as the check for any login.
-- The `bash` tool runs commands in Pi's own environment (`getShellEnv` in `src/utils/shell.ts`), so `AGENTX_AGENT` reaches them, and `agentx` refuses to run inside an agent.
+- The `bash` tool runs commands in Pi's own environment (`getShellEnv` in `src/utils/shell.ts`), so `AGENTX_AGENT` reaches them, and `agentx` refuses to run inside an agent, and so do `AGENTX_PROXY`, `AGENTX_TOKEN` and `AGENTX_THREAD`, with which `curl` calls through the proxy.
 
 ## Logins and models
 

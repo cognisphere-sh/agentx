@@ -15,7 +15,7 @@ They start in this order, and each has a doc of its own:
 | [composio](composio.md) | Composio's tools on its connected accounts, and its triggers' events, with a key it never holds |
 | [telegram](telegram.md) | A Telegram bot: its chats' messages as events, and the Bot API |
 | [webhooks](webhooks.md) | URLs that outside services call, and its pages call through the web app, each call an event |
-| [api](api.md) | Calls to outside APIs that need a secret, which it never holds, and to the web app's API routes and operations |
+| [proxy](proxy.md) | An agent's calls to outside APIs that need a secret, which it never holds, and to the web app's API routes and operations, passed on with any method, headers and body |
 | [bucket](bucket.md) | A folder of its own in the project's S3 bucket: files private or public, and links that download one until they expire |
 | [db](db.md) | SQL on the web app's database, on the tables `agentx.json` grants it, and no schema change |
 | [pages](pages.md) | Web pages it makes from the web app's templates, public or for groups and users, which call its webhooks |
@@ -41,7 +41,7 @@ The context is all a service is given:
 | `routesUrl` | With `publicUrl`, the service's own routes from outside, `<publicUrl>/agentx/services/<name>`, for a URL it gives out |
 | `database` | The web app's database's `postgres://` URL, password and all, when it is Postgres ([the web app's database](#the-web-apps-database)). Only agentx's own services get it, not a project's |
 | `webUrl` | The web app's address on this machine, `http://127.0.0.1:<port>`, at its [port](../../cli.md#ports) |
-| `webSecret` | The secret the web app takes from the coordinator, as in [`.api.json`](../runtime.md#the-api-server), which the [api service](api.md#the-web-api) sends with an agent's call to the web app. Only agentx's own services get it, not a project's |
+| `webSecret` | The secret the web app takes from the coordinator, as in [`.api.json`](../runtime.md#the-api-server), which the [proxy service](proxy.md#the-web-api) sends with an agent's call to the web app. Only agentx's own services get it, not a project's |
 | `stopping()` | Whether `agentx serve` is stopping: the agents drain, and the services still run |
 | `deliver(agent, event, files?, sentAt?)` | Puts an event into an agent's inbox and returns its id ([delivering](../agents.md#delivering-an-event)). The event gets the fact `agentX-Service: <name>`, so no sender can claim a service sent it. Its `key` is the service's own id for what it delivers, so the same thing delivered twice is one event. A file is a path, or a name with its content |
 | `every(ms, work)` | Runs `work` every `ms` until the service stops |
@@ -67,21 +67,21 @@ What a service keeps for one agent, such as its Telegram bot or its `db` grants,
 		"services": {
 			"telegram": { "botToken": "$TELEGRAM_BOT_TOKEN_MAIN", "chats": ["$TELEGRAM_DEVELOPER_CHAT_ID"] },
 			"db": { "read": ["tasks"] },
-			"api": { "shop": { "paths": ["products"] } }
+			"proxy": { "shop": { "paths": ["products"] } }
 		}
 	}
 },
 "services": {
 	"telegram": {},
 	"db": {},
-	"api": { "shop": { "baseUrl": "https://shop.example.com/api", "auth": { "type": "bearer", "secret": "$API_SECRET_SHOP" } } }
+	"proxy": { "shop": { "baseUrl": "https://shop.example.com/api", "auth": { "type": "bearer", "secret": "$API_SECRET_SHOP" } } }
 }
 ```
 
-- **A service gets them as one config** (`project/service-config.ts`): `services.<service>` with `agents`, `{ "<agent>": <its block> }`, from each agent `agents` lists that has a block, run or not. The `api` service's are per API: each API of `services.api` gets `agents` from `agents.<agent>.services.api.<api>`. agentx's services and a project's own read their config so, and find an agent's block by its own key, as with `Object.hasOwn` or a `Map`: an agent may be named after a key every object has, such as `constructor`.
-- **Only a service that `services` lists gets the blocks**, agentx's too. A block for another service, or for an API that `services.api` does not list, and a `services` in an agent's entry that is not an object, are logged at start and not read.
+- **A service gets them as one config** (`project/service-config.ts`): `services.<service>` with `agents`, `{ "<agent>": <its block> }`, from each agent `agents` lists that has a block, run or not. The `proxy` service's are per API: each API of `services.proxy` gets `agents` from `agents.<agent>.services.proxy.<api>`. agentx's services and a project's own read their config so, and find an agent's block by its own key, as with `Object.hasOwn` or a `Map`: an agent may be named after a key every object has, such as `constructor`.
+- **Only a service that `services` lists gets the blocks**, agentx's too. A block for another service, or for an API that `services.proxy` does not list, and a `services` in an agent's entry that is not an object, are logged at start and not read.
 - **The relay, the scheduler, webhooks and the bucket keep nothing for one agent**: a block for one of them is logged at start and not read, whether `services` lists it or not.
-- **`agents` under `services.<service>`**, or under `services.api.<api>`, is not read: it leaves that service off, even `{}`, and the log and the service's routes say to move each agent's entry to its block and delete the key.
+- **`agents` under `services.<service>`**, or under `services.proxy.<api>`, is not read: it leaves that service off, even `{}`, and the log and the service's routes say to move each agent's entry to its block and delete the key.
 
 ## A project's own service
 
@@ -125,7 +125,7 @@ A service that reads its agents' blocks in `agents`, such as db and pages, reads
 
 ### Auth schemes
 
-One way to say how a request is authenticated with a secret (`auth.ts`). The api service adds it to a call it makes, and the webhooks service checks it on a request it takes.
+One way to say how a request is authenticated with a secret (`auth.ts`). The proxy service adds it to a call it passes on, and the webhooks service checks it on a request it takes.
 
 | `type` | The secret is |
 |---|---|

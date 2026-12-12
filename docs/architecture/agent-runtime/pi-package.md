@@ -308,18 +308,18 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 
 | Skill | Teaches |
 |---|---|
-| `api` | Calling an outside API that needs a key through the `api` service, asking a person for the key with a link, and calling the web app's operations and API routes as the `web` API: its operations first, and what a 422 and a 502 mean |
 | `browser` | The agent's [browser](runtime.md#browser): `agent-browser`, its one profile, and when a browser is the right tool |
 | `bucket` | Keeping files in the project's bucket through the `bucket` service, to share one with a person or an outside service or to host one: private or public, and links that download one until they expire |
 | `composio` | Composio through the `service` tool: finding a tool, loading its schema, running it, connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
 | `db` | Reading and writing the web app's database through the `db` service: its tables first, what `"*"` and a column grant give, one statement with parameters or several as one transaction, each with its check, what it may not do, a change with the app's rules as one of its operations, and asking the developer for a grant or a migration |
 | `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
 | `pages` | Making a web page for people through the `pages` service, such as a form or a report: the templates and groups first, public or private for groups and users, a webhook for a person's calls from it, changing it by its id, taking it down, and no secret in a page |
+| `proxy` | Calling an outside API that needs a key with `curl` through the `proxy` service, with any method, headers, body and files, and saving its answer to a file; asking a person for the key with a link; and calling the web app's operations and API routes as the `web` API: its operations first, and what a 422 and a 502 mean |
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
 | `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, a broken entry, and polling a service with a schedule and a workflow |
 | `telegram` | Answering a person on Telegram with the `service` tool: messages, files, and questions with buttons |
 | `webhooks` | Making, checking and keeping webhooks, each a URL whose requests, and a page's calls, run a workflow or reach a thread |
-| `workflows` | Writing a [workflow](workflows.md): its entry in `workflows.json`, its script, `ctx.service`, and fixing a failed run; and `callService` for any other script that calls a service |
+| `workflows` | Writing a [workflow](workflows.md): its entry in `workflows.json`, its script, `ctx.service` and `ctx.proxy`, and fixing a failed run; and `callService` and `callProxy` for any other script that calls a service or an outside API |
 
 **An agent's own skills** are `.pi/knowledge/skills/<name>/SKILL.md`, written by the agent and its developer. The `skills` setting in the agent's `.pi/settings.json` lists their folders, by path from `.pi/`: `["knowledge/skills"]` in a new agent ([Pi reference](pi-reference.md#config-locations)). A skill the agent writes shows from its next run. An agent's skill with the name of one of the twelve is left out, and listed so.
 

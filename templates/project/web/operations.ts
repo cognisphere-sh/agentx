@@ -1,6 +1,6 @@
 // The operations agents call: changes with the app's own rules, each at /api/ops/<group>/<name>, such as /api/ops/tracker/complete_task, which
 // app/api/ops/ runs. Their code is the app's, in lib/, so the people's pages and the agents run the same rules. agentx.json grants an agent
-// some of them as paths of the web API, such as "ops/tracker/*", and agentx's api service checks that before it calls.
+// some of them as paths of the web API, such as "ops/tracker/*", and agentx's proxy service checks that before it passes a call on.
 import type { Caller } from "./lib/agent-call.ts";
 
 /** An operation's input as JSON Schema, in the part the route checks: type, properties, required, enum and items. A description tells the agent. */

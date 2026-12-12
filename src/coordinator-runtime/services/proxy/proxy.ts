@@ -1,34 +1,42 @@
-// The api service: outside APIs that need a secret, which agents call without holding it; an open API the agent calls itself. Two kinds: those
-// agentx.json names under services.api, each with its base URL, how it authenticates and its secret as "$NAME", and with the paths and methods each
-// agent may call in the agent's block, agents.<agent>.services.api.<api>; and an agent's own, whose secret a person submits through a link the agent
-// asks for, kept with the base URL, paths, methods and authentication the person saw, in agentx/storage/.api-secrets.json. An agent's processes call
-// the service's route with a path, a JSON body and files; the service checks the call against the API's scope, adds the authentication, makes the
-// request and answers with the API's status and body. One name is the web app's: agentx.json grants agents its API routes, below /api at ports.web,
-// and the service adds the web app's secret and who calls.
+// The proxy service: outside APIs that need a secret, which agents call without holding it; an open API the agent calls itself. Two kinds: those
+// agentx.json names under services.proxy, each with its base URL, how it authenticates and its secret as "$NAME", and with the paths and methods each
+// agent may call in the agent's block, agents.<agent>.services.proxy.<api>; and an agent's own, whose secret a person submits through a link the agent
+// asks for, kept with the base URL, paths, methods and authentication the person saw, in agentx/storage/.proxy-secrets.json. An agent calls an API by
+// plain HTTP below the service's route call/<api>/, with any method, headers and body; the service checks the path and the method against the API's scope,
+// puts the API's authentication in place of the agent's token, and streams the request and the answer through as they are. One name is the web
+// app's: agentx.json grants agents its API routes, below /api at ports.web, and the service adds the web app's secret and who calls.
 
-import { openAsBlob } from "node:fs";
-import { basename } from "node:path";
+import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { pipeline } from "node:stream/promises";
 import { nameRule } from "../../../contract/event-and-inbox.js";
-import { agentFile } from "../shared/agent-file.js";
-import { type AgentRequest, type ApiResponse, jsonBody, type Route } from "../../api-server.js";
+import { type AgentRequest, type AgentStream, type ApiResponse, jsonBody, MB, readBody, type Route } from "../../api-server.js";
 import { type AuthScheme, authHeader, authScheme, fields, schemeText } from "../shared/auth.js";
 import { askSecret, escaped, notAsked, secretRoutes } from "../shared/secret-page.js";
 import { SecretStore } from "../shared/secret-store.js";
 import type { ServiceAgent } from "../../agents/agent.js";
 import { Service, type ServiceContext } from "../service.js";
 
-// How long an API may take to answer, in ms.
-const timeoutMs = 60_000;
+// How long a call may be silent, in ms: no byte either way. An answer that takes long, such as an image's, keeps its call open while it comes.
+const silentMs = 300_000;
 
-// The methods a call may name.
+// The largest body of a call to an API that signs it with an HMAC, which is read whole to be signed.
+const maxSignedBody = 32 * MB;
+
+// The methods a call may use.
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-// The service's own routes, which no API may be named after.
-const reserved = ["request", "list", "delete"];
+// The headers of one connection alone, which are passed on neither way.
+const hopByHop = "connection|keep-alive|proxy-.*|te|trailer|transfer-encoding|upgrade";
+// The headers of a call that are not passed on: those, the agent's token, and who calls, which the service sets for the web app alone. The API's
+// own authentication is set after, over any the agent sent.
+const notPassed = new RegExp(`^(${hopByHop}|authorization|host|expect|agentx-.*)$`);
+const notAnswered = new RegExp(`^(${hopByHop})$`);
+
 // The web app's API, which agentx.json grants under this name, with its address and credential set by agentx; no API of an agent's own takes it.
 const webApi = "web";
-const isApiName = (name: unknown): name is string => typeof name === "string" && nameRule.test(name) && !reserved.includes(name) && name !== webApi;
-const apiNameRule = `an API's name has only letters, digits and dashes, and is none of ${reserved.join(", ")}; "${webApi}" is the web app's.`;
+const isApiName = (name: unknown): name is string => typeof name === "string" && nameRule.test(name) && name !== webApi;
+const apiNameRule = `an API's name has only letters, digits and dashes; "${webApi}" is the web app's.`;
 
 /** What an API lets a call do: the paths below its base URL, each exact or `<path>/*` for any path below it, every path without them; and its methods. */
 interface Scope {
@@ -55,8 +63,8 @@ interface ListedApi {
 	web: boolean;
 }
 
-/** api: calls the outside APIs agentx.json names and the agents' own, for the agents each one is for, adding each API's authentication. */
-export class ApiService extends Service {
+/** proxy: passes the agents' calls to the outside APIs agentx.json names and to their own, for the agents each one is for, with each API's authentication. */
+export class ProxyService extends Service {
 	override readonly routes: Route[] = [
 		{
 			method: "POST",
@@ -74,16 +82,17 @@ export class ApiService extends Service {
 			{
 				where: ({ use }) =>
 					`<p>It will be sent only to addresses that start with</p><p class="where">${escaped(use.baseUrl)}</p><p>${escaped(`For ${use.paths === undefined ? "every path below it" : `the paths ${use.paths.join(", ")} below it`}, with ${use.methods === "*" ? "every method" : use.methods.join(", ")}, ${schemeText(use.auth)}.`)} Check that this address is the service's own.</p>`,
-				submitted: ({ name }) => `It is now an API of yours: call the api service's route \`${name}\` with \`{"path": "<path>", "body": {…}}\`.`,
+				submitted: ({ name }) => `It is now an API of yours: call it at $AGENTX_PROXY/${name}/<path>, as the proxy skill says.`,
 			},
 		),
 		{
-			method: "POST",
-			path: ":api",
+			method: "*",
+			path: "call/:api/*",
 			access: "agent",
+			stream: true,
 			summary:
-				'Calls an outside API with its authentication added: { path, method?, body?, files? }. The API is one agentx.json lists for you, or one of your own whose secret a person submitted; "path", below its base URL, with its query, and "method" must be in its scope ("list"). "body" is sent as JSON; with "files", { "<field>": "<path>" } from your directory or storage, the request is a form with each file and each field of "body". The method is POST with a body or files, and GET without, unless "method" says otherwise. Answers { status, body } as the API answered.',
-			handle: (request) => this.call(request),
+				"Not for the service tool: call an API with curl or fetch at $AGENTX_PROXY/<api>/<path>, with the header Authorization: Bearer $AGENTX_TOKEN, as the proxy skill says. Any method in the API's scope, headers and body go to the API with its authentication, and its answer comes back as it is.",
+			handle: (request) => this.forward(request),
 		},
 	];
 	private readonly listed = new Map<string, ListedApi>();
@@ -93,11 +102,11 @@ export class ApiService extends Service {
 	/** Checks each API of agentx.json; any failure leaves the service off. An API whose secret has no value is kept, and says so when called. */
 	override onStart(context: ServiceContext): void {
 		this.context = context;
-		this.secrets = new SecretStore(context.storage, "api");
+		this.secrets = new SecretStore(context.storage, "proxy");
 		const config = context.config;
-		if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error('services.api needs "<api>": { "baseUrl", "auth" } for each API, or none.');
+		if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error('services.proxy needs "<api>": { "baseUrl", "auth" } for each API, or none.');
 		for (const [name, entry] of Object.entries(config)) {
-			const where = `services.api: "${name}"`;
+			const where = `services.proxy: "${name}"`;
 			const web = name === webApi;
 			if (web && Object.keys(fields(entry)).some((key) => key !== "agents")) throw new Error(`${where} is the web app's API, whose address and credential agentx sets: it is {}.`);
 			// The web app's: its API routes, with the secret it takes as a bearer token.
@@ -113,11 +122,11 @@ export class ApiService extends Service {
 			const secret = fields(auth).secret;
 			const scopes = new Map<string, Scope>();
 			for (const [agent, scope] of Object.entries(fields(agents))) {
-				if (!context.agents.some((running) => running.name === agent)) throw new Error(`agents.${agent}.services.api.${name} in agentx.json names an agent agentx serve does not run.`);
+				if (!context.agents.some((running) => running.name === agent)) throw new Error(`agents.${agent}.services.proxy.${name} in agentx.json names an agent agentx serve does not run.`);
 				try {
 					scopes.set(agent, scopeOf(fields(scope)));
 				} catch (error) {
-					throw new Error(`agents.${agent}.services.api.${name} in agentx.json: ${(error as Error).message}`);
+					throw new Error(`agents.${agent}.services.proxy.${name} in agentx.json: ${(error as Error).message}`);
 				}
 			}
 			this.listed.set(name, { baseUrl: baseUrl.replace(/\/+$/, ""), auth: scheme, secret: typeof secret === "string" ? secret : undefined, agents: scopes, web });
@@ -160,95 +169,63 @@ export class ApiService extends Service {
 		return { status: 200, body: { deleted: name } };
 	}
 
-	// 200 with the API's status and body, whatever the status, so the agent reads a refusal as the API gave it; 400 for a call the service does not
-	// make; 502 when the API cannot be reached.
-	private async call({ params, agent, body, thread, workflow }: AgentRequest): Promise<ApiResponse> {
+	// The agent's call, passed to the API with its authentication, and the API's answer passed back as it is, whatever its status: a redirect too,
+	// which is not followed, as it could carry the authentication to another address. 400 for a call the service does not make; 502 when the API
+	// cannot be reached; undefined once the answer is on its way.
+	private async forward({ params, agent, thread, workflow, incoming, outgoing }: AgentStream): Promise<ApiResponse | undefined> {
 		const api = this.apiOf(agent.name, params.api);
 		const refused = (why: string): ApiResponse => ({ status: 400, body: { error: `API "${params.api}" was not called: ${why}` } });
 		// The same answer for an API there is not and one the agent may not call, so an agent learns of no other's.
 		if (api === undefined) return { status: 404, body: { error: `You have no API "${params.api}": agentx.json lists none of that name for you, and no secret of that name was submitted for an API of yours.` } };
-		if (api.secret === undefined) return refused(`its secret, services.api.${params.api}.auth.secret in agentx.json, has no value: the project's developer sets it in agentx/.env.`);
-		const given = jsonBody(body);
-		if (given === undefined) return { status: 400, body: { error: 'The body must be JSON: { "path", "method"?, "body"?, "files"? }.' } };
-		const { path, files = {} } = given;
-		if (typeof path !== "string") return refused('"path" is missing.');
-		if (typeof files !== "object" || files === null || Array.isArray(files)) return refused('"files" is { "<field>": "<path>" }.');
-		const sends = given.body !== undefined || Object.keys(files).length > 0;
-		const method = given.method ?? (sends ? "POST" : "GET");
-		if (typeof method !== "string" || !methods.includes(method)) return refused(`"method" is one of ${methods.join(", ")}.`);
+		if (api.secret === undefined) return refused(`its secret, services.proxy.${params.api}.auth.secret in agentx.json, has no value: the project's developer sets it in agentx/.env.`);
+		const method = incoming.method ?? "GET";
+		if (!methods.includes(method)) return refused(`the method is one of ${methods.join(", ")}.`);
 		if (api.methods !== "*" && !api.methods.includes(method)) return refused(`this agent may call it only with ${api.methods.join(", ")}.`);
-		if (sends && method === "GET") return refused("a GET has no body.");
-		if (Object.keys(files).length > 0 && given.body !== undefined && (typeof given.body !== "object" || given.body === null || Array.isArray(given.body))) return refused('with "files", "body" is an object: the form\'s other fields.');
 		// The address as it will be requested, so a path cannot lead out of the API, or out of a path it may call, with "..", whatever its spelling.
 		const base = new URL(api.baseUrl);
 		const below = base.pathname.replace(/\/$/, "");
-		const address = `${api.baseUrl}/${path.replace(/^\/+/, "")}`;
-		const url = URL.canParse(address) ? new URL(address) : undefined;
-		if (url === undefined || url.origin !== base.origin || !url.pathname.startsWith(`${below}/`)) return refused(`"${path}" is not a path below ${api.baseUrl}.`);
-		const relative = trimmed(url.pathname.slice(below.length));
+		const path = params["*"];
+		// The query as it was sent.
+		const search = /\?.*/.exec(incoming.url ?? "")?.[0] ?? "";
+		const url = URL.parse(`${api.baseUrl}/${path}${search}`);
+		if (url === null || url.origin !== base.origin || !url.pathname.startsWith(`${below}/`)) return refused(`"${path}" is not a path below ${api.baseUrl}.`);
 		// The web app decodes a segment, so an encoded slash in one, such as "ops/tracker/..%2fbilling", would reach a path the scope does not grant.
 		if (api.web && /%2f|%5c/i.test(url.pathname)) return refused(`"${path}" holds an encoded / or \\, which no path of the web app's has.`);
+		const relative = trimmed(url.pathname.slice(below.length));
 		if (api.paths !== undefined && !api.paths.some((allowed) => pathAllows(allowed, relative))) {
 			return refused(`this agent may call only ${api.paths.map((one) => `"${one}"`).join(", ")} below ${api.baseUrl}.`);
 		}
-		let sent: Payload | undefined;
-		try {
-			sent = await payload(agent, given.body, files as Record<string, unknown>);
-		} catch (error) {
-			return refused((error as Error).message);
+		const headers: OutgoingHttpHeaders = Object.fromEntries(Object.entries(incoming.headers).filter(([name]) => !notPassed.test(name)));
+		// An HMAC signs the body, so it is read whole and sent as it was signed; any other streams through.
+		let signed: Buffer | undefined;
+		if (api.auth.type === "hmac-sha256") {
+			signed = await readBody(incoming, maxSignedBody);
+			if (signed === undefined) return refused(`its body is signed, so it is at most ${maxSignedBody / MB} MB.`);
+			headers["content-length"] = String(signed.length);
 		}
-		let response: Response;
-		try {
-			response = await fetch(url, {
-				method,
-				headers: {
-					...(sent === undefined ? {} : { "content-type": sent.type }),
-					...Object.fromEntries([authHeader(api.auth, api.secret, sent?.bytes ?? "")]),
-					// Who calls, for the web app alone: the agent, by its token; its thread and workflow, as its call names them.
-					...(api.web ? { "agentx-agent": agent.name, "agentx-thread": thread, ...(workflow === undefined ? {} : { "agentx-workflow": workflow }) } : {}),
-				},
-				body: sent?.bytes,
-				// A redirect could carry the authentication to another address.
-				redirect: "error",
-				signal: AbortSignal.timeout(timeoutMs),
-			});
-		} catch (error) {
-			if (api.web && ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code === "ECONNREFUSED") {
+		const [name, value] = authHeader(api.auth, api.secret, signed ?? "");
+		headers[name] = value;
+		// Who calls, for the web app alone: the agent, by its token; its thread and workflow, as its call names them.
+		if (api.web) Object.assign(headers, { "agentx-agent": agent.name, "agentx-thread": thread, ...(workflow === undefined ? {} : { "agentx-workflow": workflow }) });
+		const answer = await new Promise<IncomingMessage | Error>((resolve) => {
+			const call = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, { method, headers }, resolve);
+			call.on("error", resolve);
+			call.setTimeout(silentMs, () => call.destroy(new Error(`it was silent for ${silentMs / 1000} s`)));
+			// The agent gave up: so does the call.
+			outgoing.on("close", () => call.destroy());
+			if (signed !== undefined) call.end(signed);
+			else pipeline(incoming, call).catch(() => call.destroy());
+		});
+		if (answer instanceof Error) {
+			if (api.web && (answer as NodeJS.ErrnoException).code === "ECONNREFUSED") {
 				return { status: 502, body: { error: `The web app does not answer at ${base.origin}, ports.web in agentx.json: it is not running, so a person starts it.` } };
 			}
-			return { status: 502, body: { error: `API "${params.api}" could not be reached: ${(error as Error).name === "TimeoutError" ? `it did not answer in ${timeoutMs / 1000} s` : (error as Error).message}.` } };
+			return { status: 502, body: { error: `API "${params.api}" could not be reached: ${answer.message}.` } };
 		}
-		const answer = await response.text();
-		let parsed: unknown = answer;
-		try {
-			parsed = JSON.parse(answer);
-		} catch {
-			// Not JSON: the text as it is.
-		}
-		// The web app's list of its operations: only those the agent may call.
-		if (api.web && method === "GET" && relative === "ops" && response.ok) parsed = { operations: grantedOperations(parsed, api) };
-		return { status: 200, body: { status: response.status, body: parsed } };
+		outgoing.writeHead(answer.statusCode ?? 502, answer.statusMessage, Object.fromEntries(Object.entries(answer.headers).filter(([name]) => !notAnswered.test(name))));
+		await pipeline(answer, outgoing).catch(() => outgoing.destroy());
+		return undefined;
 	}
-}
-
-// A request's body as it is sent, and signed, and its content type.
-interface Payload {
-	bytes: Uint8Array<ArrayBuffer>;
-	type: string;
-}
-
-// The body of a call: `body` as JSON; with files, a form with each field of `body` and each file, read from the agent's directory or storage.
-async function payload(agent: ServiceAgent, body: unknown, files: Record<string, unknown>): Promise<Payload | undefined> {
-	if (Object.keys(files).length === 0) return body === undefined ? undefined : { bytes: new TextEncoder().encode(JSON.stringify(body)), type: "application/json" };
-	const form = new FormData();
-	for (const [name, value] of Object.entries(fields(body))) form.append(name, typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
-	for (const [name, path] of Object.entries(files)) {
-		const real = agentFile(agent, String(path));
-		form.append(name, await openAsBlob(real), basename(real));
-	}
-	// Made once, so an HMAC signs the very bytes sent, with the form's boundary.
-	const made = new Request("http://localhost/", { method: "POST", body: form });
-	return { bytes: new Uint8Array(await made.arrayBuffer()), type: made.headers.get("content-type") ?? "multipart/form-data" };
 }
 
 // The scope and authentication of an agent's own API that `value`, its request, gives. Throws what is wrong with them.
@@ -280,17 +257,6 @@ function baseUrl(text: string): string {
 	if (url === undefined || (url.protocol !== "https:" && !local)) throw new Error(`"${text}" is not an https address.`);
 	if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") throw new Error(`"${text}" must have no user, query or fragment.`);
 	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
-}
-
-// Of `answer`, the web app's `{ operations: [{ name, ... }] }`, the operations the agent's scope lets it run: those whose path, `ops/<name>`, its
-// paths allow, each one without paths; none when its methods leave out POST, which runs one; and none of an answer of another shape.
-function grantedOperations(answer: unknown, { paths, methods: allowed }: Scope): unknown[] {
-	const { operations } = fields(answer);
-	if (!Array.isArray(operations) || (allowed !== "*" && !allowed.includes("POST"))) return [];
-	return operations.filter((operation: unknown) => {
-		const { name } = fields(operation);
-		return typeof name === "string" && (paths === undefined || paths.some((allowed) => pathAllows(allowed, trimmed(`ops/${name}`))));
-	});
 }
 
 // Whether `allowed`, a path an API's scope lists, takes `path`: the same path, or, for `<path>/*`, any path below it. Both without the slashes around them.

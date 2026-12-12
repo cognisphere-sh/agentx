@@ -34,7 +34,7 @@ Imports go one way: `project/`, then `agents/`, then `models/`, then `api-server
 | `timezone` | The project's time zone, such as `"Asia/Kolkata"`; `null` for the machine's ([time](../agent-runtime/runtime.md#time)) |
 | `apiToken` | The token of the [private routes](#the-api-server) |
 | `backup` | Backups of `agentx/storage/` on a server, which `agentx server` makes and the coordinator does not read ([backups](../cli.md#backups)) |
-| `ports` | The ports of the agents and the web app on `127.0.0.1` ([ports](../cli.md#ports)). `agentx serve` tells the coordinator its own; the coordinator reads the web app's, where the [api service](services/api.md#the-web-api) calls it |
+| `ports` | The ports of the agents and the web app on `127.0.0.1` ([ports](../cli.md#ports)). `agentx serve` tells the coordinator its own; the coordinator reads the web app's, where the [proxy service](services/proxy.md#the-web-api) calls it |
 
 **Which agents run.** Those that `agents` lists and that have a folder in `agentx/agents/` with a `.pi/settings.json`. The coordinator logs a listed agent with no folder and a folder that is not listed, and runs neither. Nor does it run one whose `storage/` is a folder of its own, or one named `web`, in any case ([storage](../contract.md#storage)).
 
@@ -51,7 +51,7 @@ Imports go one way: `project/`, then `agents/`, then `models/`, then `api-server
 
 One HTTP server for the coordinator's own routes and every service's, on `127.0.0.1` at the port `agentx serve` gives it: `--port`, else [the agents' port](../cli.md#ports). Plain HTTP: TLS and the way in from outside are a reverse proxy's ([`agentx server`](../cli.md#agentx-server)).
 
-Every route is a `Route`: a `method` (`GET` or `POST`), a `path`, where a segment that starts with `:` is a parameter, who may call it, a `summary`, and `handle`. A service's routes are served under `/services/<name>/`.
+Every route is a `Route`: a `method` (`GET`, `POST`, or `*` for any), a `path`, where a segment that starts with `:` is a parameter and a last segment `*` takes the rest of the path as it was sent, who may call it, a `summary`, and `handle`. A service's routes are served under `/services/<name>/`.
 
 **Who may call a route:**
 
@@ -63,7 +63,7 @@ Every route is a `Route`: a `method` (`GET` or `POST`), a `path`, where a segmen
 
 People are never authenticated here. The web app signs them in and calls with the API token, such as the [bucket's `web/` routes](services/bucket.md#routes) for its files and the [webhooks' `page`](services/webhooks.md#a-call-from-a-page) for a person's call from a page.
 
-**The web app's way in.** Once the server listens, the coordinator writes `agentx/storage/web/.api.json`, `{ "url", "token"?, "secret", "bucketPublicUrl"? }`, readable by its owner only, written beside and renamed into place (`web-app-api.ts`): its address; the API token, left out when there is none; and `secret`, new at each start, with which the [api service](services/api.md#the-web-api) calls the web app for an agent. `bucketPublicUrl` is the bucket's `publicUrl` from its [config](services/bucket.md#config), without a `/` last, when it has a value, for [an agent's page](../web-app.md#an-agents-page). The [web app](../web-app.md)'s server reads it at each call, as the port and the secret change between starts.
+**The web app's way in.** Once the server listens, the coordinator writes `agentx/storage/web/.api.json`, `{ "url", "token"?, "secret", "bucketPublicUrl"? }`, readable by its owner only, written beside and renamed into place (`web-app-api.ts`): its address; the API token, left out when there is none; and `secret`, new at each start, with which the [proxy service](services/proxy.md#the-web-api) calls the web app for an agent. `bucketPublicUrl` is the bucket's `publicUrl` from its [config](services/bucket.md#config), without a `/` last, when it has a value, for [an agent's page](../web-app.md#an-agents-page). The [web app](../web-app.md)'s server reads it at each call, as the port and the secret change between starts.
 
 **A request and its answer:**
 
@@ -71,6 +71,7 @@ People are never authenticated here. The web app signs them in and calls with th
 - It answers a status and a body, sent as JSON, or, with a `type`, as the text it is, such as a page.
 - A path no route has gets 404, and one with another method 405.
 - A handler that throws answers 500. The log names the route by its pattern, never by its URL, which may hold a webhook's token.
+- A `stream` route, an agent's, gets the request and the response as they are, its body unread and no limit on it, and answers on the response itself, or with a status and a body before it has, as the [proxy](services/proxy.md#how-it-works) does.
 
 **The coordinator's own routes:**
 

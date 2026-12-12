@@ -20,7 +20,7 @@ Pi's own docs are [on GitHub](https://github.com/earendil-works/pi/tree/main/pac
 
 ## How Pi is started
 
-In the agent's directory, so Pi reads its `.pi/`, with the variables of [`agent.json`](../contract.md#agentjson), and these flags:
+In the agent's directory, so Pi reads its `.pi/`, with the variables of [`agent.json`](../contract.md#agentjson) and `AGENTX_THREAD`, the thread, which a command sends as `agentx-thread` when it calls through the [proxy](../coordinator-runtime/services/proxy.md#call-an-api), and these flags:
 
 | Flag | Why |
 |---|---|

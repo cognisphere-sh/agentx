@@ -2,7 +2,7 @@
 name: db
 description: How to read and write the web app's database through the db service, on the tables the project gives you, with SQL. Read it before you read or change data of the project's web app, such as its users or an app's records.
 metadata:
-  version: 5
+  version: 6
 ---
 
 # The web app's database
@@ -32,7 +32,7 @@ The `db` service runs your SQL on the project's web app database: a SQLite file,
    - Read a view, unless it is granted by its name.
    - Change the schema: `CREATE`, `ALTER`, `DROP`, an index or a view. The web app owns it, through its migrations.
    - `BEGIN` and `COMMIT`, or more than one statement in one `sql`: the service makes the transaction. Nor `PRAGMA` and `ATTACH` on SQLite, nor `SET`, `DO`, `CALL`, `COPY` or `LISTEN` on Postgres.
-5. **A change with the app's rules**, such as completing a task, is one of the web app's operations when it has one: call it through the `api` service's `web` API (see the `api` skill), not with SQL, so the app's rules hold.
+5. **A change with the app's rules**, such as completing a task, is one of the web app's operations when it has one: call it through the `proxy` service's `web` API (see the `proxy` skill), not with SQL, so the app's rules hold.
 6. **When you need more**, a table you may not use or a new table or column, do not look for a way around: tell your developer (see `agentx-core-developer`), who grants a table, or adds a migration to the web app.
 
 When a call says the web app has not made its database yet, tell your developer (see `agentx-core-developer`) to start the web app once.
