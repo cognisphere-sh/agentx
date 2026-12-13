@@ -86,7 +86,8 @@ What the system prompt, skills, services, event queue and context extensions rel
 - In a trusted project, `.agents/skills` in `cwd` and in each folder above it, up to the git root, loads too (`collectAncestorAgentsSkillDirs` in `src/core/package-manager.ts`). So `agentx init-project` runs `git init`, and a project's own `.agents/skills` reaches every agent.
 - In `before_agent_start`, `event.systemPromptOptions.skills` is the list of skills Pi writes into the prompt, each with its `filePath`. With an empty list Pi writes no `skills` section (`buildSystemPromptSections` in `src/core/system-prompt.ts`).
 - Pi reads the skills once, when the session starts, and again only on `/reload` (`src/core/agent-session.ts`). The skills extension scans the settings' folders again on every run.
-- Pi exports its loader, `loadSkillsFromDir({ dir, source })`, and `parseFrontmatter`. The loader skips a `SKILL.md` with no description, with a diagnostic naming its path, and only warns about a bad name (`src/core/skills.ts`).
+- Pi exports its loader, `loadSkillsFromDir({ dir, source })`, and `parseFrontmatter`. The loader skips a `SKILL.md` with no description, with a diagnostic naming its path, and only warns about a bad name. Of the frontmatter it reads only `name`, `description` and `disable-model-invocation`, so another key, such as `threads`, changes nothing it does (`src/core/skills.ts`).
+- `parseFrontmatter(text)` gives `{ frontmatter, body }` (`src/utils/frontmatter.ts`): the YAML between a `---` at the text's very start and the next line that starts with `---`, whatever it is, a string or a list too, or `{}` when empty, and the text below, trimmed. Without both, `frontmatter` is `{}` and `body` the whole text. It throws on YAML it cannot parse.
 
 ## Context and compaction
 

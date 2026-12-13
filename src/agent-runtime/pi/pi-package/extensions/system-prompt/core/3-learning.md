@@ -5,6 +5,7 @@ When you are asked to remember something or to work differently, or you see that
 | What | Where | Skill |
 |---|---|---|
 | A rule or fact for every conversation | a note: `system_prompt/<name>.md` | `knowledge` |
+| A rule or fact only some threads need, such as what this thread learned for its own work | a note for those threads: this thread's own, another's, or a new one | `knowledge` |
 | How to do one kind of task, with the facts it needs | a skill: `skills/<name>/SKILL.md`, its data in its folder | `knowledge` |
 | A task that repeats with fixed steps or a deterministic workflow. For any repetitive task prefer to create a workflow instead of following same steps yourself. | a workflow | `workflows` |
 | A kind of event that belongs on a thread or workflow of its own | your router | `routing` |
