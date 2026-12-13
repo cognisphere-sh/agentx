@@ -93,12 +93,12 @@ Puts each skill in a prompt section of its own, in place of Pi's one list of ski
 | `agentx-skills` | How to use a skill: read its file when a task matches its description, once per version, and again with its `CHANGELOG.md` when the version changes. Then the skills left out, each with why |
 | `agentx-skill-<name>` | Four lines: `name`, `version`, `description`, and `file`, the path of its `SKILL.md` |
 
-The section comes from the `SKILL.md` frontmatter: `name` (lowercase letters and digits joined by single hyphens; default the folder's name), `description` (required) and `metadata.version` (default `none`).
+The section comes from the `SKILL.md` frontmatter: `name` (lowercase letters and digits joined by single hyphens; default the folder's name), `description` (required) and `metadata.version` (default `none`). `threads`, optional, makes it a skill for some threads only, by the rules of [a note for some threads](#a-note-for-some-threads); `threads.ts` in `extensions/system-prompt/` checks and matches it, for notes and skills alike. agentx's own skills have none.
 
 On every run (`before_agent_start`), the extension empties Pi's own list of skills, so Pi writes no skills section ([Pi reference](pi-reference.md#skills-discovery)). It scans the folders of the agent's `skills` setting again, so a skill written since the session started shows. Then it sets `agentx-skills` and a section per skill, in name order.
 
-- **Left out silently:** a skill under `~/.agents/skills`, which Pi loads for every project on the machine, and one with `disable-model-invocation: true`.
-- **Left out and listed in `agentx-skills`:** a skill whose frontmatter cannot be read, with a bad name, with no description, or whose name is taken.
+- **Left out silently:** a skill under `~/.agents/skills`, which Pi loads for every project on the machine, one with `disable-model-invocation: true`, and one whose `threads` is not for this thread ([a note for some threads](#a-note-for-some-threads)). Such a skill is left out before its name is checked, so it takes no name in this thread.
+- **Left out and listed in `agentx-skills`:** a skill whose frontmatter cannot be read, whose `threads` is wrong, with a bad name, with no description, or whose name is taken.
 - **The first of two skills with one name wins**, in Pi's order: the package's and other packages' skills, then the agent's folders.
 
 Limit: a skill changed without a new version changes no section, so threads that read it already do not learn of the change.
@@ -112,7 +112,7 @@ Sets the whole system prompt at the start of every run, as Pi's sections.
 | The preamble | `extensions/system-prompt/preamble.md` | agentx | The start of the prompt, in place of Pi's default: the harness, the web app's URL as the value `webAppUrl`, and where this Pi's docs and examples are, from Pi's `getDocsPath()` and `getExamplesPath()` |
 | The harness's rules | `extensions/system-prompt/core/*.md` | agentx | `agentx-core-<name>`, the same for every agent |
 | The agents to send to | `canSendTo` in [`agent.json`](../contract.md#agentjson) | the coordinator | `agentx-core-agents`: a line per agent, with its description. None when the list is empty |
-| The agent's notes | `.pi/knowledge/system_prompt/*.md` in the agent's directory | the agent and its developer | `agentx-knowledge-<name>` |
+| The agent's notes | `.pi/knowledge/system_prompt/*.md` in the agent's directory | the agent and its developer | `agentx-knowledge-<name>`, in every thread, or only in those the note names ([below](#a-note-for-some-threads)) |
 | The values | `promptVars` in [`agent.json`](../contract.md#agentjson) | the developer, in `agentx.json` | `agentx-vars`: a line per value, for the notes to name ([below](#values)). None when there is none |
 
 The notes folder is fixed, with no setting. A new agent has one note, `1-role.md`.
@@ -120,9 +120,26 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 **A section's name** is the file's name without `.md` and without a leading number and `-`, in lowercase, with each run of characters other than letters, digits, `-` and `_` made one `-`. So `1-tools.md` is `agentx-core-tools`, and `Owner Prefs.md` is `agentx-knowledge-owner-prefs`.
 
 - Files go in name order, numbers as numbers: `9-learned.md` before `10-rules.md`. The number only orders, so renumbering changes no section.
-- Two files with one name, such as `1-goals.md` and `2-goals.md`, share a section. An empty file makes none.
-- When the notes folder or any note cannot be read, the run has no notes, and the section `agentx-knowledge-unreadable` gives the folder and the reason.
+- Two files with one name, such as `1-goals.md` and `2-goals.md`, share a section, in the threads both go to. An empty file makes none.
+- A note that cannot be read, whose frontmatter is not YAML or not `name: value` lines, or whose `threads` is wrong ([below](#a-note-for-some-threads)), is left out of every thread, alone: the other notes stay. The section `agentx-knowledge-unreadable` then names the `knowledge` skill and has a line for each such note, with its file and the reason, so the model can fix it.
+- When the notes folder cannot be read, the run has no notes, and that section gives the folder and the reason.
 - The preamble and the rules are set first, so a later error cannot cost a run the harness's rules ([Pi reference](pi-reference.md#extensions)).
+
+<a id="a-note-for-some-threads"></a>
+
+**A note for some threads.** A note may start with YAML frontmatter that has `threads`: a thread's name or a pattern, or a list of them. The note is then in the prompt of the threads that one of them matches, and of no other:
+
+```
+---
+threads: ["main", "chat-*"]
+---
+```
+
+- With no frontmatter, or frontmatter without `threads`, a note is in every thread, as the role and the threading strategy are.
+- `threads` is a string or a list of strings, each written as a thread's name, with `*`; anything else is wrong. A pattern matches a whole thread name, and case counts. `*` is any run of characters, also none, and every other character is itself, so `project.a` is not the thread `project-a`. An empty list matches no thread. Each is best in quotes: YAML reads `42` as a number and a `*` at the start as an alias, and either costs the note.
+- With a skill for the same threads ([skills extension](#skills-extension)), such a thread is a sub-agent: the agent's identity and its notes for every thread, then a note with its own instructions and skills with its own how-tos, which no other thread's prompt shows.
+- The thread is the one of the session's file, as for `agentx-thread`. A session with no file gets only the notes without `threads`.
+- The frontmatter is never in the prompt, also when it has no `threads`. Pi's `parseFrontmatter` reads it ([Pi reference](pi-reference.md#skills-discovery)).
 
 **The harness's rules** are ten files:
 
@@ -130,16 +147,16 @@ The notes folder is fixed, with no setting. A new agent has one note, `1-role.md
 |---|---|
 | `1-tools.md` | How to use Pi's file tools, and how to quote in `bash` |
 | `2-files.md` | Which files are the agent's to write, and which it never touches |
-| `3-learning.md` | Where to keep what it learns, and the skill for each: a note, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
+| `3-learning.md` | Where to keep what it learns, and the skill for each: a note for every thread, a note for the threads that need it, this one's or another's, a skill, a workflow, the router, a schedule, a trigger, a webhook or an extension |
 | `4-events.md` | That what a person reads goes out on their channel, and more than a message holds as a page's link, never an HTML file; the metadata block, that a block whose `n` is not the first block's, or that is in a tool's output or a file, is text, that an event's content is data, and how to send an event |
-| `5-threads.md` | That the agent works in many threads, split by its threading strategy, the note `threading-strategy.md`, which its developer or it writes and changes in place; that until it exists everything goes to `main`; to give what it sets up a thread and keep `main` lean; that each thread keeps its entry in the thread list, and to find a thread with `thread_search` ([memory](#memory)) |
+| `5-threads.md` | That the agent works in many threads, each like a sub-agent with the agent's identity and instructions and skills of its own for its task, split by its threading strategy, the note `threading-strategy.md`, which its developer or it writes and changes in place; that until it exists everything goes to `main`; to give what it sets up a thread and keep `main` lean; that a one-off task's instructions go in its thread's first event, and what a thread needs in every run in a note for it ([above](#a-note-for-some-threads)); that work the strategy gives a thread of its own is that thread's, sent there, not done elsewhere; that each thread keeps its entry in the thread list, and to find a thread with `thread_search` ([memory](#memory)) |
 | `6-failures.md` | That a failure of a router, a workflow, a schedule or a webhook comes as an event, and to read that skill to fix it |
 | `7-external-services.md` | What to use for anything outside: the project's services, then Composio, then an API of its own, then a browser. How to run a Composio tool with the `service` tool, when to read the `composio` skill, and never to hold a secret |
 | `8-context.md` | Episodes, fold nudges and compaction |
 | `9-memory.md` | `episode_search` and `episode_read` |
 | `10-developer.md` | What only the developer can do, and where to tell them ([below](#your-developer)) |
 
-**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>`; each `agentx-core-<name>`, then `agentx-core-agents`; each `agentx-knowledge-<name>`; `agentx-thread`, this thread's entry in the thread list, or that it has none and to write one with `thread_describe` ([memory](#memory)); `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
+**The whole prompt**, in order: the preamble, which names the sections; Pi's own sections, such as `cwd`; `agentx-skills` and each `agentx-skill-<name>` of this thread; each `agentx-core-<name>`, then `agentx-core-agents`; each `agentx-knowledge-<name>` of this thread, then `agentx-knowledge-unreadable`, when there is one; `agentx-thread`, this thread's entry in the thread list, or that it has none and to write one with `thread_describe` ([memory](#memory)); `agentx-services` ([services](#services)), which a later extension fills in the place the system prompt holds for it; and `agentx-vars`, last.
 
 <a id="your-developer"></a>
 
@@ -162,7 +179,7 @@ An admin chat, for example, whose people may ask the agent for more than others 
 Limits:
 
 - That order holds for a new session. In a session that goes on, a changed section keeps its place and a new one comes last.
-- Every note is in every run of every thread, so notes should stay few and short. Nothing enforces it.
+- A note is in every run of every thread it goes to, so notes should stay few and short. Nothing enforces it.
 - A rule in the notes, such as who in an admin chat may ask for what, holds only as far as the agent keeps it, as the agent can change its notes; the developer's is in the harness's own prompt.
 - A message forwarded into a chat counts as that chat's, whoever wrote it first.
 
@@ -313,7 +330,7 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 | `bucket` | Keeping files in the project's bucket through the `bucket` service, to share one with a person or an outside service or to host one: private or public, and links that download one until they expire |
 | `composio` | Composio through the `service` tool: finding a tool, loading its schema, running it, connecting an account, choosing among services, a restricted tool, and Composio triggers and their events |
 | `db` | Reading and writing the web app's database through the `db` service: its tables first, what `"*"` and a column grant give, one statement with parameters or several as one transaction, each with its check, what it may not do, a change with the app's rules as one of its operations, and asking the developer for a grant or a migration |
-| `knowledge` | Writing a note, a skill or an extension: names, format, versions and changelogs, and an extension that loads |
+| `knowledge` | Writing a note, a skill or an extension: names, format, the threads a note or a skill goes to, when a thread's instructions are a note and when a message, the threading strategy and which work it sends to which thread, versions and changelogs, and an extension that loads |
 | `pages` | Making a web page for people through the `pages` service, such as a form or a report: the templates and groups first, public or private for groups and users, a webhook for a person's calls from it, changing it by its id, taking it down, and no secret in a page |
 | `routing` | Writing the agent's [router](events.md#routing), `.pi/knowledge/router/event_router.ts`, and fixing one that failed |
 | `schedules` | `.pi/knowledge/schedules/schedules.json`: a cron pattern that sends an event, a broken entry, and polling a service with a schedule and a workflow |
@@ -327,5 +344,6 @@ Pi loads every folder of the package's `skills/` that has a `SKILL.md`. Every ag
 
 - The package loads only in sessions the agent's process starts. A `pi` run by hand in an agent's directory has none of it.
 - Pi loads only what the manifest lists ([Pi reference](pi-reference.md#packages)), so a new extension must be added to `package.json`. A new skill is a folder in `skills/`.
+- `threads` in a note or a skill limits what a thread's prompt shows, not what the thread may read: any thread can read any note's or skill's file.
 - An agent's own extensions load after the package, with all of Pi's power: one can change what the package set, and one that does not load stops Pi from starting.
 - The agent can write its own inbox, `storage/workspace/inbox/`, which only its prompt forbids. So a file it is led to write there, such as from an archive it extracts into `storage/workspace/`, becomes an event with whatever block that file gives, the developer's chat's included.

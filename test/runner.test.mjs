@@ -674,16 +674,56 @@ test("when a prompt file changes, the session records only its section again, on
 	assert.deepEqual(prompts[1], { "agentx-knowledge-owner-prefs": "<agentx-knowledge-owner-prefs>\nAnswer in English.\n</agentx-knowledge-owner-prefs>", "agentx-knowledge-old": null });
 });
 
-test("notes that cannot be read leave the harness's prompt whole, and a section says why", async (t) => {
+test("a note that names its threads is in the prompt of those threads only, and no note's frontmatter is in a prompt", async (t) => {
 	const { project } = setup(t);
 	const notes = join(project.agent, ".pi", "knowledge", "system_prompt");
-	// One note that cannot be read costs the run every note, never the harness's rules.
+	writeFileSync(join(notes, "all.md"), "ALL: a note with no frontmatter.");
+	// Frontmatter without `threads` leaves the note in every thread, and is no part of its text, also under a blank line.
+	writeFileSync(join(notes, "titled.md"), "\n---\ntitle: Tone\n---\n\nTITLED: answer briefly.\n");
+	// A name alone, which matches whole and as it is written: `.` is not any character.
+	writeFileSync(join(notes, "dotted.md"), "---\nthreads: project.a\n---\nDOTTED: the rules of project.a.");
+	// A list: any of its patterns. `*` is any run of characters, also none. Case counts.
+	writeFileSync(join(notes, "projects.md"), '---\nthreads: [main, "project*a*"]\n---\nPROJECTS: the rules of every project.');
+	writeFileSync(join(notes, "part.md"), '---\nthreads: ["project", "roject-a", "*x*", "Chat-1"]\n---\nPART: no pattern is the whole name.');
+	writeFileSync(join(notes, "nowhere.md"), "---\nthreads: []\n---\nNOWHERE: a note for no thread.");
+	// Two files that share a section share it in the threads that both go to.
+	writeFileSync(join(notes, "1-goals.md"), "Build it.");
+	writeFileSync(join(notes, "2-goals.md"), '---\nthreads: "*-a"\n---\nShip it.');
+	// The notes in the prompt of a run in `thread`, each section's text by its name, but for the template's role.
+	const notesIn = async (thread) => {
+		assert.equal((await work(project, "hi", thread)).status, "done");
+		const { role, ...others } = Object.fromEntries([...model.systemPrompts.at(-1).matchAll(/^<agentx-knowledge-([\w-]+)>\n([^]*?)\n<\/agentx-knowledge-\1>$/gm)].map((match) => [match[1], match[2]]));
+		assert.match(role, /^# Role\n/);
+		return others;
+	};
+	const everywhere = { all: "ALL: a note with no frontmatter.", titled: "TITLED: answer briefly." };
+	assert.deepEqual(await notesIn("project.a"), { ...everywhere, goals: "Build it.", dotted: "DOTTED: the rules of project.a.", projects: "PROJECTS: the rules of every project." });
+	assert.deepEqual(await notesIn("project-a"), { ...everywhere, goals: "Build it.\n\nShip it.", projects: "PROJECTS: the rules of every project." });
+	assert.deepEqual(await notesIn("chat-1"), { ...everywhere, goals: "Build it." });
+});
+
+test("a note that cannot be read, or whose frontmatter is wrong, is left out alone, and a section names it and says why; so does one for a notes folder that cannot be read", async (t) => {
+	const { project } = setup(t);
+	const notes = join(project.agent, ".pi", "knowledge", "system_prompt");
+	// Each of these costs the run that note, never another note nor the harness's rules.
 	mkdirSync(join(notes, "broken.md"));
+	writeFileSync(join(notes, "yaml.md"), "---\nthreads: [main\n---\nYAML: frontmatter that is not YAML.");
+	writeFileSync(join(notes, "number.md"), "---\nthreads: 7\n---\nNUMBER: threads that is no name.");
+	writeFileSync(join(notes, "mixed.md"), "---\nthreads: [main, 7]\n---\nMIXED: a list with more than names.");
+	// A list without brackets is one string, with characters no thread's name holds.
+	writeFileSync(join(notes, "comma.md"), "---\nthreads: main, chat-*\n---\nCOMMA: a list without brackets.");
+	writeFileSync(join(notes, "rule.md"), "---\n\nRULE under a rule, which is no frontmatter.\n\n---\n\nMore.");
 	writeFileSync(join(notes, "kept.md"), "KEPT: a note that reads.");
 	assert.equal((await work(project, "hello")).status, "done");
-	assert.ok(model.systemPrompts.at(-1).includes("<agentx-core-tools>\n# Tools"));
-	assert.match(model.systemPrompts.at(-1), /<agentx-knowledge-unreadable>\nYour notes in \S+system_prompt cannot be read[^\n]*EISDIR/);
-	assert.ok(!model.systemPrompts.at(-1).includes("KEPT"));
+	const whole = model.systemPrompts.at(-1);
+	assert.ok(whole.includes("<agentx-core-tools>\n# Tools"));
+	assert.ok(whole.includes("<agentx-knowledge-kept>\nKEPT: a note that reads.\n</agentx-knowledge-kept>"), whole);
+	// One line for each, with why.
+	const [intro, ...lines] = whole.match(/<agentx-knowledge-unreadable>\n([^]*?)\n<\/agentx-knowledge-unreadable>/)[1].split("\n").filter(Boolean);
+	assert.match(intro, /^These notes in \S+system_prompt cannot be used, so they are missing from the prompt of every thread \(the `knowledge` skill says how a note's frontmatter is written\):$/);
+	assert.deepEqual(lines.map((line) => line.match(/^- `([\w.]+)`: \S/)?.[1]), ["broken.md", "comma.md", "mixed.md", "number.md", "rule.md", "yaml.md"]);
+	assert.match(lines[0], /EISDIR/);
+	for (const text of ["YAML:", "NUMBER:", "MIXED:", "COMMA:", "RULE under", "More."]) assert.ok(!whole.includes(text), text);
 	// The notes folder is a file, so reading it throws.
 	rmSync(notes, { recursive: true });
 	writeFileSync(notes, "");

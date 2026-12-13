@@ -15,7 +15,13 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Added
 
+- A note or a skill can be for some threads only, such as a thread of recurring work, every thread of one kind, or a thread dedicated to one task: `threads` in its frontmatter, a thread's name or a `*` pattern, or a list of them, such as `threads: ["main", "chat-*"]`. Without it, it is in every thread; a wrong one is named as left out ([a note for some threads](docs/architecture/agent-runtime/pi-package.md#a-note-for-some-threads), [skills extension](docs/architecture/agent-runtime/pi-package.md#skills-extension))
+
 ### Changed
+
+- A note that cannot be read is left out alone, no longer with every other note, and the section `agentx-knowledge-unreadable` names it and says why ([system prompt](docs/architecture/agent-runtime/pi-package.md#system-prompt))
+- Frontmatter at a note's start, the lines between two `---`, is no longer in the prompt, and a note whose lines there are not `name: value` lines is left out and named in `agentx-knowledge-unreadable` ([a note for some threads](docs/architecture/agent-runtime/pi-package.md#a-note-for-some-threads))
+- The threading strategy says which work goes to which thread, and a thread that meets work the strategy gives another thread sends it there instead of doing it ([system prompt](docs/architecture/agent-runtime/pi-package.md#system-prompt))
 
 ### Fixed
 

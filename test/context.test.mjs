@@ -88,7 +88,7 @@ test("each skill is a section of its own with its version, read again on every r
 		["bucket", 4],
 		["composio", 6],
 		["db", 5],
-		["knowledge", 3],
+		["knowledge", 4],
 		["pages", 11],
 		["routing", 6],
 		["schedules", 10],
@@ -124,6 +124,24 @@ export default function (pi) { pi.on("session_start", (_event, ctx) => { for (co
 	const prompt = model.systemPrompts.at(-1);
 	assert.match(prompt, /<agentx-skill-greet>\nname: greet\nversion: none\ndescription: The agent's own\.\nfile: \S+\/\.pi\/knowledge\/skills\/greet\/SKILL\.md\n/, prompt);
 	assert.match(prompt, /are left out:\n\n- \S+\/\.pi\/knowledge\/skills\/browser\/SKILL\.md: the name "browser" is taken by \S+\/pi-package\/skills\/browser\/SKILL\.md/);
+});
+
+test("a skill that names its threads is in the prompt of those threads only, and one whose threads is wrong is listed as left out in every thread", async (t) => {
+	const { project } = scratch(t, model.port);
+	const skills = join(project.agent, ".pi", "knowledge", "skills");
+	writeSkill(skills, "order-handling", 'name: order-handling\ndescription: How to handle an order.\nthreads: ["order-*"]');
+	writeSkill(skills, "greet", "name: greet\ndescription: How to greet people.");
+	writeSkill(skills, "misthreaded", "name: misthreaded\ndescription: A list without brackets.\nthreads: order-*, main");
+	// The skills in the prompt of a run in `thread`, and the line that says why `misthreaded` is left out.
+	const skillsIn = async (thread) => {
+		assert.equal((await work(project, "hi", thread)).status, "done");
+		const prompt = model.systemPrompts.at(-1);
+		assert.match(prompt, /are left out:\n\n- \S+\/misthreaded\/SKILL\.md: `threads` must be /);
+		return { orders: prompt.includes("order-handling"), greet: prompt.includes("<agentx-skill-greet>") };
+	};
+	assert.deepEqual(await skillsIn("order-42"), { orders: true, greet: true });
+	// Another thread has neither its section nor a line among those left out.
+	assert.deepEqual(await skillsIn("main"), { orders: false, greet: true });
 });
 
 test("an episode ends with a message that gives its id and the tokens it added: what its last answer read and wrote, less what its first read, and its event; episode_read gives it back, and fold folds only when a fold nudge asks", async (t) => {
