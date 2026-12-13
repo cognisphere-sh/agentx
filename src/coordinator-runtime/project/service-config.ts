@@ -1,12 +1,12 @@
 // A service's config as the coordinator gives it: its entry in "services" of agentx.json, what is the project's, with "agents", each agent's own
 // block for the service, agents.<agent>.services.<service>. So one entry of "agents" holds all of an agent, and a service finds all its agents in
-// its config. The api service's are per API: each API under services.api gets "agents" from agents.<agent>.services.api.<api>.
+// its config. The proxy service's are per API: each API under services.proxy gets "agents" from agents.<agent>.services.proxy.<api>.
 
 import { isObject, ownValue } from "./config-values.js";
 import type { ProjectConfig } from "./project-config.js";
 
 /**
- * The config of `service` in `config`: services.<service>, with "agents" gathered from the agents' blocks; for api, each API's; `{}` when "services"
+ * The config of `service` in `config`: services.<service>, with "agents" gathered from the agents' blocks; for proxy, each API's; `{}` when "services"
  * does not list it. Throws, so the service is off, when agentx.json lists its agents under "services", where they no longer go.
  */
 export function serviceConfig(config: ProjectConfig, service: string): unknown {
@@ -14,22 +14,22 @@ export function serviceConfig(config: ProjectConfig, service: string): unknown {
 	if (!Object.hasOwn(services, service)) return {};
 	const own = services[service] ?? {};
 	if (!isObject(own)) return own;
-	if (service !== "api") {
+	if (service !== "proxy") {
 		if (Object.hasOwn(own, "agents")) throw new Error(moved(`services.${service}`));
 		return { ...own, agents: blocksFor(config, (blocks) => ownValue(blocks, service)) };
 	}
 	return Object.fromEntries(
 		Object.entries(own).map(([api, entry]) => {
 			if (!isObject(entry)) return [api, entry];
-			if (Object.hasOwn(entry, "agents")) throw new Error(moved(`services.api.${api}`));
-			return [api, { ...entry, agents: blocksFor(config, (blocks) => ownValue(ownValue(blocks, "api"), api)) }];
+			if (Object.hasOwn(entry, "agents")) throw new Error(moved(`services.proxy.${api}`));
+			return [api, { ...entry, agents: blocksFor(config, (blocks) => ownValue(ownValue(blocks, "proxy"), api)) }];
 		}),
 	);
 }
 
 /**
  * Why each block of an agent in `config` that no service reads is not read: one for a service of agentx's that keeps nothing for an agent, one for a
- * service "services" does not list, or one for an API services.api does not.
+ * service "services" does not list, or one for an API services.proxy does not.
  */
 export function blocksNotRead(config: ProjectConfig): string[] {
 	const services = servicesOf(config);
@@ -41,9 +41,9 @@ export function blocksNotRead(config: ProjectConfig): string[] {
 		return Object.entries(blocks).flatMap(([service, block]) => {
 			if (noAgentSettings.includes(service)) return [`${at}.${service} in agentx.json is not read: the ${service} service has no settings of an agent.`];
 			if (!Object.hasOwn(services, service)) return [`${at}.${service} in agentx.json is not read: "services" does not list "${service}"; list it there, as "${service}": {}.`];
-			if (service !== "api") return [];
-			if (!isObject(block)) return [`${at}.api in agentx.json is not read: it is { "<api>": { "paths"?, "methods"? } }.`];
-			return Object.keys(block).flatMap((api) => (ownValue(services.api, api) === undefined ? [`${at}.api.${api} in agentx.json is not read: services.api lists no API "${api}".`] : []));
+			if (service !== "proxy") return [];
+			if (!isObject(block)) return [`${at}.proxy in agentx.json is not read: it is { "<api>": { "paths"?, "methods"? } }.`];
+			return Object.keys(block).flatMap((api) => (ownValue(services.proxy, api) === undefined ? [`${at}.proxy.${api} in agentx.json is not read: services.proxy lists no API "${api}".`] : []));
 		});
 	});
 }

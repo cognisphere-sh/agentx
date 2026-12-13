@@ -1,4 +1,4 @@
-// POST /api/ops/<group>/<name>: runs the operation of operations.ts of that name for the agent that calls, through agentx's api service, which
+// POST /api/ops/<group>/<name>: runs the operation of operations.ts of that name for the agent that calls, through agentx's proxy service, which
 // checked that it may. The body is the operation's input, as JSON, checked against its schema before it runs.
 import { agentCaller } from "../../../../lib/agent-call.ts";
 import { CheckFailed } from "../../../../lib/db.ts";
@@ -43,7 +43,7 @@ function answer(status: number, error: string): Response {
 export async function POST(request: Request, { params }: { params: Promise<{ name: string[] }> }): Promise<Response> {
 	// The proxy does not see a path that ends in an extension, so the route checks the caller itself.
 	const caller = agentCaller(request);
-	if (!caller) return answer(403, "Only an agent calls an operation, through agentx's api service.");
+	if (!caller) return answer(403, "Only an agent calls an operation, through agentx's proxy service.");
 	const name = (await params).name.join("/");
 	// By its own key only, so no name such as "constructor" finds what every object has.
 	if (!Object.hasOwn(operations, name)) return answer(404, `There is no operation "${name}": GET ops lists them.`);

@@ -1,7 +1,7 @@
-// The child process in which the workflow runner calls a workflow's script (workflow-runner.ts): it calls the script with the event and its one way
-// out, the coordinator's services.
+// The child process in which the workflow runner calls a workflow's script (workflow-runner.ts): it calls the script with the event and its ways
+// out, the coordinator's services and the outside APIs through the proxy.
 
-import { callService } from "../coordinator-call.js";
+import { callProxy, callService } from "../coordinator-call.js";
 import type { Event } from "../events/event-router.js";
 import { answerJob } from "../utils/child-call.js";
 import type { WorkflowContext } from "./workflows.js";
@@ -15,6 +15,7 @@ answerJob<{ file: string; event: Event; workflow: string; babysitterThread: stri
 	let answered = false;
 	const ctx: WorkflowContext = {
 		service: (service, route, body) => callService(agentRoot, service, route, body, caller),
+		proxy: (api, path, init) => callProxy(agentRoot, api, path, init, caller),
 		respond: async ({ status, body } = {}) => {
 			if (event.metadata.respond !== "workflow") throw new Error("This event's webhook does not wait for an answer: its \"respond\" is not \"workflow\".");
 			if (answered) throw new Error("The run has answered already: a caller gets one answer.");

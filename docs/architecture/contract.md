@@ -15,7 +15,7 @@ The code is `src/contract/`. Both runtimes import it, it imports neither, and th
 
 | Direction | Carrier | Says | Code in `src/contract/` |
 |---|---|---|---|
-| to the agent | `storage/agent.json` | What the agent gets, read at each start | `agent-config.ts`, which also says where storage is |
+| to the agent | `storage/agent.json` | What the agent gets, read at each start, and its `models` at each Pi process | `agent-config.ts`, which also says where storage is, and which model an agent runs on |
 | to the agent | `storage/workspace/inbox/` | Events: their fields and rules, and [the inbox's format](agent-runtime/events.md#the-inbox) | `event-and-inbox.ts` |
 | to the agent | `storage/control.json` | What to do, and that the coordinator is alive | `control-and-heartbeat.ts` |
 | to the coordinator | `storage/heartbeat` | That the agent's process is alive | `control-and-heartbeat.ts` |
@@ -94,7 +94,7 @@ An agent's runtime state is `storage/` in its directory. It is a link to the pro
 
 ```
 storage/
-  agent.json            what the coordinator gave the agent when agentx serve started
+  agent.json            what the coordinator gave the agent when agentx serve started, and the project's models since
   control.json          what the coordinator tells it to do, and when
   heartbeat             when the agent's process last wrote it
   event_queue.db        the event queue
@@ -112,7 +112,7 @@ storage/
 
 ## `agent.json`
 
-The coordinator writes it before it starts the agent (`src/coordinator-runtime/agents/agent-config.ts`), readable by its owner only. The agent's process reads it (`src/agent-runtime/utils/agent-config.ts`) and no other config.
+The coordinator writes it before it starts the agent, and again when the project's models change (`src/coordinator-runtime/agents/agent-config.ts`), readable by its owner only, beside and renamed into place, so a read never sees half of it. The agent's process reads it (`src/agent-runtime/utils/agent-config.ts`) and no other config.
 
 | Key | Value |
 |---|---|
@@ -122,6 +122,7 @@ The coordinator writes it before it starts the agent (`src/coordinator-runtime/a
 | `env` | The variables of its processes |
 | `promptVars` | Values for its system prompt, after its notes, by name, each as text ([values](agent-runtime/pi-package.md#system-prompt)). From `agents.<name>.promptVars` in `agentx.json`, each a string, a number or a `"$NAME"`, which is left out when it is empty, as a `"$NAME"` with no value is. `"$AGENTX_PUBLIC_URL"` there, and in `env`, is the project's [`publicUrl`](coordinator-runtime/runtime.md#agentxjson) as the coordinator has it, the tunnel's under `agentx dev`, also when `publicUrl` is a URL itself. A name that is not letters, digits and `_`, starting with no digit, or a value of another type or a number that is not finite, is logged and left out. `init-agent` writes `{ "webAppUrl": "$AGENTX_PUBLIC_URL", "developerChat": "$TELEGRAM_DEVELOPER_CHAT_ID" }`: the web app's address, which the preamble names, and [the developer's chat](agent-runtime/pi-package.md#system-prompt) |
 | `runner` | The limits of its process |
+| `models` | The project's models, `{ "enabled": [...], "default" }`, each `<provider>/<id>`, from [`models`](coordinator-runtime/runtime.md#agentxjson) in `agentx.json`; left out when the project sets none |
 
 **`env`.** The agent's process sets these on itself, so every process it starts has them: Pi, its router, its workflows and their commands. The coordinator builds them (`src/coordinator-runtime/agents/agent-config.ts`); agentx's win over the agent's own.
 
@@ -131,6 +132,8 @@ The coordinator writes it before it starts the agent (`src/coordinator-runtime/a
 | `PATH` | `agentx/node_modules/.bin`, then agentx's own `node_modules/.bin`, then the coordinator's `PATH` | So `agentx` and `agent-browser` are the pinned ones |
 | `PI_CODING_AGENT_DIR` | `agentx/.pi` | One login and one Pi state for all agents of the project |
 | `AGENTX_AGENT` | the agent's name | The `agentx` command, which is for people, refuses inside an agent |
+| `AGENTX_PROXY` | `<url>/services/proxy/call` | Where a command, such as `curl`, calls an outside API through the [proxy](coordinator-runtime/services/proxy.md#call-an-api) |
+| `AGENTX_TOKEN` | the agent's `token` | What such a call sends as `Authorization: Bearer`, as `callService` does |
 | `AGENT_BROWSER_…` | see [the browser](agent-runtime/runtime.md#browser) | `agent-browser` is the agent's own browser |
 
 Nothing else of the coordinator's environment reaches an agent, except what any process needs, which its host gives it: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TZ`, `LANG`, `LC_*` and the proxy variables. So list what an agent's commands need, such as a cloud profile, in its `env`, and save a model provider's key with `agentx login --api-key`.
@@ -142,7 +145,9 @@ Nothing else of the coordinator's environment reaches an agent, except what any 
 | `maxThreads` | 4 | Pi threads that run at once |
 | `stallSeconds` | 600 | A Pi process that writes nothing this long is stopped |
 
-A change to `agentx.json` reaches a running agent when `agentx serve` starts again.
+**`models`.** Which model a Pi process runs on (`modelToRun` in `src/contract/agent-config.ts`): the agent's own, `defaultProvider/defaultModel` as Pi takes them (`ownModel` in `src/agent-runtime/pi/pi-runner.ts`: its `.pi/settings.json` over `agentx/.pi/settings.json`, key by key), when the project enables it, else the project's default. Without `models`, the agent's own, as Pi picks it. The runner reads `models` again at each Pi process it starts, so a change from Settings reaches a running agent at its next session, without a restart ([the Pi runner](agent-runtime/pi.md#how-pi-is-started)).
+
+A change to `agentx.json` reaches a running agent when `agentx serve` starts again, but `models`, which the coordinator gives it as it changes.
 
 ## `control.json` and `heartbeat`
 
@@ -162,9 +167,9 @@ The limits are in `control-and-heartbeat.ts`, so both sides use the same:
 An agent calls the coordinator over HTTP, at the `url` of its `agent.json`. Each side spells these few strings itself:
 
 - `Authorization: Bearer <token>`, the agent's own token, by which a route knows its caller.
-- `POST /services/<service>/<route>` with a JSON body. `GET /agent/routes` lists the routes the agent may call.
+- `POST /services/<service>/<route>` with a JSON body. `GET /agent/routes` lists the routes the agent may call. The [proxy](coordinator-runtime/services/proxy.md#call-an-api)'s calls are the one other shape: any method at `/services/proxy/call/<api>/<path>`, with the outside API's own body and answer.
 - The headers `agentx-thread` and `agentx-workflow` say who in the agent calls, so a route can answer that thread.
 - The answer is JSON. A refusal has a status of 400 or more and the body `{ "error" }`.
 - A file the call names, such as one to send with an event, must be inside the agent's directory or storage (`src/coordinator-runtime/services/shared/agent-file.ts`).
 
-The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way.
+The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way. `callProxy`, beside it, calls through the proxy and answers as `fetch` does; a workflow's `ctx.proxy` calls with it, and the model with `curl`.

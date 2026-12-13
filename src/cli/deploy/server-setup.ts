@@ -1,6 +1,6 @@
 // `agentx server setup`: makes an Ubuntu server ready to run the project. Each step does only what is missing, so it runs again any time, such as
 // after the domain changes: user services that outlive the login, Caddy with HTTPS for publicUrl, the system libraries of the agents' Chrome,
-// that the backups' bucket opens, the model logins, and the project's own deploy/setup.sh.
+// that the backups' bucket opens, the API token, and the project's own deploy/setup.sh.
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
@@ -8,8 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicUrl } from "../../coordinator-runtime/project/config-values.js";
 import { agentxPath } from "../../coordinator-runtime/project/project-config.js";
-import { Coordinator } from "../../coordinator-runtime/coordinator.js";
-import { askSetup } from "./ask-setup.js";
+import { makeApiToken } from "./api-token.js";
 import { backups, backupsOff, listBackups } from "./backup.js";
 import { type Ports, projectPorts } from "../../coordinator-runtime/project/ports.js";
 import { runProjectScript } from "./project-scripts.js";
@@ -33,7 +32,7 @@ export async function setUpServer(agentX: string): Promise<void> {
 	// That the backups' bucket opens with its keys; agentx server start starts their timer.
 	const settings = backups(agentX);
 	console.log(settings === undefined ? backupsOff : `Backups: ${(await listBackups(settings)).length} in the bucket at ${settings.url}.`);
-	await askSetup(agentX, new Coordinator(agentX));
+	makeApiToken(agentX);
 	runProjectScript(root, "setup");
 	console.log(`Set up: https://${domain}${agentxPath}/* goes to the agents, the rest to the web app. Start them with agentx server start.`);
 }

@@ -26,7 +26,9 @@ export async function upgradeProject(cwd: string): Promise<number> {
 	console.log(fromRegistry ? `agentx ${pinned} is the latest.` : `agentx is pinned as ${pinned}, not a version from the registry: the files are brought up to the agentx installed.`);
 
 	const config = projectConfig(agentX);
-	const keys = addMissingKeys(config, JSON.parse(templateText("project/agentx/agentx.json")));
+	// Not `models`: the template's would move every agent on another model to its default. A project without it runs each agent on its own.
+	const { models: _, ...template } = JSON.parse(templateText("project/agentx/agentx.json")) as Record<string, unknown>;
+	const keys = addMissingKeys(config, template);
 	if (keys.length > 0) saveProjectConfig(agentX, config);
 	const root = dirname(agentX);
 	const gitignore = join(root, ".gitignore");
