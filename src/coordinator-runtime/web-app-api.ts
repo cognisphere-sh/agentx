@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { webApp } from "./project/project-config.js";
-import { writePrivate } from "./services/shared/secret-store.js";
+import { writePrivate } from "./project/private-file.js";
 
 /** Makes a new secret, writes it with `url`, any `token` and any `bucketPublicUrl` to .api.json in the web app's storage of `agentX`, readable by its owner only, and returns it. */
 export function writeWebAppApi(agentX: string, url: string, token: string | undefined, bucketPublicUrl: string | undefined): string {

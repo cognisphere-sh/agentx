@@ -13,11 +13,11 @@ cd my-project
 pnpm install                            # installs agentx/ and web/, and the agents' Chrome
 pnpm create-admin                       # the web app's first admin
 agentx init-agent main
-agentx login                            # the model login, for all agents, to the provider they name
+agentx login                            # the model login, for all agents; or later, in the web app's Settings › Models
 pnpm dev                                # the agents, and the app on http://localhost:3000
 ```
 
-`pnpm dev` runs [`agentx dev`](architecture/cli.md#running-a-project); on a server, [`agentx server`](architecture/cli.md#agentx-server) runs the project. A new agent names [its model](architecture/cli.md#the-project) in its `.pi/settings.json`: to use another of Pi's providers, change `defaultProvider` and `defaultModel` there, and log in again ([logins](architecture/cli.md#logins-and-the-api-token)). Every command is in the [CLI doc](architecture/cli.md#commands).
+`pnpm dev` runs [`agentx dev`](architecture/cli.md#running-a-project); on a server, [`agentx server`](architecture/cli.md#agentx-server) runs the project. A new agent names [its model](architecture/cli.md#the-project) in its `.pi/settings.json`: to use another of Pi's providers, change `defaultProvider` and `defaultModel` there. An admin signs the project in to a provider, and enables the models agents may run on, in the web app's [Settings › Models](architecture/web-app.md#models-and-logins) ([logins](architecture/cli.md#logins)). Every command is in the [CLI doc](architecture/cli.md#commands).
 
 [No command talks to an agent](architecture/cli.md#design). It answers on the channel each event came on, such as a Telegram chat. Give it a first event through its [Telegram bot](architecture/coordinator-runtime/services/telegram.md#set-up-a-bot) or a [schedule](architecture/coordinator-runtime/services/scheduler.md#config).
 

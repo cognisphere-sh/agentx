@@ -3,6 +3,10 @@
 	"publicUrl": "$AGENTX_PUBLIC_URL",
 	"apiToken": "$AGENTX_API_TOKEN",
 	"timezone": null,
+	"models": {
+		"enabled": ["openai/gpt-6.2-sol"],
+		"default": "openai/gpt-6.2-sol"
+	},
 	"agents": {},
 	"services": {
 		"composio": {

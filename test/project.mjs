@@ -60,6 +60,8 @@ export function createAgent(port) {
 		}),
 	);
 	const project = { agent: join(root, "project", "agentx", "agents", "main"), env };
+	// The project's models: the fake one, which every agent of a test names.
+	editConfig(project, (config) => ({ ...config, models: { enabled: ["fake/fake-model"], default: "fake/fake-model" } }));
 	addAgent(project, "main");
 	return project;
 }

@@ -3089,3 +3089,78 @@ test("pages on Postgres: an agent makes a page for groups and users, replaces it
 	assert.deepEqual(await call("activate", { id: made.id }), { id: made.id, active: true });
 	assert.deepEqual(await call("list", {}, c), { pages: [] });
 });
+
+test("models: the web app, with the API token, lists the providers Pi signs in to, signs the project in with a key, whose state never holds the key, cancels a sign-in with an account, and signs out; it enables models, an id the provider does not list added to agentx/.pi/models.json, the first the default, changes the default and disables one but not the default, each change saved in agentx.json and given to every agent in agent.json", async (t) => {
+	const project = createAgent(model.port);
+	addAgent(project, "other");
+	editConfig(project, (config) => ({ ...config, apiToken: "the-token" }));
+	const agentX = join(projectRoot(project), "agentx");
+	writeFileSync(join(agentX, ".env"), "AGENTX_API_TOKEN=the-token\n");
+	const coordinator = new Coordinator(agentX);
+	t.after(() => coordinator.stop(true));
+	const address = await coordinator.start(0);
+	const get = async (path) => JSON.parse((await request(address, "GET", path, { token: "the-token" })).body);
+
+	assert.equal((await request(address, "GET", "/models")).status, 401);
+	const first = await get("/models");
+	const vercel = () => first.providers.find((provider) => provider.id === "vercel-ai-gateway");
+	const { models: vercelModels, ...entry } = vercel();
+	assert.deepEqual(entry, { id: "vercel-ai-gateway", name: "Vercel AI Gateway", signedIn: null, key: "Vercel AI Gateway API key" });
+	assert.ok(vercelModels.some((one) => one.id.startsWith("anthropic/")));
+	assert.equal(first.providers.find((provider) => provider.id === "openrouter").account, "Sign in with OpenRouter");
+	assert.deepEqual([first.enabled, first.default, first.signIn], [["fake/fake-model"], "fake/fake-model", null]);
+
+	// A key: Pi asks for it, and saves it in the project's auth.json.
+	assert.equal((await privateCall(address, "/models/sign-in", { provider: "vercel-ai-gateway", method: "oauth" })).status, 400);
+	assert.equal((await privateCall(address, "/models/sign-in", { provider: "no-such", method: "api_key" })).status, 400);
+	const asked = await privateCall(address, "/models/sign-in", { provider: "vercel-ai-gateway", method: "api_key" });
+	assert.equal(asked.body.status, "running");
+	assert.equal(asked.body.prompt.type, "secret");
+	assert.equal((await privateCall(address, "/models/sign-in/answer", { prompt: asked.body.prompt.id + 1, value: "vk-the-key" })).status, 400);
+	const done = await privateCall(address, "/models/sign-in/answer", { prompt: asked.body.prompt.id, value: "vk-the-key" });
+	assert.equal(done.body.status, "done");
+	assert.doesNotMatch(JSON.stringify(await get("/models/sign-in")), /vk-the-key/);
+	assert.equal(JSON.parse(readFileSync(join(agentX, ".pi", "auth.json"), "utf8"))["vercel-ai-gateway"].key, "vk-the-key");
+	const signedIn = (await get("/models")).providers.find((provider) => provider.id === "vercel-ai-gateway");
+	assert.equal(signedIn.signedIn, "api_key");
+	assert.ok(signedIn.models.length > 0);
+
+	// An account: Pi shows the link and waits for the address the browser ends on, until the sign-in is cancelled.
+	const account = await privateCall(address, "/models/sign-in", { provider: "openrouter", method: "oauth" });
+	assert.ok(account.body.steps.some((step) => step.type === "auth_url" && step.url.startsWith("https://openrouter.ai/")));
+	await until(async () => (await get("/models/sign-in")).prompt?.type === "manual_code", 5000);
+	await privateCall(address, "/models/sign-in/cancel", {});
+	await until(async () => (await get("/models/sign-in")).status === "cancelled", 5000);
+
+	assert.equal((await privateCall(address, "/models/sign-out", { provider: "vercel-ai-gateway" })).status, 200);
+	assert.equal((await get("/models")).providers.find((provider) => provider.id === "vercel-ai-gateway").signedIn, null);
+
+	// The models.
+	const agentModels = (name) => JSON.parse(readFileSync(join(agentX, "agents", name, "storage", "agent.json"), "utf8")).models;
+	assert.deepEqual(agentModels("other"), { enabled: ["fake/fake-model"], default: "fake/fake-model" });
+	assert.equal((await privateCall(address, "/models/enable", { model: "no-slash" })).status, 400);
+	assert.equal((await privateCall(address, "/models/enable", { model: "no-such/model" })).status, 400);
+	assert.equal((await privateCall(address, "/models/enable", { model: "openrouter/acme/new-model" })).status, 200);
+	assert.deepEqual(JSON.parse(readFileSync(join(agentX, ".pi", "models.json"), "utf8")).providers.openrouter, { models: [{ id: "acme/new-model" }] });
+	assert.equal((await privateCall(address, "/models/default", { model: "fake/not-enabled" })).status, 400);
+	assert.equal((await privateCall(address, "/models/default", { model: "openrouter/acme/new-model" })).status, 200);
+	assert.equal((await privateCall(address, "/models/disable", { model: "openrouter/acme/new-model" })).status, 400);
+	assert.equal((await privateCall(address, "/models/disable", { model: "fake/fake-model" })).status, 200);
+	const now = { enabled: ["openrouter/acme/new-model"], default: "openrouter/acme/new-model" };
+	assert.deepEqual(readConfig(project).models, now);
+	assert.deepEqual([agentModels("main"), agentModels("other")], [now, now]);
+	assert.deepEqual((await get("/models")).enabled, now.enabled);
+});
+
+test("models: a project with no models enables its first, which is the default; a wrong models in agentx.json is logged and left out", async (t) => {
+	const agentX = mkdtempSync(join(tmpdir(), "agentx-models-"));
+	writeFileSync(join(agentX, "agentx.json"), JSON.stringify({ apiToken: "the-token", agents: {}, services: {}, models: { enabled: ["a/b"], default: "c/d" } }));
+	const logged = [];
+	t.mock.method(console, "error", (line) => logged.push(line));
+	const coordinator = new Coordinator(agentX, {});
+	t.after(() => coordinator.stop(true));
+	const address = await coordinator.start(0);
+	assert.ok(logged.some((line) => /"models" must be/.test(line)));
+	assert.equal((await privateCall(address, "/models/enable", { model: "openai/gpt-6.2-sol" })).status, 200);
+	assert.deepEqual(JSON.parse(readFileSync(join(agentX, "agentx.json"), "utf8")).models, { enabled: ["openai/gpt-6.2-sol"], default: "openai/gpt-6.2-sol" });
+});

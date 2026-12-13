@@ -20,14 +20,14 @@ The tests run against the built `dist/`, with no login and no network. Most make
 | File | Tests |
 |---|---|
 | `queue.test.mjs` | The queue alone: event states, thread leases, and several processes on one file |
-| `runner.test.mjs` | Pi threads: delivery, steering, retries, threads side by side, and a process that dies. Also the CLI's project commands, the files the npm package ships, and that the two runtimes import nothing of each other |
+| `runner.test.mjs` | Pi threads: delivery, steering, retries, threads side by side, a process that dies, and the model a thread runs on. Also the CLI's project commands, the files the npm package ships, and that the two runtimes import nothing of each other |
 | `agentx-run.test.mjs` | The rest of the agent's process: the router, workflows and their failure reports, stopping, and a loop that crashes |
-| `coordinator.test.mjs` | The services and the API's address they are given, the `AgentManager` with stand-in processes, and `agentx serve` with two agents: its port, delivery between them, refusals, restarts and stopping. The db and pages services on SQLite, and [on Postgres](#tests) when there is one |
+| `coordinator.test.mjs` | The services and the API's address they are given, the `AgentManager` with stand-in processes, and `agentx serve` with two agents: its port, delivery between them, refusals, restarts and stopping. The db and pages services on SQLite, and [on Postgres](#tests) when there is one. The routes of Settings › Models, with a sign-in by key |
 | `composio.test.mjs` | Composio against a fake Composio: the tools the model and workflows run, sessions, triggers and the webhook |
 | `context.test.mjs` | The skills, episode and context extensions |
 | `memory.test.mjs` | The memory extension, on two threads |
 | `browser.test.mjs` | The agent's browser, without starting Chrome |
-| `dev.test.mjs` | `agentx dev`, its model logins, the API token and its ports, with a fake ngrok and a stand-in `next`. One test is skipped while port 3100 is in use |
+| `dev.test.mjs` | `agentx dev`, the model logins it reports, the API token and its ports, with a fake ngrok and a stand-in `next`. One test is skipped while port 3100 is in use |
 | `server.test.mjs` | The ports in `agentx.json`, what `agentx server` writes, the deploy scripts' variables, and backups, against a fake S3 |
 | `s3.test.mjs` | agentx's way to an S3 store: a file up and back, in parts when large, links, leftover parts, and tries again |
 | `upgrade.test.mjs` | `agentx upgrade-project`, without reaching the registry |
