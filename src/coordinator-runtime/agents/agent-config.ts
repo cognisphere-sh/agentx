@@ -20,7 +20,8 @@ const pinnedCommands = fileURLToPath(new URL("../../../node_modules/.bin", impor
  * `promptVars`, with the "$NAME" values in `values`, and its `runner` limits, and the project's `models`.
  */
 export function agentConfig(agent: ServiceAgent, url: string, token: string, entry: AgentEntry | undefined, values: Record<string, string>, models: ProjectModels | undefined): AgentConfig {
-	const env = agentEnv(agent.root, resolved(entry?.env ?? {}, values) as Record<string, string>);
+	// Where and with which token its commands call an outside API through the proxy service, as curl does.
+	const env = { ...agentEnv(agent.root, resolved(entry?.env ?? {}, values) as Record<string, string>), AGENTX_PROXY: `${url}/services/proxy/call`, AGENTX_TOKEN: token };
 	return { url, token, canSendTo: canSendTo(agent.root), env, promptVars: promptVars(agent, entry, values), runner: runnerLimits(agent, entry), models };
 }
 

@@ -2,7 +2,7 @@
 name: pages
 description: How to make a web page for people through the pages service, such as a form, a report or a dashboard, shown by the project's web app at its own link, public or for some of its users and groups; and how a person's answer from the page reaches you, through a webhook of yours. Read it before you make, change or take down a page, and when an event says a webhook was called from a page.
 metadata:
-  version: 11
+  version: 12
 ---
 
 # Pages
@@ -47,6 +47,6 @@ Each call is that webhook's event: it says the webhook was called from the page,
 
 ## Never
 
-- Never ask for a password, a key or any other secret in a page's HTML. A page's own password is asked by the web app, before the page shows. When you need one, ask for it the way the service that will use it says, such as the `api` skill's link.
+- Never ask for a password, a key or any other secret in a page's HTML. A page's own password is asked by the web app, before the page shows. When you need one, ask for it the way the service that will use it says, such as the `proxy` skill's link.
 - Never put a secret or a token in a public page: whoever opens it reads its whole HTML. Put what only some people may read in a private page, or in a public page with a password. Never put a page's password in the page, its title or its link.
 - Never load scripts, styles, fonts or images from another site: the page cannot reach them. Use the template's kit, inline SVG, or the bucket's public files (the `bucket` skill).

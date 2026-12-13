@@ -132,6 +132,8 @@ The coordinator writes it before it starts the agent, and again when the project
 | `PATH` | `agentx/node_modules/.bin`, then agentx's own `node_modules/.bin`, then the coordinator's `PATH` | So `agentx` and `agent-browser` are the pinned ones |
 | `PI_CODING_AGENT_DIR` | `agentx/.pi` | One login and one Pi state for all agents of the project |
 | `AGENTX_AGENT` | the agent's name | The `agentx` command, which is for people, refuses inside an agent |
+| `AGENTX_PROXY` | `<url>/services/proxy/call` | Where a command, such as `curl`, calls an outside API through the [proxy](coordinator-runtime/services/proxy.md#call-an-api) |
+| `AGENTX_TOKEN` | the agent's `token` | What such a call sends as `Authorization: Bearer`, as `callService` does |
 | `AGENT_BROWSER_…` | see [the browser](agent-runtime/runtime.md#browser) | `agent-browser` is the agent's own browser |
 
 Nothing else of the coordinator's environment reaches an agent, except what any process needs, which its host gives it: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TZ`, `LANG`, `LC_*` and the proxy variables. So list what an agent's commands need, such as a cloud profile, in its `env`, and save a model provider's key with `agentx login --api-key`.
@@ -165,9 +167,9 @@ The limits are in `control-and-heartbeat.ts`, so both sides use the same:
 An agent calls the coordinator over HTTP, at the `url` of its `agent.json`. Each side spells these few strings itself:
 
 - `Authorization: Bearer <token>`, the agent's own token, by which a route knows its caller.
-- `POST /services/<service>/<route>` with a JSON body. `GET /agent/routes` lists the routes the agent may call.
+- `POST /services/<service>/<route>` with a JSON body. `GET /agent/routes` lists the routes the agent may call. The [proxy](coordinator-runtime/services/proxy.md#call-an-api)'s calls are the one other shape: any method at `/services/proxy/call/<api>/<path>`, with the outside API's own body and answer.
 - The headers `agentx-thread` and `agentx-workflow` say who in the agent calls, so a route can answer that thread.
 - The answer is JSON. A refusal has a status of 400 or more and the body `{ "error" }`.
 - A file the call names, such as one to send with an event, must be inside the agent's directory or storage (`src/coordinator-runtime/services/shared/agent-file.ts`).
 
-The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way.
+The agent's side is `callService` (`src/agent-runtime/coordinator-call.ts`). It gives a call 120 s, throws the route's error on a refusal, and says that `agentx serve` is not running when nothing answers. The model's `service` tool, a workflow's `ctx.service` and the workflow runner all call this way. `callProxy`, beside it, calls through the proxy and answers as `fetch` does; a workflow's `ctx.proxy` calls with it, and the model with `curl`.

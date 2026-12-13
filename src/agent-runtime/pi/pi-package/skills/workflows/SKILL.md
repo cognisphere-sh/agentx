@@ -2,7 +2,7 @@
 name: workflows
 description: How to write a workflow, a script that handles events of one kind without you, the same way every time. Read it before you write or change a workflow, before you write any script that calls a service, and when a workflow failed.
 metadata:
-  version: 15
+  version: 16
 ---
 
 # Workflows
@@ -50,11 +50,12 @@ export default run;
 
 ## Call services
 
-`ctx.service(service, route, body)` is the script's one way to anything outside it. It calls a route as your `service` tool does (`agentx-services` lists each route and its body). It resolves to the route's answer and throws when the service refuses.
+`ctx.service(service, route, body)` and `ctx.proxy(api, path, init)` are the script's ways to anything outside it. `ctx.service` calls a route as your `service` tool does (`agentx-services` lists each route and its body). It resolves to the route's answer and throws when the service refuses.
 
 - **Send an event:** `ctx.service("relay", "send", { event: { threadId, content, key } })`. It goes out from the babysitter thread, so answers come there. A send that cannot be delivered throws. `doNotSteer: true` makes it wait for the thread's next run instead of cutting into one in progress: use it for an error or a report. `isSilent: true` starts no run: it goes along with the thread's next event, for what the thread should know but need not act on alone.
 - **Run a Composio tool**, as you, with your connected accounts: `const { data } = await ctx.service("composio", "execute", { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email, subject, body } })`. Find the tool's slug and arguments first, from a thread, as the `composio` skill says. It throws when the tool fails or needs a person, so connect accounts before a workflow needs them.
-- **Any other service**, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`, or an outside API: `ctx.service("api", "<name>", { path, body })`.
+- **Any other service**, such as `ctx.service("telegram", "bot/sendMessage", { chat_id, text })`.
+- **Call an outside API** through the proxy, which adds its key: `const answer = await ctx.proxy("<name>", "<path>", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })`. It answers as `fetch` does, whatever the API's status, so check `answer.ok`, and read its body, such as with `await answer.json()`, or cancel it (the `proxy` skill).
 - **Answer a webhook's caller**, for a webhook made with `"respond": "workflow"` (the `webhooks` skill): `await ctx.respond({ status: 200, body: { orders } })`, once a run, as soon as the answer is ready. It resolves to false when the caller stopped waiting.
 
 A script you run yourself, outside a workflow, calls services the same way, with your rights. Run it from your directory:
@@ -65,7 +66,7 @@ import { callService } from "@cognisphere-sh/agentx";
 const answer = await callService(process.cwd(), "<service>", "<route>", { /* body */ }, { thread: "<thread>" });
 ```
 
-It resolves to the route's answer and throws its refusal. The fifth argument names the thread the call comes from, which hears back; without it, `main` does.
+It resolves to the route's answer and throws its refusal. The fifth argument names the thread the call comes from, which hears back; without it, `main` does. `callProxy(process.cwd(), "<name>", "<path>", init)` calls an outside API as `ctx.proxy` does.
 
 ## When a run fails
 

@@ -31,7 +31,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 	}
 	if ([...open, ...publicPaths].some((path) => matches(pathname, path))) return NextResponse.next();
 	if (getSessionCookie(request)) return NextResponse.next();
-	// agentx's api service calls below /api/ only. A route an agent may call checks the caller itself, as the proxy skips a path ending in an extension.
+	// agentx's proxy service calls below /api/ only. A route an agent may call checks the caller itself, as the proxy skips a path ending in an extension.
 	if (pathname.startsWith("/api/") && agentCaller(request)) return NextResponse.next();
 	if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
 	const login = new URL("/login", request.url);

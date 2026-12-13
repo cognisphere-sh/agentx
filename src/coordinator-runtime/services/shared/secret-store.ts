@@ -1,4 +1,4 @@
-// A service's store of the secrets people submit for agents, such as the api service's keys and the webhooks service's signing secrets: one file of the
+// A service's store of the secrets people submit for agents, such as the proxy service's keys and the webhooks service's signing secrets: one file of the
 // project's central storage per service, `.<service>-secrets.json`, outside every agent's own folder and readable by the coordinator's user alone. An
 // agent asks for a secret with what it is for, and a person submits its value through a link, good once and for a day (secret-page.ts). Each secret is
 // kept with the use the person saw, and the service gives it only for that use.

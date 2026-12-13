@@ -13,6 +13,13 @@ export interface WorkflowContext {
 	 */
 	service(service: string, route: string, body?: unknown): Promise<unknown>;
 	/**
+	 * Calls the outside API `api` through the proxy service, which adds its authentication: `path` below its base URL, with its query, and `init` as
+	 * fetch takes it, such as `{ method: "POST", body: form }` with a FormData. Resolves to the API's answer as fetch gives it, whatever its status,
+	 * or the proxy's refusal, a 400, 404 or 502 with `{ error }`: check `ok`, and read the body or cancel it, as the call stays open until then.
+	 * Throws when agentx serve is not running.
+	 */
+	proxy(api: string, path: string, init?: RequestInit): Promise<Response>;
+	/**
 	 * Answers the caller of the webhook whose request is this event, when the webhook says `"respond": "workflow"`: `status`, 200 to 499, 200 by
 	 * default, and `body`, any JSON value, at most 1 MB. Once a run. Resolves to whether a caller got it: false when none waits any more, as after its
 	 * wait ran out. The run may go on after it. Throws for an answer that is not one, a second answer, and an event whose webhook does not wait.

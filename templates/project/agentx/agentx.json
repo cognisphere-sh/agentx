@@ -13,7 +13,7 @@
 			"apiKey": "$COMPOSIO_API_KEY"
 		},
 		"telegram": {},
-		"api": {
+		"proxy": {
 			"web": {}
 		},
 		"bucket": {

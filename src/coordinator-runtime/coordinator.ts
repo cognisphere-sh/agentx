@@ -3,7 +3,7 @@
 // which agentx.json turns on (project-services.ts). Each one's config is its entry in agentx.json, with each agent's block for it (service-config.ts),
 // and its "$NAME" values (config-values.ts). It owns the API server: its own routes, which say how the agents are, and each service's routes under
 // /services/<name>/. It is the only way into an agent from outside it, and its agent routes are an agent's way to the services: at each start it
-// makes every agent a token of its own, and it gives the web app its address, the API token and the secret with which the api service calls the web
+// makes every agent a token of its own, and it gives the web app its address, the API token and the secret with which the proxy service calls the web
 // app (web-app-api.ts). Its routes for Settings › Models sign the project in to model providers and change its models (models/), which it gives
 // every agent in its agent.json.
 
@@ -84,7 +84,7 @@ export class Coordinator {
 
 	/** Opens the API server on 127.0.0.1 at `port`, then starts the services and the agents; resolves to the address it listens on. */
 	async start(port: number): Promise<string> {
-		// Where the api service calls the web app for the agents. A wrong "ports" stops agentx serve here, before anything starts.
+		// Where the proxy service calls the web app for the agents. A wrong "ports" stops agentx serve here, before anything starts.
 		const webUrl = `http://127.0.0.1:${projectPorts(this.agentX).web}`;
 		this.services = await this.chooseServices();
 		const agents = this.serviceAgents();
@@ -156,8 +156,9 @@ export class Coordinator {
 			(service.routes ?? []).map((route) => {
 				const error = problem === undefined ? `Service "${name}" is starting: try again.` : `Service "${name}" is off: ${problem}`;
 				// Not on, it keeps only what says what it is: a hook of its own, such as its body's limit, may need what only a started service has.
-				const { method, path, access, summary } = route;
-				return under(name, on ? route : { method, path, access, summary, handle: () => ({ status: 503, body: { error } }) });
+				// A stream route stays one, so its body, of any size, is not read for the answer.
+				const off = { status: 503, body: { error } };
+				return under(name, on ? route : { ...route, maxBody: undefined, handle: async () => off });
 			}),
 		);
 		return [...this.ownRoutes(), ...routes];

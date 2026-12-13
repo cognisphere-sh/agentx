@@ -149,6 +149,8 @@ export class PiRunner {
 		this.fallback = model.fallback;
 		const child = spawn(process.execPath, [piCli, ...sessionFlags(this.agentRoot, threadId), ...model.flags], {
 			cwd: this.agentRoot,
+			// The thread, so a command's call through the proxy can name it, as the service tool does.
+			env: { ...process.env, AGENTX_THREAD: threadId },
 			detached: true,
 		});
 		this.workers.set(threadId, child);

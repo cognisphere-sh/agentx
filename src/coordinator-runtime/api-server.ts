@@ -10,8 +10,12 @@ import type { ServiceAgent } from "./agents/agent.js";
 
 // What every route has.
 interface RouteBase {
-	method: "GET" | "POST";
-	/** Its path, such as `submit/:token`; a segment that starts with `:` is a parameter. A service's routes are below `services/<name>/`. */
+	/** Its method; `*` for any. */
+	method: "GET" | "POST" | "*";
+	/**
+	 * Its path, such as `submit/:token`; a segment that starts with `:` is a parameter, and a last segment `*` takes the rest of the path, none or
+	 * more segments, as the parameter `*`, as it was sent. A service's routes are below `services/<name>/`.
+	 */
 	path: string;
 	/**
 	 * Who may call it. `private`, the default: the project's own systems, with the API token. `public`: anyone; a webhook checks its caller itself.
@@ -24,9 +28,16 @@ interface RouteBase {
 	maxBody?(request: Omit<ApiRequest, "body">): number;
 }
 
-/** A route of the API, the coordinator's or a service's. An `agent` route's request names the agent that calls. */
+/**
+ * A route of the API, the coordinator's or a service's. An `agent` route's request names the agent that calls. A `stream` route, an agent's, gets the
+ * request and the response as they are, its body unread, and answers on the response itself, or with an ApiResponse before it has.
+ */
 export type Route = RouteBase &
-	({ access?: "private" | "public"; handle(request: ApiRequest): ApiResponse | Promise<ApiResponse> } | { access: "agent"; handle(request: AgentRequest): ApiResponse | Promise<ApiResponse> });
+	(
+		| { access?: "private" | "public"; stream?: undefined; handle(request: ApiRequest): ApiResponse | Promise<ApiResponse> }
+		| { access: "agent"; stream?: undefined; handle(request: AgentRequest): ApiResponse | Promise<ApiResponse> }
+		| { access: "agent"; stream: true; handle(request: AgentStream): Promise<ApiResponse | undefined> }
+	);
 
 /** A request, with the parameters its route's path names. */
 export interface ApiRequest {
@@ -45,6 +56,12 @@ export interface AgentRequest extends ApiRequest {
 	thread: string;
 	/** The agent's workflow that calls, when one does. */
 	workflow?: string;
+}
+
+/** A request to a `stream` route: the agent's request as it came, and the response to answer it on. */
+export interface AgentStream extends Omit<AgentRequest, "body"> {
+	incoming: IncomingMessage;
+	outgoing: ServerResponse;
 }
 
 /** An answer, sent as JSON, or with `type` as the text it is. */
@@ -103,7 +120,13 @@ export class ApiServer {
 	// Whatever goes wrong answers 500, never ends the coordinator. A log names a route by its pattern, never by its URL, which may hold a webhook's token.
 	private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
 		try {
-			const { status, body, type } = await this.answer(request);
+			const answer = await this.answer(request, response);
+			if (answer === undefined) {
+				// A stream route answered on the response itself; any other route that answers nothing has failed.
+				if (response.headersSent) return;
+				throw new Error("The route answered nothing.");
+			}
+			const { status, body, type } = answer;
 			if (type !== undefined) response.writeHead(status, { "content-type": type, "cache-control": "no-store" }).end(String(body ?? ""));
 			else response.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? "" : JSON.stringify(body));
 		} catch (error) {
@@ -112,15 +135,15 @@ export class ApiServer {
 		}
 	}
 
-	private async answer(request: IncomingMessage): Promise<ApiResponse> {
+	private async answer(request: IncomingMessage, response: ServerResponse): Promise<ApiResponse | undefined> {
 		const url = new URL(request.url ?? "/", "http://coordinator");
 		const segments = url.pathname.split("/").filter(Boolean);
 		const matches = this.routes.flatMap((route) => {
-			const params = match(route.path, segments);
+			const params = match(route.path, segments, url.pathname);
 			return params === undefined ? [] : [{ route, params }];
 		});
 		if (matches.length === 0) return notFound;
-		const found = matches.find(({ route }) => route.method === request.method);
+		const found = matches.find(({ route }) => route.method === request.method || route.method === "*");
 		if (found === undefined) return { status: 405, body: { error: `Only ${matches.map(({ route }) => route.method).join(", ")}.` } };
 		if ((found.route.access ?? "private") === "private") {
 			if (this.token === undefined) return { status: 503, body: { error: "No API token is set: set AGENTX_API_TOKEN in agentx/.env." } };
@@ -130,14 +153,24 @@ export class ApiServer {
 		if (found.route.access === "agent" && agent === undefined) return { status: 401, body: { error: "This route needs an agent's token, which agentx serve gives each agent it runs." } };
 		try {
 			const head = { params: found.params, query: url.searchParams, headers: request.headers };
+			// Who calls an agent route: the agent, which the check above found.
+			const who = { agent: agent as ServiceAgent, ...caller(request) };
+			if (found.route.stream) {
+				const answer = await found.route.handle({ ...head, ...who, incoming: request, outgoing: response });
+				// A body the route did not read is read to its end, so its answer reaches the client.
+				if (answer !== undefined) request.resume();
+				return answer;
+			}
 			const limit = found.route.maxBody?.(head) ?? maxBody;
 			const body = await readBody(request, limit);
 			if (body === undefined) return { status: 413, body: { error: `The body is larger than ${limit / MB} MB.` } };
 			const asked = { ...head, body };
-			return await (found.route.access === "agent" ? found.route.handle({ ...asked, agent: agent as ServiceAgent, ...caller(request) }) : found.route.handle(asked));
+			return await (found.route.access === "agent" ? found.route.handle({ ...asked, ...who }) : found.route.handle(asked));
 		} catch (error) {
 			console.error(`${request.method} /${found.route.path}: ${(error as Error).message}`);
-			return { status: 500, body: { error: "The request failed." } };
+			if (!response.headersSent) return { status: 500, body: { error: "The request failed." } };
+			response.destroy();
+			return undefined;
 		}
 	}
 }
@@ -149,15 +182,18 @@ function caller(request: IncomingMessage): { thread: string; workflow?: string }
 	return { thread: isThreadId(thread) ? thread : "main", workflow: typeof workflow === "string" && nameRule.test(workflow) ? workflow : undefined };
 }
 
-// The parameters of `segments` by the route path `pattern`, or undefined when it does not match.
-function match(pattern: string, segments: string[]): Record<string, string> | undefined {
+// The parameters of `pathname`, whose segments are `segments`, by the route path `pattern`, or undefined when it does not match.
+function match(pattern: string, segments: string[], pathname: string): Record<string, string> | undefined {
 	const parts = pattern.split("/").filter(Boolean);
-	if (parts.length !== segments.length) return undefined;
+	const rest = parts.at(-1) === "*";
+	if (rest ? segments.length < parts.length - 1 : parts.length !== segments.length) return undefined;
 	const params: Record<string, string> = {};
-	for (const [i, part] of parts.entries()) {
+	for (const [i, part] of (rest ? parts.slice(0, -1) : parts).entries()) {
 		if (part.startsWith(":")) params[part.slice(1)] = segments[i];
 		else if (part !== segments[i]) return undefined;
 	}
+	// The rest as it was sent, its empty segments too, after the segments the pattern names.
+	if (rest) params["*"] = pathname.replace(new RegExp(`^/*(?:[^/]+(?:/+|$)){${parts.length - 1}}`), "");
 	return params;
 }
 
@@ -167,8 +203,8 @@ export function sameText(a: string, b: string): boolean {
 	return timingSafeEqual(digest(a), digest(b));
 }
 
-// The request's body, or undefined when it is larger than `limit`. It is read to its end either way, so the answer reaches the client.
-async function readBody(request: IncomingMessage, limit: number): Promise<Buffer<ArrayBuffer> | undefined> {
+/** The request's body, or undefined when it is larger than `limit`. It is read to its end either way, so the answer reaches the client. */
+export async function readBody(request: IncomingMessage, limit: number): Promise<Buffer<ArrayBuffer> | undefined> {
 	const chunks: Buffer[] = [];
 	let size = 0;
 	for await (const chunk of request as AsyncIterable<Buffer>) {

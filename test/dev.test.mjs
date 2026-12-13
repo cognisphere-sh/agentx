@@ -75,7 +75,7 @@ test("agentx dev opens a tunnel to its proxy, which sends /agentx/* to the agent
 	assert.doesNotMatch(output, /has no \w+ login/);
 	assert.match(output, new RegExp(`check ran in .*${root.split("/").pop()}$`, "m"));
 	assert.match(output, /agents\.b\.services\.telegram\.botToken in agentx\.json has no value: TELEGRAM_BOT_TOKEN_B is not set/);
-	assert.match(output, new RegExp(`Agents b, main on http://127\\.0\\.0\\.1:${agents} with services relay, scheduler, composio, telegram, webhooks, api, db, pages\\.`));
+	assert.match(output, new RegExp(`Agents b, main on http://127\\.0\\.0\\.1:${agents} with services relay, scheduler, composio, telegram, webhooks, proxy, db, pages\\.`));
 	assert.equal((await fetch(`http://127.0.0.1:${agents}/health`)).status, 200);
 	const [, proxy] = /^http (\d+) --log=stdout\n$/.exec(readFileSync(join(bin, "ngrok.args"), "utf8")) ?? [];
 	assert.ok(proxy !== undefined && Number(proxy) !== agents && Number(proxy) !== web, proxy);
