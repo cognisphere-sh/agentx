@@ -153,8 +153,10 @@ export class ApiServer {
 		if (found.route.access === "agent" && agent === undefined) return { status: 401, body: { error: "This route needs an agent's token, which agentx serve gives each agent it runs." } };
 		try {
 			const head = { params: found.params, query: url.searchParams, headers: request.headers };
+			// Who calls an agent route: the agent, which the check above found.
+			const who = { agent: agent as ServiceAgent, ...caller(request) };
 			if (found.route.stream) {
-				const answer = await found.route.handle({ ...head, agent: agent as ServiceAgent, ...caller(request), incoming: request, outgoing: response });
+				const answer = await found.route.handle({ ...head, ...who, incoming: request, outgoing: response });
 				// A body the route did not read is read to its end, so its answer reaches the client.
 				if (answer !== undefined) request.resume();
 				return answer;
@@ -163,7 +165,7 @@ export class ApiServer {
 			const body = await readBody(request, limit);
 			if (body === undefined) return { status: 413, body: { error: `The body is larger than ${limit / MB} MB.` } };
 			const asked = { ...head, body };
-			return await (found.route.access === "agent" ? found.route.handle({ ...asked, agent: agent as ServiceAgent, ...caller(request) }) : found.route.handle(asked));
+			return await (found.route.access === "agent" ? found.route.handle({ ...asked, ...who }) : found.route.handle(asked));
 		} catch (error) {
 			console.error(`${request.method} /${found.route.path}: ${(error as Error).message}`);
 			if (!response.headersSent) return { status: 500, body: { error: "The request failed." } };

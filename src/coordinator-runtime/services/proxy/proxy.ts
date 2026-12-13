@@ -179,8 +179,8 @@ export class ProxyService extends Service {
 		if (api === undefined) return { status: 404, body: { error: `You have no API "${params.api}": agentx.json lists none of that name for you, and no secret of that name was submitted for an API of yours.` } };
 		if (api.secret === undefined) return refused(`its secret, services.proxy.${params.api}.auth.secret in agentx.json, has no value: the project's developer sets it in agentx/.env.`);
 		const method = incoming.method ?? "GET";
-		if (!methods.includes(method)) return refused(`the method is one of ${methods.join(", ")}.`);
-		if (api.methods !== "*" && !api.methods.includes(method)) return refused(`this agent may call it only with ${api.methods.join(", ")}.`);
+		const allowed = api.methods === "*" ? methods : api.methods;
+		if (!allowed.includes(method)) return refused(`this agent may call it only with ${allowed.join(", ")}.`);
 		// The address as it will be requested, so a path cannot lead out of the API, or out of a path it may call, with "..", whatever its spelling.
 		const base = new URL(api.baseUrl);
 		const below = base.pathname.replace(/\/$/, "");

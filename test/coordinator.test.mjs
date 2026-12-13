@@ -1563,7 +1563,7 @@ test("proxy: an agent calls an outside API by plain HTTP, with any body, headers
 	// A path or a method the API does not list for the agent, and an API that lists another agent: refused, and not called.
 	assert.deepEqual(await refusal(await call(project.agent, "shop", "orders")), [400, `API "shop" was not called: this agent may call only "products", "refuse" below ${base}/gateway.`]);
 	assert.deepEqual(await refusal(await call(project.agent, "shop", "products", { method: "DELETE" })), [400, 'API "shop" was not called: this agent may call it only with GET, POST.']);
-	assert.deepEqual(await refusal(await call(project.agent, "shop", "products", { method: "OPTIONS" })), [400, 'API "shop" was not called: the method is one of GET, POST, PUT, PATCH, DELETE.']);
+	assert.deepEqual(await refusal(await call(project.agent, "shop", "products", { method: "OPTIONS" })), [400, 'API "shop" was not called: this agent may call it only with GET, POST.']);
 	assert.deepEqual(await refusal(await call(project.agent, "plain", "x")), [404, 'You have no API "plain": agentx.json lists none of that name for you, and no secret of that name was submitted for an API of yours.']);
 	// A path that leads out of the API leads to another name, which the agent's call reaches no further than its own APIs.
 	for (const path of ["shop/../plain/x", "shop/%2e%2e/plain/x", "shop/..\\plain/x"]) assert.equal((await rawProxyCall(project.agent, path)).status, 404, path);
