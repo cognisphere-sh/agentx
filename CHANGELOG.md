@@ -13,6 +13,16 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 
 ### Breaking Changes
 
+### Added
+
+### Changed
+
+### Fixed
+
+## 0.1.10 - 2026-12-14
+
+### Breaking Changes
+
 - The `api` service is now the `proxy` service, and an agent calls an outside API by plain HTTP through it, with `curl` or a workflow's `ctx.proxy`, in place of `POST /services/api/<api>` with `{ path, method, body, files }`, which is gone ([proxy](docs/architecture/coordinator-runtime/services/proxy.md)). In `agentx.json`, rename `services.api` to `services.proxy`, and `api` to `proxy` in each agent's `services` block; rename `agentx/storage/.api-secrets.json` to `.proxy-secrets.json` to keep the keys people gave the agents; and change a workflow's `ctx.service("api", …)` to `ctx.proxy(…)` ([#37](https://github.com/cognisphere-sh/agentx/pull/37))
 - `GET ops` of the web API lists all the web app's operations, no longer only those the agent may run: the agent's scope is checked when it runs one ([the web API](docs/architecture/coordinator-runtime/services/proxy.md#the-web-api)) ([#37](https://github.com/cognisphere-sh/agentx/pull/37))
 
@@ -31,8 +41,6 @@ A release keeps the sections that have lines. How it is made: [develop agentx](d
 - A note that cannot be read is left out alone, no longer with every other note, and the section `agentx-knowledge-unreadable` names it and says why ([#38](https://github.com/cognisphere-sh/agentx/pull/38))
 - Frontmatter at a note's start, the lines between two `---`, is no longer in the prompt, and a note whose lines there are not `name: value` lines is left out and named in `agentx-knowledge-unreadable` ([#38](https://github.com/cognisphere-sh/agentx/pull/38))
 - The threading strategy says which work goes to which thread, and a thread that meets work the strategy gives another thread sends it there instead of doing it ([#38](https://github.com/cognisphere-sh/agentx/pull/38))
-
-### Fixed
 
 ## 0.1.9 - 2026-12-11
 
